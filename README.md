@@ -90,6 +90,8 @@ You end up with `mods\ACEUIAppLoader.kspkg` and an empty `mods\uiresources\ACEUI
 
 Move your mouse to the **right edge of the screen** and the drawer slides in — or set a hotkey for it in the drawer's own **OPTIONS**. Every ui app you have installed is listed there with its own switch — flick one on and it appears straight away, flick it off and it's gone.
 
+The drawer is in the car only. In the menus, **Settings → Gameplay → UI APPS** lists every app you have installed, with its version, where it runs, and the same switch.
+
 Three ways to open it, all in **OPTIONS** at the top of the drawer:
 
 - **The edge.** The pointer coming within a zone of the edge opens it. The zone is 2rem by default, which scales with the screen (32px at 1080p, 43px at 1440p, against the first release's fixed 10px), and can be made wider, limited to the top, middle or bottom third of the edge, or given a short dwell so passing the edge on the way to something else does not open it. A thin red line lights up on the edge as you get close, since the game hides the cursor when it has been still for a few seconds; while the options are open the whole zone is drawn, so you can see the area you are setting.

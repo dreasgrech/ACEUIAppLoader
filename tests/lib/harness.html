@@ -1626,7 +1626,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const frames = [];
         let ui;
 
-        root.id = "lifecycle";
+        root.id = "lifecycle"; root.setAttribute("data-app", "lifecycle");
         root.className = "panel";
         center.appendChild(root);
         window.HUD = makeHud({ hud_lifecycle: { fx: 0.25, fy: 0.5 } });
@@ -1962,12 +1962,27 @@ document.addEventListener("DOMContentLoaded", function () {
             delete window.ModelUIState;
         });
 
-        t("drawer: belongs on the HUD, and on any other page an app actually runs on", function () {
+        t("drawer: belongs on the HUD, never on a stock menu page, and on a page of our own an app runs on", function () {
             const d = ACEUIAppLoader.drawer;
             ok(d.belongsOn(ACEUIAppLoader.loader.apps), "this page loaded alpha and gadget");
-            eq(d.belongsOn([{ status: "not-for-this-page" }, { status: "missing" }]), false, "a menu page where nothing runs gets no hot zone over the stock scrollbars");
+            eq(d.belongsOn([{ status: "not-for-this-page" }, { status: "missing" }]), false, "nothing runs: no hot zone");
             eq(d.belongsOn([]), false);
-            ok(d.belongsOn([{ status: "not-for-this-page" }, { status: "loaded" }]), "one running app is enough");
+            ok(d.belongsOn([{ status: "not-for-this-page" }, { status: "loaded" }]), "one running app is enough on a preview page");
+            ok(d.belongsOn([], "hud.html"), "the HUD always has it");
+            eq(d.belongsOn([{ status: "loaded" }], "settings.html"), false, "an app changing a menu brings no drawer to it");
+            eq(d.belongsOn([{ status: "loaded" }], "menu.html"), false);
+            ok(d.MENU_PAGES.indexOf("ingame.html") >= 0 && d.MENU_PAGES.indexOf("hud.html") < 0, "the pause menu is a menu, the HUD is not");
+        });
+
+        t("drawer: an app that does not run on this page gets no row; one that failed still does", function () {
+            const rows = ACEUIAppLoader.drawer.rowsFor([
+                { name: "here", status: "loaded" },
+                { name: "menuonly", status: "not-for-this-page" },
+                { name: "broken", status: "invalid" },
+                { name: "gone", status: "missing" }
+            ]);
+            eq(rows.map(function (r) { return r.name; }).join(","), "here,broken,gone");
+            eq(ACEUIAppLoader.drawer.rowsFor(undefined).length, 0);
         });
 
         t("loader: app(name).mount(attach) attaches once to #name when the DOM has it, and is a no-op otherwise", function () {
@@ -2118,7 +2133,7 @@ document.addEventListener("DOMContentLoaded", function () {
             let mark = window.__log.length;
             const said = function (text) { const hit = window.__log.slice(mark).indexOf("[ACEUIAppLoader] [settings] rcapp: " + text) >= 0; mark = window.__log.length; return hit; };
             localStorage.removeItem("acewindow." + id);
-            root.id = name; root.className = "panel"; root.style.cssText = "position:absolute;left:20px;top:20px;width:120px;height:60px";
+            root.id = name; root.setAttribute("data-app", name); root.className = "panel"; root.style.cssText = "position:absolute;left:20px;top:20px;width:120px;height:60px";
             center.appendChild(root);
             const ui = ACEUIAppLoader.app(name).panel(root, null);
             try {
@@ -5008,7 +5023,7 @@ document.addEventListener("DOMContentLoaded", function () {
         t("drawer (second review 2026-09-24): an app whose start throws is logged and left stopped; the drawer still builds and its switch still saves", function () {
             const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
             const root = document.createElement("div");
-            root.id = "brittle";
+            root.id = "brittle"; root.setAttribute("data-app", "brittle");
             document.getElementById("center").appendChild(root);
             const entry = { name: "brittle", info: { title: "Brittle" }, status: "loaded" };
             ACEUIAppLoader.loader.apps.push(entry);
@@ -5194,7 +5209,7 @@ document.addEventListener("DOMContentLoaded", function () {
             let root = document.getElementById("alpha");
             if (!root) {
                 root = document.createElement("div");
-                root.id = "alpha";
+                root.id = "alpha"; root.setAttribute("data-app", "alpha");
                 document.getElementById("center").appendChild(root);
             }
 
@@ -5218,7 +5233,7 @@ document.addEventListener("DOMContentLoaded", function () {
             d.setVisible("flashy", false);
 
             const root = document.createElement("div");
-            root.id = "flashy";
+            root.id = "flashy"; root.setAttribute("data-app", "flashy");
             document.getElementById("center").appendChild(root);
             eq(root.style.display, "", "just created, nothing has hidden it yet");
 
@@ -5301,12 +5316,166 @@ document.addEventListener("DOMContentLoaded", function () {
             window.HUD = null;
         });
 
+        /* The game's own storage (window.STORAGE) is on every page, so a switch changed in the
+           UI APPS tab in Settings -- where the HUD record does not exist -- can reach disk. */
+        const gameStore = function (entries) {
+            const map = Object.assign({}, entries || {});
+            const saved = [];
+            window.STORAGE = {
+                get size() { return Object.keys(map).length; },
+                get: function (key) { return map[key]; },
+                set: function (key, value) { map[key] = value; },
+                save: function (key) { saved.push(key); return { catch: function () { return null; } }; },
+                delete: function (key) { delete map[key]; }
+            };
+            return { map: map, saved: saved };
+        };
+        const freshSwitches = function (d) {
+            d.state.visible = {}; d.state.developer = false; d.state.touched = false;
+            d.state.touchedNames = {}; d.state.touchedDev = false; d.state.waitingForStore = false;
+        };
+
+        t("drawer: the game's storage record wins over the HUD record, which may be older", function () {
+            const d = ACEUIAppLoader.drawer;
+            const record = {};
+            record[d.GAME_STORE_KEY] = { apps: { gsapp: false }, developer: true };
+            gameStore(record);
+            const elements = {};
+            elements[d.HUD_ID] = { gsapp: true };
+            window.HUD = makeHud(elements);
+            freshSwitches(d);
+            ok(d.adoptHudStore(), "adopted");
+            eq(d.isVisible("gsapp"), false, "switched off in Settings, and the HUD's copy said on");
+            eq(d.developerShown(), true, "the developer switch from the same record");
+            d.setDeveloper(false); freshSwitches(d);
+            window.HUD = null; window.STORAGE = undefined;
+        });
+
+        t("drawer (in game 2026-09-27): every reader, the drawer's build included, takes the game's storage before the HUD record", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
+            const record = {};
+            record[d.GAME_STORE_KEY] = { apps: { pg: false }, developer: false };
+            gameStore(record);
+            const elements = {};
+            elements[d.HUD_ID] = { pg: true };                    // stale: written before Settings switched it off
+            elements[d.DEV_HUD_ID] = { on: true };
+            window.HUD = makeHud(elements);
+            const found = d.storedSwitches();
+            eq(found.apps.pg, false, "the game's storage wins");
+            eq(found.dev.on, false);
+            window.STORAGE = undefined;
+            eq(d.storedSwitches().apps.pg, true, "without it, the HUD record as before");
+            gameStore(record);
+            freshSwitches(d);
+            d.adoptHudStore();
+            eq(P.readHud(d.HUD_ID).pg, false, "and adopting it brings the HUD record up to date");
+            eq(P.readHud(d.DEV_HUD_ID).on, false);
+            freshSwitches(d);
+            window.HUD = null; window.STORAGE = undefined;
+        });
+
+        t("drawer: the first time, the HUD record is carried over into the game's storage", function () {
+            const d = ACEUIAppLoader.drawer;
+            const store = gameStore({ hudlayout: {} });            // filled from disk, nothing of ours in it
+            const elements = {};
+            elements[d.HUD_ID] = { migrated: false };
+            window.HUD = makeHud(elements);
+            freshSwitches(d);
+            ok(d.adoptHudStore(), "adopted from the HUD record");
+            eq(d.isVisible("migrated"), false);
+            eq(store.map[d.GAME_STORE_KEY].apps.migrated, false, "and written to the game's storage");
+            ok(store.saved.indexOf(d.GAME_STORE_KEY) >= 0, "which the engine was asked to save");
+            freshSwitches(d);
+            window.HUD = null; window.STORAGE = undefined;
+        });
+
+        t("drawer: a HUD adoption waits while the game's storage is still empty", function () {
+            const d = ACEUIAppLoader.drawer;
+            gameStore({});                                        // there, not filled yet
+            window.HUD = makeHud({});
+            freshSwitches(d);
+            eq(d.adoptHudStore(), false, "nothing taken yet");
+            eq(d.state.waitingForStore, true, "it is waiting for the storage");
+            d.state.cancelStoreWait();
+            freshSwitches(d);
+            window.HUD = null; window.STORAGE = undefined;
+        });
+
+        t("drawer: setSwitches (the UI APPS Apply) sets several at once and writes every store once", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
+            const store = gameStore({ hudlayout: {} });
+            freshSwitches(d);
+            eq(d.setSwitches({ one: false, two: true, bad: "no" }, true), true, "returns the developer switch");
+            eq(d.isVisible("one"), false); eq(d.isVisible("two"), true);
+            eq(d.state.visible.bad, undefined, "only booleans are taken");
+            eq(store.map[d.GAME_STORE_KEY].apps.one, false, "in the game's storage");
+            eq(store.map[d.GAME_STORE_KEY].developer, true);
+            eq(P.readLocal(d.STORE_KEY).one, false, "and localStorage, for the next reload");
+            eq(store.saved.filter(function (k) { return k === d.GAME_STORE_KEY; }).length, 1, "one save for the lot");
+            d.setSwitches({}, false);
+            delete d.state.visible.one; delete d.state.visible.two;
+            freshSwitches(d);
+            window.STORAGE = undefined;
+        });
+
+        t("drawer: the game's storage filling in later is adopted on any page", function () {
+            const d = ACEUIAppLoader.drawer;
+            const record = {};
+            record[d.GAME_STORE_KEY] = { apps: { late: false } };
+            gameStore(record);
+            freshSwitches(d);
+            ok(d.adoptGameStore(), "adopted");
+            eq(d.isVisible("late"), false);
+            gameStore({ hudlayout: {} });
+            eq(d.adoptGameStore(), false, "no record of ours: nothing to take");
+            delete d.state.visible.late;
+            freshSwitches(d);
+            window.STORAGE = undefined;
+        });
+
+        t("drawer (review 2026-09-27): nothing is written to the game's storage before the engine has filled it", function () {
+            const d = ACEUIAppLoader.drawer;
+            const store = gameStore({});                          // there, still empty
+            freshSwitches(d);
+            d.setVisible("early", false);
+            eq(store.map[d.GAME_STORE_KEY], undefined, "not written: it would make the container look filled");
+            eq(store.saved.length, 0, "and no save of a container holding only our key");
+            eq(d.isVisible("early"), false, "the switch still took");
+            d.state.cancelStoreWait && d.state.cancelStoreWait();
+            delete d.state.visible.early;
+            freshSwitches(d);
+            window.STORAGE = undefined;
+        });
+
+        t("drawer (review 2026-09-27): a stock element that shares a switched-off app's name is left alone", function () {
+            const d = ACEUIAppLoader.drawer;
+            const stock = document.createElement("div");
+            stock.id = "stockthing";
+            document.getElementById("center").appendChild(stock);
+            eq(d.rootOf("stockthing", "settings.html"), null, "on a menu page it is not an app root");
+            eq(d.rootOf("stockthing", "hud.html"), stock, "on the HUD any element of that id still counts, as app harnesses build them");
+            stock.setAttribute("data-app", "stockthing");
+            eq(d.rootOf("stockthing", "settings.html"), stock, "the loader's own root counts everywhere");
+            stock.remove();
+        });
+
+        t("loader: on a menu page an app switched off is not loaded; on the HUD it is, to be started later", function () {
+            const d = ACEUIAppLoader.drawer, L = ACEUIAppLoader.loader;
+            freshSwitches(d);
+            d.state.visible.offapp = false;
+            eq(L.skippedHere("offapp", "settings.html"), true, "menu page: skipped");
+            eq(L.skippedHere("offapp", "hud.html"), false, "HUD: loaded, not started");
+            eq(L.skippedHere("onapp", "settings.html"), false, "an app that is on loads");
+            eq(L.skippedHere("offapp", "harness.html"), false, "a page of our own is not a menu");
+            delete d.state.visible.offapp;
+        });
+
         t("drawer: switching an app off stops it, not just hides it", function () {
             const d = ACEUIAppLoader.drawer;
             /* Hiding the root left the app's key handlers, frame loop and sounds running:
                DOOM still answered Insert and played music while "disabled". */
             const root = document.createElement("div");
-            root.id = "lively";
+            root.id = "lively"; root.setAttribute("data-app", "lively");
             document.getElementById("center").appendChild(root);
 
             let attached = 0, detached = 0;
@@ -5336,7 +5505,7 @@ document.addEventListener("DOMContentLoaded", function () {
         t("drawer: an app that gave the loader no detach is still only hidden", function () {
             const d = ACEUIAppLoader.drawer;
             const root = document.createElement("div");
-            root.id = "stubborn";
+            root.id = "stubborn"; root.setAttribute("data-app", "stubborn");
             document.getElementById("center").appendChild(root);
 
             const entry = { name: "stubborn", info: {}, status: "loaded", instance: {} };

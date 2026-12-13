@@ -91,6 +91,10 @@ def check_style(testcase, name, js, allow_this=False):
     # that registers a tag can collide with it. Reading the registry is not a hazard --
     # ACEUIProfiler does it to wrap the stock widgets' methods and profile them by name.
     testcase.assertNotIn("customElements.define", code, f"{name}: defines a custom element")
+    # in Gameface, asking whenDefined about a tag the stock bundle has not defined yet makes it
+    # answer with a placeholder, and the stock registration then never defines the real one
+    # (Settings > Gameplay came up empty, 2026-09-27): poll customElements.get instead
+    testcase.assertNotIn("whenDefined", code, f"{name}: customElements.whenDefined breaks stock components")
     if not allow_this:
         testcase.assertIsNone(re.search(r"\bthis\b", code), f"{name}: this")
     testcase.assertIsNone(re.search(r"\bvar\s", code), f"{name}: var")

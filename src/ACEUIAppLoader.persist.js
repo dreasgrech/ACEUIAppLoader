@@ -173,16 +173,13 @@ ACEUIAppLoader.persist = (function () {
         return true;
     };
 
-    /**
-     * Call `onReady` once the stock HUD's layout store exists, or `onTimeout` (if given)
-     * when it never turns up. Three separate pollers for this had grown in the library --
-     * the drawer waiting to adopt stored switches, input waiting for `ksUI`, the panel
-     * checking every frame -- each with its own interval and deadline. The store appears
-     * a little after app scripts run, so this is the shape every one of them needed.
-     *
-     * Returns a cancel function, for an app that detaches before the store shows up.
-     */
-    const whenHudReady = function (onReady, options) {
+    /** True when the engine's container exists at all, filled or not. */
+    const storePresent = function () {
+        return Boolean(storeApi());
+    };
+
+    /** Poll `ready()` until it holds, then call onReady; onTimeout (if given) at the deadline. */
+    const whenTrue = function (ready, onReady, options) {
         const opts = options || {};
         const pollMs = opts.pollMs || POLL_MS;
         const deadline = Date.now() + (opts.waitMs || WAIT_MS);
@@ -190,7 +187,7 @@ ACEUIAppLoader.persist = (function () {
         const poll = function () {
             if (handle.cancelled) { return; }
 
-            if (hudAvailable()) {
+            if (ready()) {
                 onReady();
 
                 return;
@@ -213,6 +210,28 @@ ACEUIAppLoader.persist = (function () {
         };
     };
 
+    /**
+     * Call `onReady` once the stock HUD's layout store exists, or `onTimeout` (if given)
+     * when it never turns up. Three separate pollers for this had grown in the library --
+     * the drawer waiting to adopt stored switches, input waiting for `ksUI`, the panel
+     * checking every frame -- each with its own interval and deadline. The store appears
+     * a little after app scripts run, so this is the shape every one of them needed.
+     *
+     * Returns a cancel function, for an app that detaches before the store shows up.
+     */
+    const whenHudReady = function (onReady, options) {
+        return whenTrue(hudAvailable, onReady, options);
+    };
+
+    /**
+     * The same for the engine's own container: `onReady` once it has been filled from disk
+     * (on every page with the stock bundle, a moment after the library runs), `onTimeout`
+     * if it never is. Returns a cancel function.
+     */
+    const whenStoreReady = function (onReady, options) {
+        return whenTrue(storeLoaded, onReady, options);
+    };
+
     /** Write to both stores; returns the names of the ones that took it, for logging. */
     const save = function (hudId, localKey, data) {
         const where = [];
@@ -228,6 +247,8 @@ ACEUIAppLoader.persist = (function () {
         hudElements: hudElements,
         hudAvailable: hudAvailable,
         whenHudReady: whenHudReady,
+        whenStoreReady: whenStoreReady,
+        storePresent: storePresent,
         readHud: readHud,
         writeHud: writeHud,
         readLocal: readLocal,

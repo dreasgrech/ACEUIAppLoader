@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Changing the game's menus
+- New `ACEUIAppLoader.pages`: apps can change the stock menus on any page, not only the HUD. See docs/pages.md.
+- `after(tag, method, fn)` runs after a stock component's method, at once on what is drawn and on every later draw.
+- A hook that throws is switched off for the page and logged with its owner.
+- `button`, `slider`, `toggle` and `tooltip` build stock controls that the controller and keyboard can reach.
+- `settingsSection` adds an app's section to a shared "UI APPS" tab in Settings > Gameplay, with Apply and Cancel.
+- `note` beside a control's label; `setValue` and `setToggle` put a value back without a change event.
+
+### UI APPS in Settings
+- Settings > Gameplay has a UI APPS tab listing every installed app with its version, where it runs, and an Off / On switch.
+- Developer apps sit behind their "Developer apps" switch there too.
+- An app that did not load is listed with the reason.
+- Changes wait for Apply; Cancel puts them back; leaving with changes asks first.
+- The switches are kept in the game's own storage, so Settings and the drawer always agree, and they survive a restart from any page.
+- An app switched off is not loaded on menu pages at all.
+
+### App drawer
+- Only on the HUD: no drawer on menu pages, even when an app runs there.
+- Only apps that run on the HUD are listed; no more "not-for-this-page" rows.
+
 ## 0.27.0 — 2026-09-25
 
 ### Right-click for options

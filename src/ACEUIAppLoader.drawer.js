@@ -84,6 +84,17 @@ ACEUIAppLoader.drawer = (function () {
     const HUD_WAIT_MS = 8000;
 
     /**
+     * And the switches in the game's own storage, under a key of ours: `{ apps, developer }`.
+     * The HUD layout record exists only on the HUD page, so a switch changed anywhere else --
+     * the UI APPS tab in Settings -- could not reach disk. This container is on every page
+     * with the stock bundle and is saved to disk too, so it is the record that wins when it
+     * has one; the HUD record is still written, and is where an older loader looks. It fills
+     * in a moment after the library runs, so a HUD adoption waits a little for it.
+     */
+    const GAME_STORE_KEY = "aceuiapploader.switches";
+    const GAME_STORE_WAIT_MS = 2000;
+
+    /**
      * The developer switch, in a store of its own so it cannot be confused with an app
      * called "developer". Off by default: the profiler, the dev console and the
      * capabilities probe ship with the loader, and a player has no use for any of them.
@@ -235,13 +246,23 @@ ACEUIAppLoader.drawer = (function () {
     const LOG_DECIMALS = 2;
 
     /**
-     * Where the drawer belongs: the HUD, and any other page an app actually runs on. The
-     * loader is on every page, so ready() fires on every page too; on the menus nothing
-     * loads, and a zone there sat over the stock menus' own scrollbars at the right edge
-     * and opened a drawer whose every row said "not-for-this-page".
+     * Where the drawer belongs: the HUD, never a stock menu page, and a page of our own
+     * (a preview, a harness) when an app runs on it. The loader is on every page, so ready()
+     * fires on every page too. On the menus a zone sat over the stock menus' own scrollbars
+     * at the right edge, and an app running there (one that changes a menu) brought a drawer
+     * listing every HUD app as "not-for-this-page"; the menus have ACE APPS in Settings.
      */
     const HUD_PAGE = ACEUIAppLoader.HUD_PAGE;
     const LOADED_STATUS = "loaded";
+    /** The loader's status for an app installed but not listed for this page: no row for it. */
+    const NOT_HERE_STATUS = "not-for-this-page";
+    /** The game's own pages other than the HUD (uiresources/*.html, game 0.9.1). */
+    const MENU_PAGES = [
+        "blank.html", "drivercenter.html", "driverlabels.html", "drivingacademy.html", "empty.html",
+        "gallery.html", "ingame.html", "intro.html", "menu.html", "multiplayer.html", "paintshop.html",
+        "paintshop_legacy.html", "partshop.html", "replay.html", "settings.html", "simgrid.html",
+        "singleplayer.html", "vehicles.html"
+    ];
 
     /** One palette for every surface the loader draws; see ACEUIAppLoader.dom. */
     const THEME = ACEUIAppLoader.dom.THEME;
@@ -345,6 +366,8 @@ ACEUIAppLoader.drawer = (function () {
         touched: false,         // the user flipped a switch: newer than anything on disk
         touchedNames: {},       // which app switches were flipped before the HUD store was adopted
         touchedDev: false,      // and whether the developer switch was
+        waitingForStore: false, // a HUD adoption is waiting for the game's own storage to fill
+        cancelStoreWait: null,  // and how to stop it waiting
         closeTimer: 0,
         dwellTimer: 0,
         introTimer: 0,
@@ -393,9 +416,39 @@ ACEUIAppLoader.drawer = (function () {
         return Boolean(dev && typeof dev === "object" && dev.on === true);
     };
 
+    /** The game-storage record as `{ apps, dev }` in the shapes the HUD records have, or null. */
+    const gameRecord = function () {
+        if (!persist.storeLoaded()) { return null; }
+
+        const record = persist.readStore(GAME_STORE_KEY);
+
+        if (!record || typeof record !== "object") { return null; }
+
+        return {
+            apps: switchesOf(record.apps),
+            dev: typeof record.developer === "boolean" ? { on: record.developer } : null
+        };
+    };
+
+    /**
+     * The switches as stored, in the one order every reader uses: the game's own storage, then
+     * the HUD layout record, then localStorage. `{ apps, dev }`, either null when nothing says.
+     * (build() once read the HUD record first on its own and started an app switched off in
+     * Settings a moment after the HUD had loaded it switched off, in game 2026-09-27.)
+     */
+    const storedSwitches = function () {
+        const game = gameRecord();
+
+        return {
+            apps: (game && game.apps) || switchesOf(persist.readHud(HUD_ID) || persist.readLocal(STORE_KEY)),
+            dev: (game && game.dev) || persist.readHud(DEV_HUD_ID) || persist.readLocal(DEV_STORE_KEY)
+        };
+    };
+
     const loadStored = function () {
-        const stored = switchesOf(persist.readHud(HUD_ID) || persist.readLocal(STORE_KEY));
-        const dev = persist.readHud(DEV_HUD_ID) || persist.readLocal(DEV_STORE_KEY);
+        const found = storedSwitches();
+        const stored = found.apps;
+        const dev = found.dev;
 
         if (stored && !state.touched) { state.visible = stored; }
 
@@ -551,8 +604,18 @@ ACEUIAppLoader.drawer = (function () {
 
     // ---- visibility ----------------------------------------------------------------
 
-    const rootOf = function (name) {
-        return document.getElementById(name);
+    /**
+     * An app's root. The switches are applied on every page now, and on a menu page an app
+     * that is not loaded there has no root: a stock element that happens to share its name
+     * must not be hidden, so there only the element the loader made (its data-app) counts.
+     */
+    const rootOf = function (name, page) {
+        const node = document.getElementById(name);
+        const attr = ACEUIAppLoader.loader ? ACEUIAppLoader.loader.APP_ATTR : "data-app";
+
+        if (!node || node.getAttribute(attr) === name) { return node; }
+
+        return MENU_PAGES.indexOf(page || ACEUIAppLoader.page) >= 0 ? null : node;
     };
 
     /**
@@ -585,10 +648,24 @@ ACEUIAppLoader.drawer = (function () {
         return state.visible[name] !== false;
     };
 
-    /** Write to both stores: localStorage for the instant reload, the HUD store for disk. */
+    /** An app's own switch, whatever the developer switch says: what the UI APPS tab shows. */
+    const switchOf = function (name) {
+        return state.visible[name] !== false;
+    };
+
+    /**
+     * Write every store: localStorage for the instant reload, the HUD store (on the HUD) and
+     * the game's own storage (on every page) for disk.
+     */
     const store = function () {
         persist.save(HUD_ID, STORE_KEY, state.visible);
         persist.save(DEV_HUD_ID, DEV_STORE_KEY, { on: state.developer });
+        // only once the engine has filled the container from disk: a write before that would
+        // make it look filled (adoption would take our partial record for the disk's), and its
+        // save sends every key, which then would be only ours. adopt() writes it once it is real.
+        if (persist.storeLoaded()) {
+            persist.writeStore(GAME_STORE_KEY, { apps: state.visible, developer: state.developer });
+        }
     };
 
     /**
@@ -739,17 +816,15 @@ ACEUIAppLoader.drawer = (function () {
     };
 
     /**
-     * Take the switches from the HUD layout container -- the only store that survives a
-     * game restart -- and mirror them into localStorage, so the *next* HUD reload in this
-     * session hides switched-off apps instantly. A switch the user flipped in the meantime
-     * wins: their intent is newer than anything on disk.
+     * Take switches read from disk -- the game's own storage or the HUD layout record, the
+     * stores that survive a restart -- and mirror them into localStorage, so the *next* HUD
+     * reload in this session hides switched-off apps instantly. A switch the user flipped in
+     * the meantime wins: their intent is newer than anything on disk.
      *
-     * The container appears a little after app scripts run, so this is called through
-     * `persist.whenHudReady` rather than polling for it here.
+     * Both containers appear a little after app scripts run, so this is called through
+     * `persist.whenHudReady` / `whenStoreReady` rather than polling for them here.
      */
-    const adoptHudStore = function () {
-        const stored = switchesOf(persist.readHud(HUD_ID));
-        const dev = persist.readHud(DEV_HUD_ID);
+    const adopt = function (stored, dev) {
 
         // A switch the user flipped before the store existed reached localStorage only,
         // and localStorage dies with the game: their choice is newer than anything on
@@ -798,6 +873,79 @@ ACEUIAppLoader.drawer = (function () {
 
         return true;
     };
+
+    /**
+     * The HUD layout record, unless the game's own storage has a record: that one is reachable
+     * from every page, so it can be newer (a switch changed in Settings). While that storage
+     * exists but has not been filled from disk yet, this waits for it (GAME_STORE_WAIT_MS)
+     * rather than starting an app on the HUD record only to stop it a moment later.
+     */
+    const adoptHudStore = function () {
+        if (persist.storePresent() && !persist.storeLoaded() && !state.waitingForStore) {
+            state.waitingForStore = true;
+            state.cancelStoreWait = persist.whenStoreReady(adoptHudStore, { waitMs: GAME_STORE_WAIT_MS, onTimeout: adoptHudStore });
+
+            return false;
+        }
+
+        const game = gameRecord();
+
+        if (game && (game.apps || game.dev)) {
+            const taken = adopt(game.apps, game.dev);
+
+            // bring the HUD record up to date too: it is where an older loader looks
+            persist.writeHud(HUD_ID, state.visible);
+            persist.writeHud(DEV_HUD_ID, { on: state.developer });
+
+            return taken;
+        }
+
+        const adopted = adopt(switchesOf(persist.readHud(HUD_ID)), persist.readHud(DEV_HUD_ID));
+
+        // first run of this loader: carry the HUD record over into the game's storage
+        if (adopted && persist.storeLoaded()) { store(); }
+
+        return adopted;
+    };
+
+    /** The game's own storage was filled from disk: its record, where there is one, wins. */
+    const adoptGameStore = function () {
+        const game = gameRecord();
+
+        if (!game || (!game.apps && !game.dev)) { return false; }
+
+        return adopt(game.apps, game.dev);
+    };
+
+    /**
+     * Set several switches at once and write them once -- the UI APPS tab's Apply. `apps` maps
+     * names to booleans; `developer` is the developer switch, left alone when not a boolean.
+     * Takes effect on this page at once (apps here are started or stopped), and on the HUD the
+     * next time it loads. Returns whether the developer switch is on afterwards.
+     */
+    const setSwitches = function (apps, developer) {
+        Object.keys(apps || {}).forEach(function (name) {
+            if (typeof apps[name] !== "boolean") { return; }
+
+            state.visible[name] = apps[name];
+            state.touchedNames[name] = true;
+        });
+
+        if (typeof developer === "boolean") {
+            state.developer = developer;
+            state.touchedDev = true;
+        }
+
+        state.touched = true;
+        store();
+        refreshRows();
+        refreshAll();
+
+        return state.developer;
+    };
+
+    // every page: the drawer's switches decide which apps run on it, not only the HUD's
+    persist.whenStoreReady(adoptGameStore, { waitMs: HUD_WAIT_MS });
 
     const toggleApp = function (name) {
         setVisible(name, !isVisible(name));
@@ -1477,11 +1625,17 @@ ACEUIAppLoader.drawer = (function () {
         return wrap;
     };
 
+    /** The loader's entries that get a row: all but the apps installed for other pages. */
+    const rowsFor = function (apps) {
+        return (apps || []).filter(function (entry) { return entry.status !== NOT_HERE_STATUS; });
+    };
+
     const build = function (apps) {
         const selector = ACEUIAppLoader.loader ? ACEUIAppLoader.loader.CONTAINER_SELECTOR : "";
         const container = (selector && document.querySelector(selector)) || document.body;
-        const stored = switchesOf(persist.readHud(HUD_ID) || persist.readLocal(STORE_KEY));
-        const storedDev = persist.readHud(DEV_HUD_ID) || persist.readLocal(DEV_STORE_KEY);
+        const found = storedSwitches();
+        const stored = found.apps;
+        const storedDev = found.dev;
         const panel = div({
             position: "fixed",
             display: "flex",
@@ -1559,12 +1713,14 @@ ACEUIAppLoader.drawer = (function () {
         panel.appendChild(header);
         panel.appendChild(buildList());
 
-        apps.forEach(function (entry) {
+        const listed = rowsFor(apps);
+
+        listed.forEach(function (entry) {
             state.list.appendChild(buildApp(entry));
             applyVisibility(entry.name);
         });
 
-        if (!apps.length) {
+        if (!listed.length) {
             state.list.appendChild(css(text(document.createElement("div"), EMPTY_TEXT), {
                 padding: "0.5em 0.6em", color: THEME.inkDim, fontSize: "0.65em"
             }));
@@ -1617,9 +1773,15 @@ ACEUIAppLoader.drawer = (function () {
     // the HUD store shows up shortly after this file runs; adopt it when it does
     persist.whenHudReady(adoptHudStore, { pollMs: HUD_POLL_MS, waitMs: HUD_WAIT_MS });
 
-    /** Whether this page gets a drawer at all; see HUD_PAGE. */
-    const belongsOn = function (apps) {
-        return ACEUIAppLoader.page === HUD_PAGE || (apps || []).some(function (entry) {
+    /** Whether this page gets a drawer at all; see HUD_PAGE. `page` defaults to this one. */
+    const belongsOn = function (apps, page) {
+        const here = page || ACEUIAppLoader.page;
+
+        if (here === HUD_PAGE) { return true; }
+
+        if (MENU_PAGES.indexOf(here) >= 0) { return false; }
+
+        return (apps || []).some(function (entry) {
             return entry.status === LOADED_STATUS;
         });
     };
@@ -1660,6 +1822,9 @@ ACEUIAppLoader.drawer = (function () {
         paneOpen: paneOpen,
         state: state,
         belongsOn: belongsOn,
+        MENU_PAGES: MENU_PAGES,
+        rowsFor: rowsFor,
+        rootOf: rootOf,
         build: build,
         open: open,
         close: close,
@@ -1678,6 +1843,11 @@ ACEUIAppLoader.drawer = (function () {
         isVisible: isVisible,
         applyStored: applyStored,
         adoptHudStore: adoptHudStore,
+        adoptGameStore: adoptGameStore,
+        setSwitches: setSwitches,
+        switchOf: switchOf,
+        storedSwitches: storedSwitches,
+        GAME_STORE_KEY: GAME_STORE_KEY,
         refreshAll: refreshAll,
         HUD_ID: HUD_ID,
         DEV_HUD_ID: DEV_HUD_ID,

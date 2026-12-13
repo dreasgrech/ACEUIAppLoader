@@ -19,6 +19,9 @@ import tune_dups  # noqa: E402
 import _repos  # noqa: E402
 
 SRC = os.path.join(ROOT, "src")
+# library files allowed `this`: pages patches stock component methods and must hand the
+# original the component it was called on (see appkit.check_style)
+LIB_ALLOW_THIS = ("ACEUIAppLoader.pages.js",)
 
 
 def read(path):
@@ -56,19 +59,21 @@ class LibrarySourceTests(unittest.TestCase):
 
         for name, js in self.files.items():
             with self.subTest(source=name):
-                check_style(self, name, js)
+                check_style(self, name, js, allow_this=name in LIB_ALLOW_THIS)
 
     def test_every_source_file_is_in_load_order_and_present(self):
         self.assertEqual(sorted(n for n in os.listdir(SRC) if n.endswith(".js")), sorted(build_loader.LIB_ORDER))
         self.assertEqual(build_loader.LIB_ORDER[0], "ACEUIAppLoader.core.js", "core defines the namespace")
         self.assertEqual(build_loader.LIB_ORDER[1], "ACEUIAppLoader.console.js", "console hook must run before the stock bundle")
-        self.assertEqual(build_loader.LIB_ORDER[-4], "ACEUIAppLoader.loader.js", "loader starts apps")
+        self.assertEqual(build_loader.LIB_ORDER[-5], "ACEUIAppLoader.loader.js", "loader starts apps")
         # the drawer registers an ACEUIAppLoader.ready callback, so it must load after the loader
-        self.assertEqual(build_loader.LIB_ORDER[-3], "ACEUIAppLoader.drawer.js", "drawer needs ready()")
+        self.assertEqual(build_loader.LIB_ORDER[-4], "ACEUIAppLoader.drawer.js", "drawer needs ready()")
         # settings registers its pane with the drawer, so it loads after it
         # settings opens its pane as an ACEUIAppLoader.window, so windows load before it
-        self.assertEqual(build_loader.LIB_ORDER[-2], "ACEUIAppLoader.window.js", "settings builds on window")
-        self.assertEqual(build_loader.LIB_ORDER[-1], "ACEUIAppLoader.settings.js", "settings needs the drawer")
+        self.assertEqual(build_loader.LIB_ORDER[-3], "ACEUIAppLoader.window.js", "settings builds on window")
+        self.assertEqual(build_loader.LIB_ORDER[-2], "ACEUIAppLoader.settings.js", "settings needs the drawer")
+        # the UI APPS section lists the drawer's switches and registers a ready() callback
+        self.assertEqual(build_loader.LIB_ORDER[-1], "ACEUIAppLoader.uiapps.js", "uiapps needs the drawer and the loader")
 
     def test_version_matches_version_file_and_readme(self):
         v = read(os.path.join(ROOT, "VERSION")).strip()
@@ -80,7 +85,8 @@ class LibrarySourceTests(unittest.TestCase):
         for name, js in self.files.items():
             code = strip_js(js)
             self.assertIsNone(re.search(r"\bclass\s+[A-Za-z_$]", code), name)
-            self.assertIsNone(re.search(r"\bthis\b", code), name)
+            if name not in LIB_ALLOW_THIS:
+                self.assertIsNone(re.search(r"\bthis\b", code), name)
             self.assertIsNone(re.search(r"^\s*function\s+[A-Za-z_$][\w$]*\s*\(", code, re.M), f"{name}: function declarations")
             self.assertNotIn("=>", code, f"{name}: arrow functions")
             self.assertIsNone(re.search(r"\bvar\s", code), name)

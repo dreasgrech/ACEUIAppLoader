@@ -15,6 +15,8 @@ row, saying why, rather than vanishing silently.
 The drawer is part of the loader rather than an app, because the loader is the only thing
 that knows what is installed.
 
+**Only in the car.** The drawer is built on the HUD, never on a stock menu page, and it lists only the apps that run on the HUD. In the menus the same switches are on the **UI APPS** tab in Settings > Gameplay (`ACEUIAppLoader.uiapps`, see [`pages.md`](pages.md)). The switches are kept in the game's own storage (`aceuiapploader.switches`, on every page and saved to disk) as well as the HUD layout record and `localStorage`, so a switch changed in Settings is what the HUD reads next; the game's storage wins when it has a record. On a menu page an app switched off is not loaded at all; on the HUD it is loaded and not started, so the drawer can switch it on at once.
+
 **How it opens.** There is no element in the zone that opens it: one `mousemove` listener on
 the window opens the drawer when the pointer is within `zone` rem of the chosen edge (from
 `innerWidth`, so a windowed resize costs nothing), and closes it after a delay once the

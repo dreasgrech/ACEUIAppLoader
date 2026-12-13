@@ -421,6 +421,48 @@ ACEUIAppLoader.loader = (function () {
         return !ACEUIAppLoader.drawer || ACEUIAppLoader.drawer.isVisible(name);
     };
 
+    /** How long a menu page waits for the game's storage before loading with what it knows. */
+    const SWITCH_WAIT_MS = 1000;
+
+    /** A stock menu page: no drawer there, and the UI APPS tab is where apps are switched. */
+    const onMenuPage = function (page) {
+        const drawer = ACEUIAppLoader.drawer;
+
+        return Boolean(drawer) && drawer.MENU_PAGES.indexOf(page || ACEUIAppLoader.page) >= 0;
+    };
+
+    /**
+     * On a menu page an app switched off is not loaded at all: nothing there could start it
+     * again, and an app that changes a menu would change it anyway if its scripts ran. On the
+     * HUD it is loaded and not started, so the drawer can switch it on at once.
+     */
+    const skippedHere = function (name, page) {
+        return onMenuPage(page) && !enabled(name);
+    };
+
+    /**
+     * Run `go` once the switches are known. On a menu page after a restart they are only in
+     * the game's own storage, which fills a moment after this runs; wait for it, a second at
+     * most, then go with whatever is known.
+     */
+    const whenSwitchesKnown = function (go) {
+        const persist = ACEUIAppLoader.persist;
+        const drawer = ACEUIAppLoader.drawer;
+        const adopted = function () {
+            if (drawer) { ACEUIAppLoader.safely("[loader] adopting the switches", drawer.adoptGameStore); }
+
+            go();
+        };
+
+        if (!onMenuPage() || persist.storeLoaded()) {
+            adopted();
+
+            return;
+        }
+
+        persist.whenStoreReady(adopted, { waitMs: SWITCH_WAIT_MS, onTimeout: go });
+    };
+
     /**
      * Whether an app calls itself a developer tool. The app drawer keeps those behind its
      * own switch, so this is what tells it which rows those are.
@@ -898,6 +940,14 @@ ACEUIAppLoader.loader = (function () {
                 return;
             }
 
+            if (skippedHere(name)) {
+                entry.status = "switched-off";
+                log("app " + name + ": switched off in UI APPS, not loaded on this page");
+                onDone();
+
+                return;
+            }
+
             if (info.root !== false && idTaken(name)) {
                 entry.status = "invalid";
                 log("app " + name + ": the page already has an element with id \"" + name + "\" that is not an app root, skipped");
@@ -1081,7 +1131,7 @@ ACEUIAppLoader.loader = (function () {
 
             if (!wanted.length) { log("nothing to load"); }
 
-            loadApps(wanted, 0);
+            whenSwitchesKnown(function () { loadApps(wanted, 0); });
         };
 
         bundled(function (list) {
@@ -1145,6 +1195,8 @@ ACEUIAppLoader.loader = (function () {
         MARKER_EXT: MARKER_EXT,
         PRESET_TIMEOUT_MS: PRESET_TIMEOUT_MS,
         PRESET_RETRY_MS: PRESET_RETRY_MS,
+        SWITCH_WAIT_MS: SWITCH_WAIT_MS,
+        skippedHere: skippedHere,
         HUD_PAGE: HUD_PAGE,
         NOTICE_ATTR: NOTICE_ATTR,
         CONTAINER_SELECTOR: CONTAINER_SELECTOR,

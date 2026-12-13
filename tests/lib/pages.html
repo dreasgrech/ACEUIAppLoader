@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACEUIAppLoader.pages</title>
+<!-- ACEUIAppLoader.pages against stand-ins for the stock components: a page of its own because it
+     registers ks-* tags, which the big harness must not have, and patches their methods -->
+<style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } </style>
+<script src="doubles.js"></script>
+<script>
+// A minimal engine: records triggers (the tooltip bar's events) and never answers the preset list.
+window.__engine = { triggered: [] };
+window.engine = {
+    on: function () { return { clear: function () {} }; },
+    trigger: function () { window.__engine.triggered.push([].slice.call(arguments)); }
+};
+
+// Stand-ins for the stock bundle: KsHTMLElement draws its template string and then runs
+// onTemplateLoaded and bindControls, synchronously, like the real one does a frame later.
+const KsHTMLElement = (function () {
+    const Base = function () { return Reflect.construct(HTMLElement, [], new.target); };
+    Base.prototype = Object.create(HTMLElement.prototype);
+    Base.prototype.connectedCallback = function () {
+        if (this.isRendered) { return; }
+        const holder = document.createElement("div");
+        holder.innerHTML = this.template || "<div></div>";
+        const body = holder.firstChild;
+        Array.from(this.children).forEach(function (c) { body.appendChild(c); });
+        this.appendChild(body);
+        this.isRendered = true;
+        this.onTemplateLoaded();
+        this.bindControls();
+        this.init();
+    };
+    Base.prototype.onTemplateLoaded = function () { this.drawnCount = (this.drawnCount || 0) + 1; this.templateLoaded = true; };
+    Base.prototype.bindControls = function () {};
+    Base.prototype.init = function () {};
+    return Base;
+}());
+const component = function (tag, template, extra) {
+    const C = function () { const self = Reflect.construct(KsHTMLElement, [], new.target); self.template = template; return self; };
+    C.prototype = Object.create((extra && extra.parent || KsHTMLElement).prototype);
+    C.prototype.constructor = C;
+    Object.assign(C.prototype, (extra && extra.methods) || {});
+    customElements.define(tag, C);
+    return C;
+};
+component("ks-btnbasic", "<div class=\"btnbody\"></div>");
+component("ks-slider", "<div class=\"slider\"></div>", { methods: {
+    // the real slider initialises its inner slider a few frames after drawing
+    init: function () { const self = this; setTimeout(function () { self.initialized = true; }, 30); }
+} });
+Object.defineProperty(customElements.get("ks-slider").prototype, "valueNoEvent", { set: function (v) { this.quietValue = v; } });
+component("ks-pausemenu", "<div class=\"menu\"><div id=\"btnExit\"></div></div>", { methods: {
+    populate: function () { return "stock result"; }
+} });
+const PauseMenu = customElements.get("ks-pausemenu");
+component("ks-pausemenu-child", "<div class=\"menu\"></div>", { parent: PauseMenu });
+component("ks-page-settings-gameplay-hud",
+    "<div><div id=\"btnGroupModes\"><ks-btnbasic class=\"focusable selected\" data-mode=\"gameplay\"></ks-btnbasic><ks-btnbasic class=\"focusable hud\" data-mode=\"hud\"></ks-btnbasic><div class=\"controltip\"></div></div><div id=\"panelModes\" data-mode=\"gameplay\"><div class=\"gameplay\"></div><div class=\"hud\"></div></div></div>",
+    { methods: {
+        markDirty: function () { this.dirty = true; },
+        save: function () { this.saved = (this.saved || 0) + 1; return "saved"; },
+        reset: function () { this.resets = (this.resets || 0) + 1; }
+    } });
+</script>
+<script src="lib.js"></script>
+</head>
+<body>
+<ks-pausemenu id="drawnBefore"></ks-pausemenu>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const P = ACEUIAppLoader.pages;
+    const logged = function (text) { return window.__log.some(function (l) { return l.indexOf(text) >= 0; }); };
+    const add = function (tag) { const node = document.createElement(tag); document.body.appendChild(node); return node; };
+    const later = [];
+
+    t("pages: after runs at once on what was drawn before, and again on every later draw", function () {
+        const seen = [];
+        const off = P.after("ks-pausemenu", "onTemplateLoaded", function (menu) { seen.push(menu.id || "later"); }, { owner: "test" });
+        eq(seen.join(","), "drawnBefore", "replayed on the menu drawn before the hook");
+        const second = add("ks-pausemenu");
+        eq(seen.join(","), "drawnBefore,later", "and ran on the one drawn after");
+        eq(second.drawnCount, 1, "the stock method still ran, once");
+        off();
+        add("ks-pausemenu");
+        eq(seen.length, 2, "unhooked: nothing more");
+    });
+
+    t("pages: a hook's returned undo runs on unhook", function () {
+        const off = P.after("ks-pausemenu", "onTemplateLoaded", function (menu) {
+            const b = P.button({ label: "MINE" });
+            menu.querySelector("#btnExit").before(b);
+            return function () { b.remove(); };
+        });
+        eq(document.querySelectorAll("#drawnBefore ks-btnbasic").length, 1, "inserted into the drawn menu");
+        eq(off(), true, "unhooked");
+        eq(document.querySelectorAll("#drawnBefore ks-btnbasic").length, 0, "and taken out again");
+        eq(off(), false, "a second unhook does nothing");
+    });
+
+    t("pages: a hook that throws is off for the page, named in the log, and hurts nobody else", function () {
+        let good = 0;
+        const offBad = P.after("ks-pausemenu", "onTemplateLoaded", function () { throw new Error("boom"); }, { owner: "badapp", existing: false });
+        const offGood = P.after("ks-pausemenu", "onTemplateLoaded", function () { good += 1; }, { existing: false });
+        const a = add("ks-pausemenu");
+        add("ks-pausemenu");
+        ok(logged("[pages] badapp: ks-pausemenu.onTemplateLoaded hook failed and is off for this page: Error: boom"), "logged with its owner");
+        eq(window.__log.filter(function (l) { return l.indexOf("badapp") >= 0; }).length, 1, "once, not on every draw");
+        eq(good, 2, "the other hook ran both times");
+        eq(a.templateLoaded, true, "and the stock component finished drawing");
+        offBad(); offGood();
+    });
+
+    t("pages: a subclass calling the parent's method does not run the parent tag's hooks", function () {
+        let runs = 0;
+        const off = P.after("ks-pausemenu", "onTemplateLoaded", function () { runs += 1; }, { existing: false });
+        add("ks-pausemenu-child");
+        eq(runs, 0, "the child is another tag");
+        off();
+    });
+
+    t("pages: other methods run every call, replay only when asked, and keep the stock result", function () {
+        const seen = [];
+        const off = P.after("ks-pausemenu", "populate", function (menu) { seen.push(menu.id); });
+        eq(seen.length, 0, "not a lifecycle method: no replay");
+        eq(document.getElementById("drawnBefore").populate(), "stock result", "the stock return value passes through");
+        document.getElementById("drawnBefore").populate();
+        eq(seen.join(","), "drawnBefore,drawnBefore", "ran on each call");
+        off();
+        const forced = [];
+        const off2 = P.after("ks-pausemenu", "populate", function (menu) { forced.push(menu.id); }, { existing: true });
+        ok(forced.indexOf("drawnBefore") >= 0, "existing: true replays it");
+        off2();
+    });
+
+    t("pages: a tag defined after the hook is hooked once it is defined", function () {
+        const seen = [];
+        P.after("ks-latecomer", "onTemplateLoaded", function () { seen.push("x"); });
+        component("ks-latecomer", "<div></div>");
+        // found by the poll, DEFINE_POLL_MS later
+        later.push(function () {
+            t("pages: ...and runs once it is drawn", function () {
+                add("ks-latecomer");
+                eq(seen.length, 1, "hooked through whenDefined");
+            });
+        });
+    });
+
+    t("pages: a hook never asks whenDefined (it breaks the tag in Gameface) and finds its component by polling", function () {
+        const seen = [];
+        let asked = 0;
+        customElements.whenDefined = function () { asked += 1; return new Promise(function () {}); };
+        P.after("ks-poller", "onTemplateLoaded", function () { seen.push("x"); });
+        delete customElements.whenDefined;
+        eq(asked, 0, "whenDefined not called");
+        component("ks-poller", "<div></div>");
+        later.push(function () {
+            t("pages: ...and runs once the polled component is drawn", function () {
+                add("ks-poller");
+                eq(seen.length, 1, "hooked by the poll");
+            });
+        });
+    });
+
+    t("pages: button is a focusable stock button that presses on a click and on the game's confirm", function () {
+        let presses = 0;
+        const b = P.button({ label: "GO", id: "goBtn", className: "rounded-half", audio: "GUI_CONFIRM", onPress: function () { presses += 1; } });
+        document.body.appendChild(b);
+        eq(b.tagName, "KS-BTNBASIC");
+        eq(b.getAttribute("tabindex"), "-1", "SpatialNavigation can focus it");
+        eq(b.className, "focusable rounded-half");
+        eq(b.getAttribute("data-audio"), "GUI_CONFIRM");
+        eq(b.querySelector("[slot=name]").textContent, "GO");
+        b.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        b.dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+        eq(presses, 2, "both ways in");
+        b.remove();
+    });
+
+    t("pages: a press handler that throws is logged, not thrown", function () {
+        const b = P.button({ label: "X", owner: "oops", onPress: function () { throw new Error("nope"); } });
+        document.body.appendChild(b);
+        b.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        ok(logged("oops: press failed: Error: nope"), "in the log");
+        b.remove();
+    });
+
+    t("pages: tooltip shows and hides the stock tooltip bar", function () {
+        const b = P.button({ label: "T", tooltip: "Does a thing" });
+        document.body.appendChild(b);
+        const before = window.__engine.triggered.length;
+        b.dispatchEvent(new MouseEvent("mouseover"));
+        b.dispatchEvent(new MouseEvent("mouseleave"));
+        const got = window.__engine.triggered.slice(before);
+        eq(JSON.stringify(got), JSON.stringify([["UI.ShowTooltip", "Does a thing", ""], ["UI.HideTooltip"]]));
+        b.remove();
+    });
+
+    let sliderNode = null, toggleNode = null;
+    const changes = [];
+    t("pages: slider and toggle are stock sliders reporting the player's changes", function () {
+        sliderNode = P.slider({ label: "Size", values: ["Small", "Large"], value: "Large", unit: "px", onChange: function (v, i) { changes.push(v + "@" + i); } });
+        toggleNode = P.toggle({ label: "Show", value: true, onChange: function (on) { changes.push("on=" + on); } });
+        document.body.appendChild(sliderNode);
+        document.body.appendChild(toggleNode);
+        eq(sliderNode.getAttribute("values"), "[\"Small\",\"Large\"]");
+        eq(sliderNode.className, "oneline focusable");
+        eq(sliderNode.getAttribute("tabindex"), "-1");
+        eq(sliderNode.querySelector("[slot=unit]").textContent, "px");
+        eq(toggleNode.className, "oneline focusable toggle");
+        eq(toggleNode.getAttribute("values"), "[\"optionOff\",\"optionOn\"]", "stock keys: Off / On in the player's language");
+        sliderNode.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "Small", index: 0 } }));
+        toggleNode.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOff", index: 0 } }));
+        eq(changes.join(","), "Small@0,on=false");
+        eq(sliderNode.quietValue, undefined, "no value before the slider has initialised");
+        const numeric = P.slider({ label: "N", min: 1, max: 9, step: 2 });
+        eq([numeric.getAttribute("min"), numeric.getAttribute("max"), numeric.getAttribute("step")].join(","), "1,9,2");
+    });
+    later.push(function () {
+        t("pages: ...and take their first value once initialised, without a change event", function () {
+            eq(sliderNode.quietValue, "Large");
+            eq(toggleNode.quietValue, "optionOn", "true is the On key");
+            eq(changes.length, 2, "no change reported for it");
+        });
+    });
+
+    t("pages: a note sits beside a control's label, dimmer", function () {
+        const s = P.slider({ label: "Name", note: "0.8.6, in the car", values: ["a"] });
+        const name = s.querySelector("[slot=name]");
+        eq(name.firstChild.textContent, "Name");
+        eq(name.querySelector("span").textContent, "0.8.6, in the car");
+        ok(name.querySelector("span").style.opacity !== "", "styled dimmer");
+    });
+
+    // ---- the loader's own UI APPS section ----
+    const U = ACEUIAppLoader.uiapps, D = ACEUIAppLoader.drawer;
+    const fakeCtx = function () {
+        const c = { dirty: 0, apply: [], cancel: [] };
+        c.markDirty = function () { c.dirty += 1; };
+        c.onApply = function (fn) { c.apply.push(fn); };
+        c.onCancel = function (fn) { c.cancel.push(fn); };
+        return c;
+    };
+    const entries = [
+        { name: "zeta", status: "not-for-this-page", info: { title: "Zeta Graph", version: "1.0.0" } },
+        { name: "alpha", status: "loaded", info: { title: "Alpha Menus", version: "0.2.0", pages: ["menu.html", "settings.html"] } },
+        { name: "broken", status: "invalid", info: { title: "Broken App" } },
+        { name: "gone", status: "missing", info: null },
+        { name: "tool", status: "not-for-this-page", info: { title: "A Tool", version: "0.1.0", developer: true } }
+    ];
+
+    t("uiapps: where an app runs, in the player's words", function () {
+        eq(U.whereText({}), "in the car", "no pages: the HUD");
+        eq(U.whereText({ pages: ["hud.html"] }), "in the car");
+        eq(U.whereText({ pages: ["menu.html"] }), "in the menus");
+        eq(U.whereText({ pages: ["hud.html", "settings.html"] }), "in the car and the menus");
+        eq(U.whereText({ pages: ["*"] }), "on every page");
+        eq(U.noteOf(entries[0]), "1.0.0, in the car");
+        ok(U.infoText().indexOf("ACE UI App Loader " + ACEUIAppLoader.VERSION) === 0, "the info line leads with the version");
+    });
+
+    let listed = null, listBody = null, listCtx = null;
+    t("uiapps: every app gets its switch, sorted by name; one that did not load says why; developer apps wait behind their switch", function () {
+        D.state.visible = { zeta: false }; D.state.developer = false;
+        listBody = document.createElement("div"); document.body.appendChild(listBody);
+        listCtx = fakeCtx();
+        listed = U.fill(listBody, listCtx, entries);
+        const labels = ACEUIAppLoader.toArray(listBody.querySelectorAll("ks-slider [slot=name]")).map(function (n) { return n.firstChild.textContent; });
+        eq(labels.join(","), "Alpha Menus,Zeta Graph,Developer apps,A Tool", "players by title, then the developer switch and its apps");
+        ok(listBody.textContent.indexOf("Broken App: " + U.PROBLEMS.invalid) >= 0, "a broken app says why");
+        ok(listBody.textContent.indexOf("gone: " + U.PROBLEMS.missing) >= 0, "one with no app.json by its name");
+        eq(listed.toggles.broken, undefined, "and gets no switch");
+        eq(listed.devBox.style.display, "none", "developer apps hidden while their switch is off");
+        eq(listed.toggles.zeta.getAttribute("values"), "[\"optionOff\",\"optionOn\"]");
+    });
+    later.push(function () {
+        t("uiapps: each switch starts where the drawer's switch is", function () {
+            eq(listed.toggles.zeta.quietValue, "optionOff", "off in the drawer, off here");
+            eq(listed.toggles.alpha.quietValue, "optionOn");
+        });
+        t("uiapps: a change waits for Apply, which sets the drawer's switches once", function () {
+            const had = D.setSwitches;
+            let got = null;
+            D.setSwitches = function (apps, dev) { got = { apps: JSON.stringify(apps), dev: dev }; };
+            listed.toggles.alpha.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOff", index: 0 } }));
+            listed.devToggle.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOn", index: 1 } }));
+            eq(listCtx.dirty, 2, "Apply lit up");
+            eq(listed.devBox.style.display, "", "the developer apps show as soon as their switch is on");
+            eq(got, null, "nothing written yet");
+            listCtx.apply.forEach(function (fn) { fn(); });
+            eq(got.apps, "{\"alpha\":false}", "only the switch that changed");
+            eq(got.dev, true);
+            D.setSwitches = had;
+        });
+        t("uiapps (review 2026-09-27): Apply with nothing of ours changed writes nothing; the developer switch only when flipped", function () {
+            const had = D.setSwitches;
+            const calls = [];
+            D.setSwitches = function (apps, dev) { calls.push({ apps: JSON.stringify(apps), dev: dev }); };
+            listCtx.apply.forEach(function (fn) { fn(); });
+            eq(calls.length, 0, "a stock setting's Apply leaves the switches alone");
+            listed.toggles.zeta.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOn", index: 1 } }));
+            listCtx.apply.forEach(function (fn) { fn(); });
+            eq(calls.length, 1);
+            eq(calls[0].dev, null, "the developer switch was not flipped this time");
+            D.setSwitches = had;
+        });
+        t("uiapps: Cancel puts the switches back where the drawer has them", function () {
+            listed.toggles.zeta.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOn", index: 1 } }));
+            listed.toggles.zeta.quietValue = "changed";
+            listCtx.cancel.forEach(function (fn) { fn(); });
+        });
+    });
+    later.push(function () {
+        t("uiapps: ...(after the slider takes the value back)", function () {
+            eq(listed.toggles.zeta.quietValue, "optionOff", "back to the drawer's off");
+            eq(listed.devBox.style.display, "none", "and the developer apps hidden again");
+            D.state.visible = {}; D.state.developer = false;
+            listBody.remove();
+        });
+        t("uiapps: with nothing installed it says how to install", function () {
+            const body = document.createElement("div");
+            U.fill(body, fakeCtx(), []);
+            ok(body.textContent.indexOf("No apps installed") === 0);
+        });
+    });
+
+    // ---- the shared ACE APPS tab ----
+    const built = [];
+    let removeA = null, removeB = null, pageA = null;
+    t("pages: the first settings section brings the ACE APPS tab to Settings > Gameplay", function () {
+        removeA = P.settingsSection({ owner: "appa", title: "APP A", build: function (body, ctx) {
+            built.push("a");
+            body.appendChild(P.toggle({ label: "A on", onChange: function () { ctx.markDirty(); } }));
+            ctx.onApply(function () { built.push("apply-a:" + ctx.page.saved); });
+            ctx.onCancel(function () { built.push("cancel-a"); });
+        } });
+        pageA = add("ks-page-settings-gameplay-hud");
+        const tab = pageA.querySelector("#btnGroupModes .hud + #" + P.APPS_TAB_ID);
+        ok(tab, "our tab sits after the HUD tab");
+        eq(tab.getAttribute("data-mode"), P.APPS_MODE);
+        eq(tab.getAttribute("toggle-group"), "section", "in the stock tab group");
+        eq(tab.getAttribute("tabindex"), "-1");
+        const panel = pageA.querySelector("#panelModes > div." + P.APPS_MODE);
+        ok(panel, "with a panel of its own");
+        eq(panel.querySelector(".header-label").textContent, "APP A", "the section's stock heading");
+        eq(built.join(","), "a", "built once");
+        eq(panel.style.visibility, "", "hidden until the tab is chosen");
+        tab.onToggled(tab, {}, true);
+        eq(pageA.querySelector("#panelModes").dataset.mode, P.APPS_MODE, "choosing it switches the page's panels");
+    });
+    later.push(function () {
+        t("pages: the panel shows while its tab is chosen and hides when a stock tab is", function () {
+            const panel = pageA.querySelector("#panelModes > div." + P.APPS_MODE);
+            eq(panel.style.visibility, "visible", "shown");
+            pageA.querySelector("#panelModes").dataset.mode = "hud";
+        });
+    });
+    later.push(function () {
+        t("pages: ...hidden again after a stock tab", function () {
+            eq(pageA.querySelector("#panelModes > div." + P.APPS_MODE).style.visibility, "", "back to the stylesheet's hidden");
+        });
+        t("pages: a change marks the page dirty, and Apply and Cancel reach the sections first", function () {
+            const toggleEl = pageA.querySelector("#panelModes > div." + P.APPS_MODE + " ks-slider");
+            toggleEl.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOn", index: 1 } }));
+            eq(pageA.dirty, true, "Apply lights up");
+            eq(pageA.save(), "saved", "the stock save still runs and returns");
+            eq(built.indexOf("apply-a:undefined") >= 0, true, "ours ran before the stock save");
+            pageA.reset();
+            eq(pageA.resets, 1);
+            ok(built.indexOf("cancel-a") >= 0, "and on Cancel");
+        });
+        t("pages: a section added while the page is open appears on it", function () {
+            removeB = P.settingsSection({ owner: "appb", title: "APP B", build: function () { built.push("b"); } });
+            eq(pageA.querySelectorAll("#panelModes > div." + P.APPS_MODE + " .header-label").length, 2);
+            ok(built.indexOf("b") >= 0);
+        });
+        t("pages: the page drawn on the next visit gets the tab again with every section", function () {
+            const pageB = add("ks-page-settings-gameplay-hud");
+            eq(pageB.querySelectorAll("#panelModes > div." + P.APPS_MODE + " .header-label").length, 2);
+            eq(pageB.querySelectorAll("#" + P.APPS_TAB_ID).length, 1, "one tab, not one per section");
+            pageB.remove();
+        });
+        t("pages (review 2026-09-27): a page whose bindControls runs again keeps one tab and one Apply wrapper", function () {
+            const again = add("ks-page-settings-gameplay-hud");
+            again.bindControls();
+            eq(again.querySelectorAll("#" + P.APPS_TAB_ID).length, 1, "one tab");
+            eq(again.querySelectorAll("#panelModes > div." + P.APPS_MODE).length, 1, "one panel");
+            const before = built.filter(function (x) { return x.indexOf("apply-a") === 0; }).length;
+            again.save();
+            eq(built.filter(function (x) { return x.indexOf("apply-a") === 0; }).length - before, 1, "our Apply ran once, not once per bind");
+            again.remove();
+        });
+        t("pages (review 2026-09-27): a page that left the document is let go when the next one is drawn", function () {
+            const gone = add("ks-page-settings-gameplay-hud");
+            ok(Object.prototype.hasOwnProperty.call(gone, "save"), "wrapped while drawn");
+            gone.remove();
+            const next = add("ks-page-settings-gameplay-hud");
+            eq(Object.prototype.hasOwnProperty.call(gone, "save"), false, "the old page got its own save back");
+            next.remove();
+        });
+        t("pages: removing the last section takes the tab away and gives the page its save back", function () {
+            eq(removeA(), true);
+            eq(pageA.querySelectorAll("#panelModes > div." + P.APPS_MODE + " .header-label").length, 1, "one section left");
+            ok(pageA.querySelector("#" + P.APPS_TAB_ID), "the tab stays while one does");
+            eq(removeB(), true);
+            eq(pageA.querySelector("#" + P.APPS_TAB_ID), null, "tab gone");
+            eq(pageA.querySelector("#panelModes > div." + P.APPS_MODE), null, "panel gone");
+            eq(Object.prototype.hasOwnProperty.call(pageA, "save"), false, "the prototype's save is back");
+            eq(removeA(), false, "removing twice does nothing");
+        });
+        t("pages: a changed page shape adds no tab and says so", function () {
+            const offShape = P.settingsSection({ owner: "appc", title: "C" });
+            const odd = document.createElement("ks-page-settings-gameplay-hud");
+            odd.template = "<div><div id=\"panelModes\"></div></div>";
+            document.body.appendChild(odd);
+            ok(logged("[pages] Settings > Gameplay has changed shape; no UI APPS tab"));
+            eq(odd.querySelector("#" + P.APPS_TAB_ID), null);
+            offShape();
+        });
+        H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+    });
+
+    // the async cases run in order, each after the queued timers and microtasks before it
+    const next = function () {
+        const step = later.shift();
+        if (!step) { return; }
+        setTimeout(function () { step(); next(); }, 60);
+    };
+    next();
+}());
+</script>
+</body>
+</html>

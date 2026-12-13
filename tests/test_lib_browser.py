@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import headless  # noqa: E402
 
 HARNESS = os.path.join(ROOT, "tests", "lib", "harness.html")
-MIN_CASES = 270
+MIN_CASES = 280
 # the library loading on a fresh page, twice over: after Escape and resume (localStorage full,
 # no HUD store yet) and after a game restart (localStorage empty, the HUD store arriving later);
 # module state is per page, so these cannot be played inside the one big harness
@@ -26,6 +26,10 @@ RELOAD_OPS = os.path.join(ROOT, "tests", "lib", "reload-ops.html")
 RELOAD_PENDING = os.path.join(ROOT, "tests", "lib", "reload-pending.html")
 # the click rule's first root, which only a page of its own starts with
 FIRST_PANEL = os.path.join(ROOT, "tests", "lib", "first-panel.html")
+# ACEUIAppLoader.pages against stand-in stock components: it registers ks-* tags and patches
+# their methods, which the big harness must not have
+PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
+PAGES_MIN_CASES = 33
 
 
 class LibraryBrowserTests(unittest.TestCase):
@@ -46,6 +50,9 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_the_first_panel_on_a_page_leaves_the_click_rule(self):
         headless.check_harness(self, FIRST_PANEL, 1)
+
+    def test_pages_hooks_stock_components_and_builds_stock_controls(self):
+        headless.check_harness(self, PAGES, PAGES_MIN_CASES)
 
 
 if __name__ == "__main__":

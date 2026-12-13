@@ -78,10 +78,12 @@ LIB_ORDER = [
     "ACEUIAppLoader.loop.js",
     "ACEUIAppLoader.input.js",
     "ACEUIAppLoader.shared.js",
+    "ACEUIAppLoader.pages.js",
     "ACEUIAppLoader.loader.js",
     "ACEUIAppLoader.drawer.js",
     "ACEUIAppLoader.window.js",
     "ACEUIAppLoader.settings.js",
+    "ACEUIAppLoader.uiapps.js",
 ]
 BUILD_DIR = os.path.join(_repos.REPO, "build")
 OUT = os.path.join(_repos.REPO, "dist", "ACEUIAppLoader.kspkg")
