@@ -80,8 +80,13 @@ MODELS = {
 }
 
 
+def version_key(name):
+    """"0.10.1-release.112" -> (0, 10, 1, 112): as numbers, so 0.10 sorts after 0.9."""
+    return tuple(int(n) for n in re.findall(r"\d+", name))
+
+
 def latest_version_dir(protos_root):
-    names = sorted(n for n in os.listdir(protos_root) if os.path.isdir(os.path.join(protos_root, n)))
+    names = sorted((n for n in os.listdir(protos_root) if os.path.isdir(os.path.join(protos_root, n))), key=version_key)
     if not names:
         raise SystemExit("no version directory under %s" % protos_root)
     return names[-1]

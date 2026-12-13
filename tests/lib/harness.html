@@ -1144,7 +1144,7 @@ document.addEventListener("DOMContentLoaded", function () {
         eq(show.children.length, 3, "two chips and a row in Show");
         const arrows = show.children[0], trace = show.children[1];
         eq(arrows.tagName, "SPAN", "a chip is one span"); eq(arrows.textContent, "Chevrons", "label inside");
-        eq(arrows.style.borderColor, "rgb(68, 234, 120)", "lit when on"); eq(trace.style.background, "transparent", "dark when off");
+        eq(arrows.style.borderColor, "rgb(68, 234, 120)", "lit when on"); eq(trace.style.backgroundColor, "transparent", "dark when off");
         eq(trace.children[0].style.background, "rgb(68, 234, 120)", "a chip can carry a swatch");
         trace.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         eq(S.get("wide", "trace"), true, "clicking a chip flips it"); eq(trace.style.borderColor, "rgb(68, 234, 120)", "and lights it");
@@ -5431,6 +5431,254 @@ document.addEventListener("DOMContentLoaded", function () {
             delete d.state.visible.late;
             freshSwitches(d);
             window.STORAGE = undefined;
+        });
+
+        // a stored HUD layout container as the game keeps it: { lastLayout, layouts: { name: { elements } } }
+        const layoutOf = function (elements) {
+            return { visibility: true, lastLayout: "default", layouts: { "default": { elements: elements } } };
+        };
+
+        t("drawer (review 2026-12-13): a 0.27.0 player's switches reach Settings > UI APPS before any drive", function () {
+            const d = ACEUIAppLoader.drawer;
+            const racing = {};
+            racing[d.HUD_ID] = { offapp: false, onapp: true };
+            racing[d.DEV_HUD_ID] = { on: true };
+            const store = gameStore({ hudlayout: layoutOf(racing) });   // no record of ours: the old loader never wrote one
+            window.HUD = null;                                    // a menu page: no HUD
+            freshSwitches(d);
+            eq(d.storedSwitches().apps.offapp, false, "read from the racing layout in the storage, not every app on");
+            ok(d.adoptGameStore(), "adopted on a page without a HUD");
+            eq(d.isVisible("offapp"), false);
+            eq(d.developerShown(), true, "the developer switch too");
+            eq(store.map[d.GAME_STORE_KEY].apps.offapp, false, "and carried over into the game's storage");
+            eq(store.map[d.GAME_STORE_KEY].developer, true);
+            d.setDeveloper(false);
+            delete d.state.visible.offapp; delete d.state.visible.onapp;
+            freshSwitches(d);
+            window.STORAGE = undefined;
+        });
+
+        t("drawer (review 2026-12-13): a first drive in free roam takes the racing layout's switches", function () {
+            const d = ACEUIAppLoader.drawer;
+            const racing = {};
+            racing[d.HUD_ID] = { offapp: false };
+            const store = gameStore({ hudlayout: layoutOf(racing), freeroam_hudlayout: layoutOf({}) });
+            window.HUD = makeHud({});                             // the free roam HUD: its layout never had them
+            freshSwitches(d);
+            ok(d.adoptHudStore(), "adopted");
+            eq(d.isVisible("offapp"), false, "not switched back on");
+            eq(store.map[d.GAME_STORE_KEY].apps.offapp, false, "and carried over");
+            delete d.state.visible.offapp;
+            freshSwitches(d);
+            window.HUD = null; window.STORAGE = undefined;
+        });
+
+        t("drawer (review 2026-12-13): the racing layout is read before free roam's, and a HUD page leaves the carrying over to the HUD", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
+            const racing = {}, freeroam = {};
+            racing[d.HUD_ID] = { which: false };
+            freeroam[d.HUD_ID] = { which: true };
+            gameStore({ hudlayout: layoutOf(racing), freeroam_hudlayout: layoutOf(freeroam) });
+            eq(P.readLayout(d.HUD_ID).which, false, "racing first");
+            gameStore({ freeroam_hudlayout: layoutOf(freeroam) });
+            eq(P.readLayout(d.HUD_ID).which, true, "free roam when racing has none");
+            gameStore({ hudlayout: { layouts: "junk" } });
+            eq(P.readLayout(d.HUD_ID), null, "a damaged container is nothing");
+            const was = ACEUIAppLoader.page;
+            ACEUIAppLoader.page = ACEUIAppLoader.HUD_PAGE;
+            gameStore({ hudlayout: layoutOf(racing) });
+            freshSwitches(d);
+            eq(d.adoptGameStore(), false, "on the HUD, adoptHudStore does it");
+            ACEUIAppLoader.page = was;
+            freshSwitches(d);
+            window.STORAGE = undefined;
+        });
+
+        // the HUD this page is, as the game says it: ModelUIState.gamemode "timing" (racing) or "freeroam"
+        const onHud = function (gamemode) {
+            const was = { page: ACEUIAppLoader.page, ui: window.ModelUIState };
+            ACEUIAppLoader.page = ACEUIAppLoader.HUD_PAGE;
+            window.ModelUIState = gamemode ? { gamemode: gamemode } : undefined;
+            return function () { ACEUIAppLoader.page = was.page; window.ModelUIState = was.ui; };
+        };
+
+        t("drawer (modes, 2026-12-13): an app limited to one HUD is off on the other, and on everywhere off the HUD", function () {
+            const d = ACEUIAppLoader.drawer;
+            freshSwitches(d); d.state.modes = {};
+            d.setSwitches({ dbar: d.MODE_RACING, pg: d.PLACE_ON, gone: d.PLACE_OFF, bad: "sideways" }, null);
+            eq(d.placeOf("dbar"), "racing"); eq(d.placeOf("pg"), "on"); eq(d.placeOf("gone"), "off");
+            eq(d.state.visible.bad, undefined, "a place that is not one is ignored");
+            let back = onHud("freeroam");
+            eq(d.currentMode(), "freeroam");
+            eq(d.isVisible("dbar"), false, "racing only: off on the free roam HUD");
+            eq(d.isVisible("pg"), true, "on: on both");
+            eq(d.switchOf("dbar"), true, "its own switch is still on");
+            back();
+            back = onHud("timing");
+            eq(d.isVisible("dbar"), true, "and on on the racing HUD");
+            back();
+            back = onHud(null);
+            eq(d.currentMode(), null, "the mode not known yet");
+            eq(d.isVisible("dbar"), true, "is not a reason to hold an app back");
+            back();
+            eq(d.isVisible("dbar"), true, "off the HUD a mode means nothing");
+            d.state.visible = {}; d.state.modes = {}; freshSwitches(d);
+        });
+
+        t("drawer (modes, the player's choice 2026-12-13): the drawer switches an app for the HUD it is on, and an off-and-on puts back what UI APPS set", function () {
+            const d = ACEUIAppLoader.drawer;
+            const back = onHud("freeroam");
+            const trip = function (start, first, second) {
+                freshSwitches(d); d.state.visible = {}; d.state.modes = {};
+                d.setSwitches({ app: start }, null);
+                d.setVisible("app", first === "on");
+                const mid = d.placeOf("app");
+                d.setVisible("app", second === "on");
+                return mid + " -> " + d.placeOf("app");
+            };
+            eq(trip("on", "off", "on"), "racing -> on", "on both: off here leaves racing, on here is both again");
+            eq(trip("racing", "on", "off"), "on -> racing", "racing only: on here is both, off here is racing only again");
+            eq(trip("freeroam", "off", "on"), "off -> freeroam", "free roam only: off here is off, on here is free roam only again");
+            eq(trip("off", "on", "off"), "freeroam -> off", "off: on here shows it here only");
+            freshSwitches(d); d.state.visible = {}; d.state.modes = { app: "racing" };
+            d.setVisible("app", false);
+            eq(d.placeOf("app"), "racing", "off here when it is not shown here changes nothing");
+            back();
+            freshSwitches(d); d.state.visible = {}; d.state.modes = { app: "racing" };
+            d.setVisible("app", false);
+            eq(d.placeOf("app"), "off", "off the HUD the switch is the plain one");
+            d.state.visible = {}; d.state.modes = {}; freshSwitches(d);
+        });
+
+        t("drawer (defaults, 2026-12-13): an app's app.json `show` is where it shows until the player says otherwise, and a change pins it", function () {
+            const d = ACEUIAppLoader.drawer, L = ACEUIAppLoader.loader;
+            const had = L.defaultShow;
+            const shows = { dbar: "racing", game: "off", graph: "on" };
+            L.defaultShow = function (name) { return shows[name] || "on"; };
+            freshSwitches(d); d.state.visible = {}; d.state.modes = {};
+            eq(d.placeOf("dbar"), "racing"); eq(d.placeOf("game"), "off"); eq(d.placeOf("graph"), "on"); eq(d.placeOf("unknown"), "on");
+            eq(d.switchOf("game"), false, "off by default");
+            let back = onHud("freeroam");
+            eq(d.isVisible("dbar"), false, "racing by default: off in free roam");
+            ok(d.setVisible("dbar", true), "switched on here from the drawer");
+            eq(d.placeOf("dbar"), "on", "on both, and the default no longer speaks");
+            ok(d.setVisible("game", true));
+            eq(d.placeOf("game"), "freeroam", "an off-by-default app switched on in the drawer: on here");
+            back();
+            d.state.visible = { dbar: true }; d.state.modes = {};
+            eq(d.placeOf("dbar"), "on", "a stored switch with no mode is on both, whatever the default: a 0.27.0 choice is kept");
+            d.state.visible = {}; d.state.modes = {};
+            d.setSwitches({ dbar: "on" }, null);
+            shows.dbar = "off";
+            eq(d.placeOf("dbar"), "on", "a choice made is not moved by a default changed later");
+            L.defaultShow = had;
+            eq(L.defaultShow("nobody"), "on", "the loader's own default is on");
+            d.state.visible = {}; d.state.modes = {}; freshSwitches(d);
+        });
+
+        t("drawer (modes): kept in the game's storage beside the switches, and adopted from it; the HUD record stays booleans", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
+            const store = gameStore({ hudlayout: {} });
+            freshSwitches(d); d.state.modes = {};
+            d.setSwitches({ dbar: d.MODE_RACING }, null);
+            eq(JSON.stringify(store.map[d.GAME_STORE_KEY].modes), "{\"dbar\":\"racing\"}", "in the game's storage");
+            eq(store.map[d.GAME_STORE_KEY].apps.dbar, true, "the switch beside it says on, which is what an older loader reads");
+            eq(P.readLocal(d.MODES_STORE_KEY).dbar, "racing", "and localStorage, for the next reload");
+            d.state.visible = {}; d.state.modes = {}; freshSwitches(d);
+            const record = {};
+            record[d.GAME_STORE_KEY] = { apps: { dbar: true }, developer: false, modes: { dbar: "freeroam", junk: "moon" } };
+            gameStore(record);
+            ok(d.adoptGameStore(), "adopted");
+            eq(d.placeOf("dbar"), "freeroam");
+            eq(d.state.modes.junk, undefined, "an unknown mode is not taken");
+            d.state.visible = {}; d.state.modes = {}; freshSwitches(d);
+            P.removeLocal(d.MODES_STORE_KEY);
+            window.STORAGE = undefined;
+        });
+
+        t("settings (shared, 2026-12-13): a value set on one HUD is kept in the game's storage and read on the other", function () {
+            const S = ACEUIAppLoader.settings;
+            const store = gameStore({ hudlayout: layoutOf({}) });
+            window.HUD = makeHud({}); localStorage.clear();
+            const spec = [{ key: "range", type: "range", label: "Range", value: 1, min: 0, max: 9, step: 1 }];
+            S.define("shr", spec);
+            S.set("shr", "range", 5);
+            eq(store.map[S.GAME_STORE_KEY].apps.shr.values.range, 5, "in the game's storage");
+            ok(store.saved.indexOf(S.GAME_STORE_KEY) >= 0, "which the engine was asked to save");
+            // the other HUD: its own layout knows nothing of it, and localStorage is gone after a restart
+            window.HUD = makeHud({}); localStorage.clear();
+            eq(S.define("shr", spec).range, 5, "read from the game's storage on the other HUD");
+            window.HUD = makeHud({}); window.HUD.StoredData.layouts.default.elements[S.hudId("shr")] = { range: 2 };
+            localStorage.clear();
+            eq(S.define("shr", spec).range, 5, "and it wins over a HUD record, which may be older");
+            window.HUD = null; window.STORAGE = undefined; localStorage.clear();
+        });
+
+        t("settings (shared): a 0.27.0 player's settings are taken from the racing layout on a first free roam drive, and carried over", function () {
+            const S = ACEUIAppLoader.settings;
+            const racing = {};
+            racing[S.hudId("mig")] = { range: 3 };
+            racing[S.hudId("mig") + "_folds"] = { sec: true };
+            const freeroam = {};
+            freeroam[S.hudId("mig")] = { range: 1 };          // the defaults an older loader wrote there
+            const store = gameStore({ hudlayout: layoutOf(racing), freeroam_hudlayout: layoutOf(freeroam) });
+            window.HUD = makeHud(freeroam); localStorage.clear();
+            const v = S.define("mig", [
+                { key: "range", type: "range", label: "Range", value: 1, min: 0, max: 9, step: 1 },
+                { key: "sec", type: "section", label: "Sec" }
+            ]);
+            eq(v.range, 3, "the racing layout's value, not free roam's defaults");
+            eq(S.isCollapsed("mig", "sec"), true, "the folds too");
+            S.adopt();
+            eq(store.map[S.GAME_STORE_KEY].apps.mig.values.range, 3, "carried over into the game's storage");
+            eq(store.map[S.GAME_STORE_KEY].apps.mig.folds.sec, true);
+            ok(window.__log.some(function (l) { return l.indexOf("[settings] mig: carried over from the HUD layout into the game's storage") >= 0; }), "logged");
+            window.HUD = null; window.STORAGE = undefined; localStorage.clear();
+        });
+
+        t("settings (shared): nothing goes into the game's storage before the engine has filled it", function () {
+            const S = ACEUIAppLoader.settings;
+            const store = gameStore({});                          // there, still empty
+            window.HUD = makeHud({}); localStorage.clear();
+            S.define("early", [{ key: "range", type: "range", label: "Range", value: 1, min: 0, max: 9, step: 1 }]);
+            S.set("early", "range", 4);
+            eq(store.map[S.GAME_STORE_KEY], undefined, "not written: it would make the container look filled");
+            store.map.hudlayout = layoutOf({});                   // the engine fills it
+            S.adopt();
+            eq(store.map[S.GAME_STORE_KEY].apps.early.values.range, 4, "the change made meanwhile is written once it is real");
+            window.HUD = null; window.STORAGE = undefined; localStorage.clear();
+        });
+
+        t("panel (2026-12-13): on the HUD that never placed a panel it starts where the other HUD has it", function () {
+            const elements = {};
+            elements[HUD_ID] = { fx: 0.25, fy: 0.5 };
+            gameStore({ hudlayout: layoutOf(elements) });
+            window.HUD = makeHud({}); localStorage.clear();      // the free roam HUD: nothing of ours
+            const p = makePanel(); const c = center.getBoundingClientRect();
+            ACEUIAppLoader.panel.update(p.panel, 1000);
+            eq(p.root.style.left, Math.round(0.25 * c.width) + "px", "the racing layout's spot"); ok(p.panel.restored);
+            ACEUIAppLoader.panel.detach(p.panel); p.root.remove();
+            window.HUD = makeHud({}); window.HUD.StoredData.layouts.default.elements[HUD_ID] = { fx: 0.6, fy: 0.5 };
+            const q = makePanel();
+            ACEUIAppLoader.panel.update(q.panel, 1000);
+            eq(q.root.style.left, Math.round(0.6 * c.width) + "px", "its own HUD's spot wins once it has one");
+            ACEUIAppLoader.panel.detach(q.panel); q.root.remove();
+            window.HUD = null; window.STORAGE = undefined; localStorage.clear();
+        });
+
+        t("panel (review 2026-12-13): with the HUD store ready and the game's storage not filled yet, it waits for the other HUD's spot", function () {
+            const elements = {};
+            elements[HUD_ID] = { fx: 0.25, fy: 0.5 };
+            const store = gameStore({});                          // there, still empty
+            window.HUD = makeHud({}); localStorage.clear();
+            const p = makePanel(); const c = center.getBoundingClientRect();
+            ACEUIAppLoader.panel.update(p.panel, 1000);
+            ok(!p.panel.restored, "not settled at the default while the storage may still hold a spot");
+            store.map.hudlayout = layoutOf(elements);             // the engine fills it
+            ACEUIAppLoader.panel.update(p.panel, 1100);
+            eq(p.root.style.left, Math.round(0.25 * c.width) + "px", "then the other HUD's spot"); ok(p.panel.restored);
+            ACEUIAppLoader.panel.detach(p.panel); p.root.remove();
+            window.HUD = null; window.STORAGE = undefined; localStorage.clear();
         });
 
         t("drawer (review 2026-09-27): nothing is written to the game's storage before the engine has filled it", function () {

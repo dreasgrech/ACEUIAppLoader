@@ -99,6 +99,20 @@ class CheckIngameLogTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("no installed apps", out)
 
+    def test_another_views_give_up_line_inside_a_hud_load_is_not_the_huds(self):
+        """Every view logs to one file: driverlabels.html, which never gets a preset answer,
+        gave up while the HUD was loading (2026-12-13), and by position the line fell in a
+        HUD load that had its preset list already. That load cannot be the one waiting."""
+        code, out = run(log(
+            OTHER, "no preset list answer in 1500 ms; asking again",
+            HUD, "presets: 4 app(s)", "bundled: 3 app(s)",
+            "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)",
+            "no preset list answer in 3000 ms (attempt 2 of 2); no installed apps; a .settingspreset in Saved Games\\ACE\\Video that is not empty, or not a preset, stops the game listing that folder",
+            "app doom loaded",
+        ))
+        self.assertEqual(code, 0, out)
+        self.assertIn("another view's line", out)
+
     def test_each_hud_load_is_judged_on_its_own_and_names_are_listed_once(self):
         """Escape and resume reloads the HUD: an app that loaded the first time and hung the second
         must fail the run, and a clean run with two loads lists each app once in the RESULT line."""

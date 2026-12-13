@@ -44,6 +44,10 @@ PROBLEM_KEYS = (" FAILED", "failed to load", "invalid JSON", "skipped", "could n
 # what the retry exists for (the stock UI clears the handler under us on some pages), and the
 # retry then succeeds; only the give-up line ("; no installed apps") is a failure.
 NOTE_KEYS = ("asking again",)
+# Lines about the preset-list request. Every view runs its own loader and they share one log,
+# so a view that never gets an answer (driverlabels.html) can write its give-up line while the
+# HUD is loading: by position it lands in the HUD's load, which already had its answer.
+PRESET_REQUEST_KEYS = ("preset list answer",)
 # What the game actually writes when its handler catches something: a "[crash] [error]"
 # block starting with this, then a stack. The two strings this looked for before --
 # "CRASH DETECTED" and "Exception thrown:" -- appear in no log this game has ever written,
@@ -92,7 +96,7 @@ def scan(loader_lines):
                                        "overridden": [], "empty": False, "problems": [], "loads": []})
             # every load of the page (Escape and resume reloads the HUD) is judged on its own: an app that
             # loaded the first time and hung the second must not be hidden by the first time
-            pages[current]["loads"].append({"attempted": [], "loaded": []})
+            pages[current]["loads"].append({"attempted": [], "loaded": [], "presets": False})
             continue
         if current is None:
             continue
@@ -101,6 +105,8 @@ def scan(loader_lines):
             m = re.search(pattern, line)
             if m:
                 page[key] = int(m.group(1))
+                if key == "presets":
+                    page["loads"][-1]["presets"] = True
         for pattern, key in ((r"app (\S+) \S+: loading", "attempted"), (r"app (\S+) loaded", "loaded"),
                              (r"(\S+): installed copy overrides the bundled", "overridden")):
             m = re.search(pattern, line)
@@ -111,6 +117,10 @@ def scan(loader_lines):
         if re.search(r"\bnothing to load\b", line):
             page["empty"] = True
         if any(k in line for k in PROBLEM_KEYS):
+            # a load that has its preset list cannot be the one still waiting for it: another view's line
+            if page["loads"][-1]["presets"] and any(k in line for k in PRESET_REQUEST_KEYS):
+                page.setdefault("foreign", []).append(line)
+                continue
             page["problems"].append(line)
     return pages
 
@@ -133,6 +143,8 @@ def report(pages):
         print(f"  {name}: {' + '.join(counts) if counts else 'no sources'} -> {state}")
         if page["overridden"]:
             print(f"      installed copies replaced the bundled: {', '.join(dict.fromkeys(page['overridden']))}")
+        for line in page.get("foreign", []):
+            print("      note (another view's line, this load had its preset list): " + line[:150])
         for line in page["problems"]:
             # the give-up line is normal on a page with no apps (driverlabels.html never gets an answer); on the HUD it is the failure
             note = any(k in line for k in NOTE_KEYS) or ("; no installed apps" in line and name != "/hud.html")

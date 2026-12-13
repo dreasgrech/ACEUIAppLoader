@@ -103,6 +103,23 @@ ACEUIAppLoader.drawer = (function () {
     const DEV_HUD_ID = "hud_acedrawer_dev";
 
     /**
+     * Which HUD an app shows on. Since 0.10.1 the game has two HUDs on hud.html, racing and free
+     * roam (`ModelUIState.gamemode`, "timing" or "freeroam", the same field the page uses to pick
+     * one), and an app may belong on only one: a delta bar has nothing to say on a free roam drive.
+     * An app limited to one HUD has its mode in `state.modes`; no entry is both. The on/off map is
+     * untouched by this, so a loader that predates it reads the switches as it always did.
+     * A place is what the UI APPS tab offers: off, on (both), or one HUD only.
+     */
+    const MODE_RACING = "racing";
+    const MODE_FREEROAM = "freeroam";
+    const MODES = [MODE_RACING, MODE_FREEROAM];
+    const GAME_MODES = { timing: MODE_RACING, freeroam: MODE_FREEROAM };
+    const PLACE_OFF = "off";
+    const PLACE_ON = "on";
+    const PLACES = [PLACE_OFF, PLACE_ON, MODE_RACING, MODE_FREEROAM];
+    const MODES_STORE_KEY = "acedrawer.modes";
+
+    /**
      * The drawer's own settings are declared under this name, like an app's, so the
      * settings module stores, draws and adopts them exactly as it does for apps. It is not
      * an app row: the pane names itself through define's `title`.
@@ -359,6 +376,8 @@ ACEUIAppLoader.drawer = (function () {
         pin: null,              // the PIN button in the header
         apps: [],               // { name, title, status, developer, holder, row, box, label, gear }
         visible: {},            // name -> bool, persisted
+        modes: {},              // name -> the one HUD it shows on (MODES); absent: both. Persisted
+        modeWait: null,         // cancels the wait for the game mode on the HUD
         dev: {},                // name -> is it a developer tool, from the rows we built
         developer: false,       // show the apps that call themselves developer tools
         devRow: null,           // { box, label }, the switch at the foot of the panel
@@ -416,7 +435,20 @@ ACEUIAppLoader.drawer = (function () {
         return Boolean(dev && typeof dev === "object" && dev.on === true);
     };
 
-    /** The game-storage record as `{ apps, dev }` in the shapes the HUD records have, or null. */
+    /** A stored mode map: of its entries only the known modes. Null for anything that is not a map. */
+    const modesOf = function (stored) {
+        if (!stored || typeof stored !== "object" || Array.isArray(stored)) { return null; }
+
+        const out = {};
+
+        Object.keys(stored).forEach(function (name) {
+            if (MODES.indexOf(stored[name]) >= 0) { out[name] = stored[name]; }
+        });
+
+        return out;
+    };
+
+    /** The game-storage record as `{ apps, dev, modes }` in the shapes the HUD records have, or null. */
     const gameRecord = function () {
         if (!persist.storeLoaded()) { return null; }
 
@@ -426,22 +458,40 @@ ACEUIAppLoader.drawer = (function () {
 
         return {
             apps: switchesOf(record.apps),
-            dev: typeof record.developer === "boolean" ? { on: record.developer } : null
+            dev: typeof record.developer === "boolean" ? { on: record.developer } : null,
+            modes: modesOf(record.modes)
+        };
+    };
+
+    /**
+     * The switches a HUD layout record holds: this page's HUD's, else the racing layout's, else
+     * free roam's, read from the game's storage. A player coming from 0.27.0 has them only there,
+     * and the first page to read them may have no HUD (Settings > UI APPS) or the free roam HUD,
+     * whose layout never had them; neither may show every app on (review 2026-12-13).
+     */
+    const hudSwitches = function () {
+        return {
+            apps: switchesOf(persist.readHud(HUD_ID) || persist.readLayout(HUD_ID)),
+            dev: persist.readHud(DEV_HUD_ID) || persist.readLayout(DEV_HUD_ID)
         };
     };
 
     /**
      * The switches as stored, in the one order every reader uses: the game's own storage, then
-     * the HUD layout record, then localStorage. `{ apps, dev }`, either null when nothing says.
+     * the HUD layout record, then localStorage. `{ apps, dev, modes }`, each null when nothing
+     * says. The modes are only ever in the game's storage and localStorage: a HUD record is per
+     * HUD, and which HUD an app belongs on cannot live in one of them.
      * (build() once read the HUD record first on its own and started an app switched off in
      * Settings a moment after the HUD had loaded it switched off, in game 2026-09-27.)
      */
     const storedSwitches = function () {
         const game = gameRecord();
+        const hud = hudSwitches();
 
         return {
-            apps: (game && game.apps) || switchesOf(persist.readHud(HUD_ID) || persist.readLocal(STORE_KEY)),
-            dev: (game && game.dev) || persist.readHud(DEV_HUD_ID) || persist.readLocal(DEV_STORE_KEY)
+            apps: (game && game.apps) || hud.apps || switchesOf(persist.readLocal(STORE_KEY)),
+            dev: (game && game.dev) || hud.dev || persist.readLocal(DEV_STORE_KEY),
+            modes: (game && game.modes) || modesOf(persist.readLocal(MODES_STORE_KEY))
         };
     };
 
@@ -453,6 +503,8 @@ ACEUIAppLoader.drawer = (function () {
         if (stored && !state.touched) { state.visible = stored; }
 
         if (dev && !state.touched) { state.developer = developerOf(dev); }
+
+        if (found.modes && !state.touched) { state.modes = found.modes; }
     };
 
     loadStored();
@@ -642,15 +694,132 @@ ACEUIAppLoader.drawer = (function () {
      * again. That default is "on": flipping the developer switch should show the tools
      * working, not three rows that each need switching on as well.
      */
+    /**
+     * Where an app shows before the player has said anything about it: its app.json `show`
+     * (loader.defaultShow), "on" when the loader does not know the app. It holds only while the
+     * switch map has no entry for the app; the first change pins both the switch and the mode
+     * (see `pin`), so a default changed in a later version of an app never moves a choice made.
+     */
+    const defaultPlace = function (name) {
+        const loader = ACEUIAppLoader.loader;
+
+        return loader && typeof loader.defaultShow === "function" ? loader.defaultShow(name) : PLACE_ON;
+    };
+
+    const untouched = function (name) {
+        return typeof state.visible[name] !== "boolean";
+    };
+
+    /** An app's own switch: what is stored, else its default. */
+    const isOn = function (name) {
+        return untouched(name) ? defaultPlace(name) !== PLACE_OFF : state.visible[name];
+    };
+
+    /** The one HUD an app is limited to, or undefined for both: what is stored, else its default's. */
+    const modeOf = function (name) {
+        if (state.modes[name]) { return state.modes[name]; }
+
+        const place = untouched(name) ? defaultPlace(name) : PLACE_ON;
+
+        return MODES.indexOf(place) >= 0 ? place : undefined;
+    };
+
+    /** Write an app's default into the maps, before a change is made on top of it. */
+    const pin = function (name) {
+        if (!untouched(name)) { return; }
+
+        const only = modeOf(name);
+
+        state.visible[name] = isOn(name);
+
+        if (only) { state.modes[name] = only; }
+    };
+
     const isVisible = function (name) {
         if (!state.developer && isDeveloper(name)) { return false; }
 
-        return state.visible[name] !== false;
+        return isOn(name) && modeAllows(name);
     };
 
-    /** An app's own switch, whatever the developer switch says: what the UI APPS tab shows. */
+    /**
+     * The HUD this page is, MODE_RACING or MODE_FREEROAM, or null: off the HUD, or before the
+     * game has said (its UI state model arrives a moment after the page loads).
+     */
+    const currentMode = function () {
+        const ui = window.ModelUIState;
+
+        if (ACEUIAppLoader.page !== HUD_PAGE || !ui || typeof ui.gamemode !== "string") { return null; }
+
+        return GAME_MODES[ui.gamemode] || null;
+    };
+
+    /** Whether an app's mode lets it show here: always off the HUD, and while the mode is not known. */
+    const modeAllows = function (name) {
+        const here = currentMode();
+        const only = modeOf(name);
+
+        return !here || !only || only === here;
+    };
+
+    /** An app's own switch, whatever the developer switch or the HUD says: on or off. */
     const switchOf = function (name) {
-        return state.visible[name] !== false;
+        return isOn(name);
+    };
+
+    /** Where an app shows, as the UI APPS tab offers it: one of PLACES. */
+    const placeOf = function (name) {
+        if (!isOn(name)) { return PLACE_OFF; }
+
+        return modeOf(name) || PLACE_ON;
+    };
+
+    /**
+     * The drawer is on one HUD, and its switch is for that HUD (the player's choice, 2026-12-13):
+     * off here leaves an app on for the other HUD, on here adds this HUD to where it shows, so an
+     * off-and-on in the drawer puts back exactly what UI APPS set. Fully off is UI APPS' to set;
+     * off here on an app that shows only here is off. On here for an app that was off shows it
+     * here only.
+     */
+    const setHere = function (name, on, here) {
+        pin(name);
+
+        const other = here === MODE_RACING ? MODE_FREEROAM : MODE_RACING;
+        const only = state.modes[name];
+
+        if (on) {
+            if (state.visible[name] === false) {
+                state.visible[name] = true;
+                state.modes[name] = here;
+            } else if (only === other) {
+                delete state.modes[name];
+            }
+
+            return;
+        }
+
+        if (state.visible[name] === false || only === other) { return; }
+
+        if (only === here) {
+            state.visible[name] = false;
+        } else {
+            state.modes[name] = other;
+        }
+    };
+
+    /** Put one app at a place (see PLACES): the switch and the mode together. False for a place that is not one. */
+    const setPlace = function (name, place) {
+        if (PLACES.indexOf(place) < 0) { return false; }
+
+        pin(name);
+        state.visible[name] = place !== PLACE_OFF;
+
+        if (MODES.indexOf(place) >= 0) {
+            state.modes[name] = place;
+        } else if (place === PLACE_ON) {
+            delete state.modes[name];
+        }
+
+        return true;
     };
 
     /**
@@ -660,11 +829,12 @@ ACEUIAppLoader.drawer = (function () {
     const store = function () {
         persist.save(HUD_ID, STORE_KEY, state.visible);
         persist.save(DEV_HUD_ID, DEV_STORE_KEY, { on: state.developer });
+        persist.writeLocal(MODES_STORE_KEY, state.modes);
         // only once the engine has filled the container from disk: a write before that would
         // make it look filled (adoption would take our partial record for the disk's), and its
         // save sends every key, which then would be only ours. adopt() writes it once it is real.
         if (persist.storeLoaded()) {
-            persist.writeStore(GAME_STORE_KEY, { apps: state.visible, developer: state.developer });
+            persist.writeStore(GAME_STORE_KEY, { apps: state.visible, developer: state.developer, modes: state.modes });
         }
     };
 
@@ -726,7 +896,15 @@ ACEUIAppLoader.drawer = (function () {
      * and `app().show(true)` says so in the log rather than leaving a panel unreachable.
      */
     const setVisible = function (name, on) {
-        state.visible[name] = Boolean(on);
+        const here = currentMode();
+
+        if (here) {
+            setHere(name, Boolean(on), here);
+        } else {
+            pin(name);
+            state.visible[name] = Boolean(on);
+        }
+
         state.touched = true;
         state.touchedNames[name] = true;
         applyVisibility(name);
@@ -824,7 +1002,7 @@ ACEUIAppLoader.drawer = (function () {
      * Both containers appear a little after app scripts run, so this is called through
      * `persist.whenHudReady` / `whenStoreReady` rather than polling for them here.
      */
-    const adopt = function (stored, dev) {
+    const adopt = function (stored, dev, modes) {
 
         // A switch the user flipped before the store existed reached localStorage only,
         // and localStorage dies with the game: their choice is newer than anything on
@@ -840,6 +1018,15 @@ ACEUIAppLoader.drawer = (function () {
             }
 
             if (dev && !state.touchedDev) { state.developer = developerOf(dev); }
+
+            if (modes) {
+                Object.keys(state.modes).forEach(function (name) {
+                    if (!state.touchedNames[name]) { delete state.modes[name]; }
+                });
+                Object.keys(modes).forEach(function (name) {
+                    if (!state.touchedNames[name]) { state.modes[name] = modes[name]; }
+                });
+            }
 
             state.touchedNames = {};
             state.touchedDev = false;
@@ -863,6 +1050,12 @@ ACEUIAppLoader.drawer = (function () {
         if (stored) {
             state.visible = stored;
             persist.writeLocal(STORE_KEY, stored);
+            adopted = true;
+        }
+
+        if (modes) {
+            state.modes = modes;
+            persist.writeLocal(MODES_STORE_KEY, modes);
             adopted = true;
         }
 
@@ -891,7 +1084,7 @@ ACEUIAppLoader.drawer = (function () {
         const game = gameRecord();
 
         if (game && (game.apps || game.dev)) {
-            const taken = adopt(game.apps, game.dev);
+            const taken = adopt(game.apps, game.dev, game.modes);
 
             // bring the HUD record up to date too: it is where an older loader looks
             persist.writeHud(HUD_ID, state.visible);
@@ -900,7 +1093,8 @@ ACEUIAppLoader.drawer = (function () {
             return taken;
         }
 
-        const adopted = adopt(switchesOf(persist.readHud(HUD_ID)), persist.readHud(DEV_HUD_ID));
+        const hud = hudSwitches();
+        const adopted = adopt(hud.apps, hud.dev);
 
         // first run of this loader: carry the HUD record over into the game's storage
         if (adopted && persist.storeLoaded()) { store(); }
@@ -912,22 +1106,43 @@ ACEUIAppLoader.drawer = (function () {
     const adoptGameStore = function () {
         const game = gameRecord();
 
-        if (!game || (!game.apps && !game.dev)) { return false; }
+        if (game && (game.apps || game.dev)) { return adopt(game.apps, game.dev, game.modes); }
 
-        return adopt(game.apps, game.dev);
+        // no record of ours yet: a player coming from a loader that kept the switches in the HUD
+        // layout only. On the HUD, adoptHudStore carries them over; anywhere else (a menu page,
+        // Settings > UI APPS before any drive) it is done here, from the layouts in the storage
+        if (ACEUIAppLoader.page === HUD_PAGE) { return false; }
+
+        const hud = hudSwitches();
+
+        if (!hud.apps && !hud.dev) { return false; }
+
+        const adopted = adopt(hud.apps, hud.dev);
+
+        if (adopted && persist.storeLoaded()) {
+            store();
+            ACEUIAppLoader.log("[drawer] switches carried over from the HUD layout into the game's storage");
+        }
+
+        return adopted;
     };
 
     /**
      * Set several switches at once and write them once -- the UI APPS tab's Apply. `apps` maps
-     * names to booleans; `developer` is the developer switch, left alone when not a boolean.
+     * names to booleans, or to places (PLACES: off, on, or one HUD only); `developer` is the
+     * developer switch, left alone when not a boolean.
      * Takes effect on this page at once (apps here are started or stopped), and on the HUD the
      * next time it loads. Returns whether the developer switch is on afterwards.
      */
     const setSwitches = function (apps, developer) {
         Object.keys(apps || {}).forEach(function (name) {
-            if (typeof apps[name] !== "boolean") { return; }
+            if (typeof apps[name] === "boolean") {
+                pin(name);
+                state.visible[name] = apps[name];
+            } else if (!setPlace(name, apps[name])) {
+                return;
+            }
 
-            state.visible[name] = apps[name];
             state.touchedNames[name] = true;
         });
 
@@ -946,6 +1161,21 @@ ACEUIAppLoader.drawer = (function () {
 
     // every page: the drawer's switches decide which apps run on it, not only the HUD's
     persist.whenStoreReady(adoptGameStore, { waitMs: HUD_WAIT_MS });
+
+    /**
+     * On the HUD an app limited to one mode is started like any other while the game has not
+     * said which HUD this is; once it has, every switch is applied again, which stops the apps
+     * that belong on the other one. Nothing to do when no app is limited.
+     */
+    const applyModeOnceKnown = function () {
+        if (ACEUIAppLoader.page !== HUD_PAGE || state.modeWait) { return; }
+
+        state.modeWait = persist.whenTrue(function () { return currentMode() !== null; }, function () {
+            if (Object.keys(state.modes).length > 0) { refreshAll(); }
+        }, { waitMs: HUD_WAIT_MS });
+    };
+
+    applyModeOnceKnown();
 
     const toggleApp = function (name) {
         setVisible(name, !isVisible(name));
@@ -1846,6 +2076,14 @@ ACEUIAppLoader.drawer = (function () {
         adoptGameStore: adoptGameStore,
         setSwitches: setSwitches,
         switchOf: switchOf,
+        placeOf: placeOf,
+        currentMode: currentMode,
+        PLACES: PLACES,
+        PLACE_OFF: PLACE_OFF,
+        PLACE_ON: PLACE_ON,
+        MODE_RACING: MODE_RACING,
+        MODE_FREEROAM: MODE_FREEROAM,
+        MODES_STORE_KEY: MODES_STORE_KEY,
         storedSwitches: storedSwitches,
         GAME_STORE_KEY: GAME_STORE_KEY,
         refreshAll: refreshAll,

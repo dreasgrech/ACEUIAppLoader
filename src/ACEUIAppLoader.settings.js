@@ -77,12 +77,20 @@
  * attributes for the stylesheet to key on (`swatch: { className, attrs }`). A row of
  * switches named after coloured things is skimmed by colour, not read.
  *
- * Values are written to both stores (see ACEUIAppLoader.persist): the HUD layout
- * container, which the game writes to disk and is the only thing that survives a restart,
- * and localStorage, which is read synchronously so a value is there the moment an app asks.
- * If the HUD store is not there yet when an app declares its settings, it is adopted when
- * it turns up (`adopt`, like the drawer's switches): stored values replace the defaults,
- * listeners hear about it, and a value the player changed in the meantime wins instead.
+ * Values are kept in the game's own storage under one key of ours (GAME_STORE_KEY: every app's
+ * values and folded sections), which the game writes to disk and every page can read -- the
+ * racing HUD, the free roam HUD and the menus see one set of settings. Since 0.10.1 the two HUDs
+ * keep separate layout records, and settings kept there came up at their defaults on the HUD
+ * that had never seen them (2026-12-13). The HUD layout record is still written, where an older
+ * loader looks, and localStorage, which is read synchronously so a value is there the moment an
+ * app asks. Reading: the game's storage, else a HUD layout record (the racing layout first: it is
+ * where a player's settings have always been, see persist.readLayout), else localStorage.
+ *
+ * The game's storage and the HUD store both arrive a little after an app declares its settings,
+ * so their records are adopted when they turn up (`adopt`, like the drawer's switches): stored
+ * values replace the defaults, listeners hear about it, and a value the player changed in the
+ * meantime wins instead. The first time the game's storage has no record for an app, the one in
+ * the HUD layout is carried over into it.
  */
 ACEUIAppLoader.settings = (function () {
 
@@ -96,6 +104,8 @@ ACEUIAppLoader.settings = (function () {
     /** Controls drawn as a block under their label rather than beside it. */
     const BLOCK_TYPES = ["order"];
     const HUD_PREFIX = "hud_";
+    /** The game-storage key: `{ apps: { <app>: { values, folds } } }`. */
+    const GAME_STORE_KEY = "aceuiapploader.settings";
     const HUD_SUFFIX = "_settings";
     const LOCAL_PREFIX = "ace";
     const LOCAL_SUFFIX = ".settings";
@@ -183,12 +193,59 @@ ACEUIAppLoader.settings = (function () {
         return described && described.title ? described.title : name;
     };
 
+    /** A copy of plain stored data, so the game's container never holds an object we go on changing. */
+    const copyOf = function (data) {
+        return JSON.parse(JSON.stringify(data));
+    };
+
+    /** The app's record in the game's storage, `{ values, folds }`, or null: none yet, or the storage not filled. */
+    const gameRecordOf = function (app) {
+        if (!persist.storeLoaded()) { return null; }
+
+        const apps = recordOf(recordOf(persist.readStore(GAME_STORE_KEY)).apps);
+        const mine = apps[app];
+
+        return mine && typeof mine === "object" && !Array.isArray(mine)
+            ? { values: recordOf(mine.values), folds: recordOf(mine.folds) }
+            : null;
+    };
+
+    /**
+     * Write the app's record into the game's storage, the other apps' records kept. Only once the
+     * engine has filled the container from disk: before that a write would be all the container
+     * held, and its save sends every key (see the drawer's switches). Written at once, not
+     * debounced: a write still waiting when the page goes (Escape reloads the HUD) would be lost,
+     * and the next page would adopt the older record over the player's last change.
+     */
+    const writeGame = function (app) {
+        const held = entry(app);
+
+        if (!held || !persist.storeLoaded()) { return false; }
+
+        const apps = Object.assign({}, recordOf(recordOf(persist.readStore(GAME_STORE_KEY)).apps));
+
+        delete apps[PROTO_KEY];
+        apps[app] = copyOf({ values: held.values, folds: held.collapsed });
+
+        return persist.writeStore(GAME_STORE_KEY, { apps: apps });
+    };
+
+    /**
+     * A record kept in a HUD layout, for an app the game's storage has nothing for yet: once the
+     * storage is filled, the racing layout first (persist.readLayout), since the free roam one
+     * may hold only defaults an older loader wrote there; this page's HUD otherwise.
+     */
+    const legacyRecord = function (id) {
+        return persist.storeLoaded() ? persist.readLayout(id) || persist.readHud(id) : persist.readHud(id);
+    };
+
     const save = function (app) {
         const held = entry(app);
 
         if (!held) { return; }
 
         persist.save(hudId(app), localKey(app), held.values);
+        writeGame(app);
     };
 
     /** A key a stored record may carry (a hand-edited store) that must not become a merged object's prototype. */
@@ -217,9 +274,11 @@ ACEUIAppLoader.settings = (function () {
         return merged;
     };
 
-    /** Stored values for an app, both stores merged (see `mergeStores`). */
+    /** Stored values for an app: localStorage under the game's storage record, else under a HUD layout record (see `mergeStores`). */
     const stored = function (app) {
-        return mergeStores(persist.readLocal(localKey(app)), persist.readHud(hudId(app)));
+        const game = gameRecordOf(app);
+
+        return mergeStores(persist.readLocal(localKey(app)), game ? game.values : legacyRecord(hudId(app)));
     };
 
     /**
@@ -237,7 +296,9 @@ ACEUIAppLoader.settings = (function () {
 
     /** The folds, both stores merged like the values (see `mergeStores`). */
     const storedFolds = function (app) {
-        return mergeStores(persist.readLocal(foldsLocalKey(app)), persist.readHud(foldsHudId(app)));
+        const game = gameRecordOf(app);
+
+        return mergeStores(persist.readLocal(foldsLocalKey(app)), game ? game.folds : legacyRecord(foldsHudId(app)));
     };
 
     const isCollapsed = function (app, key) {
@@ -259,6 +320,7 @@ ACEUIAppLoader.settings = (function () {
         held.collapsed[key] = Boolean(on);
         held.touchedFolds = true;
         persist.save(foldsHudId(app), foldsLocalKey(app), held.collapsed);
+        writeGame(app);
         held.repaint.forEach(function (fn) { fn(); });
 
         return held.collapsed[key];
@@ -389,8 +451,9 @@ ACEUIAppLoader.settings = (function () {
     };
 
     /**
-     * The HUD layout store has turned up: take what it holds for every app declared so
-     * far. An app whose settings the player already changed this session has a newer
+     * The game's storage or the HUD layout store has turned up: take what it holds for every app
+     * declared so far -- the game's storage record where there is one, else the HUD layout's
+     * (see `legacyRecord`), which is then carried over into the game's storage. An app whose settings the player already changed this session has a newer
      * value than the disk does, so its values are written *to* the store instead, the way
      * the drawer treats a switch flipped before the store existed. Apps that declare
      * later read both stores, key by key, in `define` (see `stored`). The folds are taken the
@@ -399,7 +462,8 @@ ACEUIAppLoader.settings = (function () {
      */
     const adoptOne = function (app) {
         const held = entry(app);
-        const fromHud = recordOf(persist.readHud(hudId(app)));
+        const game = gameRecordOf(app);
+        const fromHud = game ? game.values : recordOf(legacyRecord(hudId(app)));
         const changed = [];
 
         if (!held) { return changed; }
@@ -421,11 +485,12 @@ ACEUIAppLoader.settings = (function () {
             if (changed.length > 0) { persist.writeLocal(localKey(app), held.values); }
         }
 
-        const folds = recordOf(persist.readHud(foldsHudId(app)));
+        const folds = game ? game.folds : recordOf(legacyRecord(foldsHudId(app)));
         let foldsChanged = false;
 
         if (held.touchedFolds) {
             persist.save(foldsHudId(app), foldsLocalKey(app), held.collapsed);
+            writeGame(app);
         } else {
             // into the folds define read (a copy): a fold only localStorage has is kept, as define keeps it
             Object.keys(folds).forEach(function (key) {
@@ -440,9 +505,15 @@ ACEUIAppLoader.settings = (function () {
 
         if (changed.length > 0 || foldsChanged) { held.repaint.forEach(function (fn) { fn(); }); }
 
+        // the first time there is a game's storage to keep them in: what the HUD layout held is carried over
+        if (!game && persist.storeLoaded() && !held.touched && (Object.keys(fromHud).length > 0 || Object.keys(folds).length > 0)) {
+            writeGame(app);
+            ACEUIAppLoader.log("[settings] " + app + ": carried over from the HUD layout into the game's storage");
+        }
+
         if (changed.length > 0) {
             changed.forEach(function (key) { notify(app, key, held.values[key]); });
-            ACEUIAppLoader.log("[settings] " + app + ": adopted from the HUD store: " + changed.join(", "));
+            ACEUIAppLoader.log("[settings] " + app + ": adopted from " + (game ? "the game's storage" : "the HUD store") + ": " + changed.join(", "));
         }
 
         return changed;
@@ -1434,6 +1505,8 @@ ACEUIAppLoader.settings = (function () {
     // the store appears a little after app scripts may have run; whatever it holds for
     // the apps declared by then replaces their defaults (see adopt)
     persist.whenHudReady(adopt);
+    // and the game's storage, on every page: the menus have no HUD store, and its record wins
+    persist.whenStoreReady(adopt);
 
     return {
         TYPES: TYPES,
@@ -1463,6 +1536,7 @@ ACEUIAppLoader.settings = (function () {
         isOpen: isOpen,
         windowId: windowId,
         hudId: hudId,
-        localKey: localKey
+        localKey: localKey,
+        GAME_STORE_KEY: GAME_STORE_KEY
     };
 }());

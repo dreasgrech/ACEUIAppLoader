@@ -173,6 +173,32 @@ ACEUIAppLoader.persist = (function () {
         return true;
     };
 
+    /**
+     * The stock HUD layout containers inside the game's storage, the racing HUD's first: since
+     * 0.10.1 free roam keeps a layout of its own (`freeroam_hudlayout`), and the racing one is
+     * where a player's records have always been. Read straight from the storage, these reach a
+     * HUD record from any page -- a menu page has no HUD, and a free roam HUD has not got the
+     * racing one -- which is what carrying an old record over needs.
+     */
+    const LAYOUT_CONTAINERS = ["hudlayout", "freeroam_hudlayout"];
+
+    const layoutEntry = function (container, id) {
+        const layouts = container && typeof container === "object" ? container.layouts : null;
+        const layout = layouts && typeof layouts === "object" ? layouts[container.lastLayout || DEFAULT_LAYOUT] : null;
+        const elements = layout && typeof layout === "object" ? layout.elements : null;
+
+        return elements && Object.prototype.hasOwnProperty.call(elements, id) && elements[id] ? elements[id] : null;
+    };
+
+    /** A HUD layout record by id from the game's storage, racing layout first; null when neither has it. Read only. */
+    const readLayout = function (id) {
+        const found = LAYOUT_CONTAINERS
+            .map(function (key) { return layoutEntry(readStore(key), id); })
+            .filter(function (record) { return record !== null; });
+
+        return found.length ? found[0] : null;
+    };
+
     /** True when the engine's container exists at all, filled or not. */
     const storePresent = function () {
         return Boolean(storeApi());
@@ -247,9 +273,12 @@ ACEUIAppLoader.persist = (function () {
         hudElements: hudElements,
         hudAvailable: hudAvailable,
         whenHudReady: whenHudReady,
+        whenTrue: whenTrue,
         whenStoreReady: whenStoreReady,
         storePresent: storePresent,
         readHud: readHud,
+        readLayout: readLayout,
+        LAYOUT_CONTAINERS: LAYOUT_CONTAINERS,
         writeHud: writeHud,
         readLocal: readLocal,
         writeLocal: writeLocal,

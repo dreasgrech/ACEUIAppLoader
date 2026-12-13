@@ -1,15 +1,15 @@
 {
   "alternate": {
-    "dups": 32,
+    "dups": 64,
     "fingerprint": "28e7fa8d2ba60f85",
-    "game": "0.9.1+release.6",
+    "game": "0.10.1+release.112",
     "population": "validation stream rows 0-599",
     "release": true,
     "require": "any",
     "scenarios": 200,
     "selection": 400,
     "selection_sets": 400,
-    "single_ties": 791,
+    "single_ties": 797,
     "targets": [
       "uiresources\\js\\cohtml.js",
       "uiresources\\hud.html"
@@ -17,31 +17,33 @@
     "unseen": 200
   },
   "machine": {
-    "dups": 32,
+    "dups": 64,
     "fingerprint": "28e7fa8d2ba60f85",
-    "game": "0.9.1+release.6",
+    "game": "0.10.1+release.112",
+    "population": "built-in",
     "release": false,
     "require": "any",
-    "scenarios": 60,
-    "selection": 120,
-    "selection_sets": 120,
+    "scenarios": 24,
+    "selection": 48,
+    "selection_sets": 48,
+    "single_ties": 96,
     "targets": [
       "uiresources\\js\\cohtml.js",
       "uiresources\\hud.html"
     ],
-    "unseen": 60
+    "unseen": 24
   },
   "release": {
-    "dups": 64,
+    "dups": 96,
     "fingerprint": "28e7fa8d2ba60f85",
-    "game": "0.9.1+release.6",
+    "game": "0.10.1+release.112",
     "population": "validation stream rows 0-599",
     "release": true,
     "require": "any",
     "scenarios": 200,
     "selection": 400,
     "selection_sets": 400,
-    "single_ties": 792,
+    "single_ties": 799,
     "targets": [
       "uiresources\\js\\cohtml.js",
       "uiresources\\hud.html"

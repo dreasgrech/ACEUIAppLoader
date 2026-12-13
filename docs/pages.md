@@ -40,16 +40,16 @@ A hook that throws is switched off for the rest of the page and logged with its 
 ## Stock controls
 
 - `button({ label, onPress, id, className, tooltip, audio, owner })`: a `ks-btnbasic`. `onPress` runs on a click and on the game's confirm. `audio` is a stock sound such as `"GUI_CONFIRM"`; a plain button plays the select sound.
-- `slider({ label, values, value, onChange, unit, min, max, step, id, className, tooltip, owner })`: a `ks-slider`. `values` is a list of strings, and stock keys are translated. `onChange(value, index)` runs on the player's changes. `value` is set once the slider can take it, without an `onChange`.
+- `slider({ label, values, value, onChange, unit, min, max, step, id, className, tooltip, owner })`: a `ks-slider`. `values` is a list of strings, and stock keys are translated. A value with a space in it is fine: the stock slider shows values through the game's translation, which turned "RACING ONLY" into "RACING_ONLY", so such a value is handed over as a key and `engine.translate` is wrapped to answer it with the text; `onChange` and `setValue` still use the value you gave. `onChange(value, index)` runs on the player's changes. `value` is set once the slider can take it, without an `onChange`.
 - `toggle({ label, value, onChange })`: an Off / On slider, with `onChange(on)` getting a boolean.
-- `note` on any of them puts dimmer text beside the label (a version, a unit of meaning); `setValue(slider, value)` and `setToggle(node, on)` put a value back without a change event, which is what Cancel needs.
+- `note` on any of them puts dimmer text beside the label (a unit of meaning, a few words). Keep it short: since 0.10.1 the stock rows sit flush, and a note that wraps runs into the next row; anything longer belongs in `tooltip`, which the stock hint bar shows; `setValue(slider, value)` and `setToggle(node, on)` put a value back without a change event, which is what Cancel needs.
 - `tooltip(node, text)`: the stock tooltip bar at the bottom of a menu page, while the pointer or the focus is on `node`. The HUD has no tooltip bar.
 
 All of them carry `tabindex="-1"` and the `focusable` class, so the controller and the keyboard reach them.
 
 ## The UI APPS tab in Settings
 
-Apps share one "UI APPS" tab in Settings > Gameplay, next to Gameplay and HUD, with a section each. The loader's own section comes first: INSTALLED APPS, every app with its Off / On switch, its version and where it runs, and the "Developer apps" switch (`ACEUIAppLoader.uiapps`). An app adds its own section like this:
+Apps share one "UI APPS" tab in Settings > Gameplay, next to Gameplay and HUD, with a section each. The loader's own section comes first: APPS, every app as a one-line row with its Off / On switch (its version and where it runs in the hint bar when the row is under the pointer or the focus), then DEVELOPER APPS with the switch that shows them (`ACEUIAppLoader.uiapps`). An app adds its own section like this:
 
 ```js
 pages.settingsSection({ owner: "myapp", title: "MY APP", build: function (body, ctx) {

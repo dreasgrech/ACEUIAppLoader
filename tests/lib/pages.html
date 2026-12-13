@@ -6,13 +6,21 @@
 <!-- ACEUIAppLoader.pages against stand-ins for the stock components: a page of its own because it
      registers ks-* tags, which the big harness must not have, and patches their methods -->
 <style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } </style>
+<!-- the game's own rules for the Gameplay page's panels, as uicomponents.css has them in 0.10.1: every panel display: none but the chosen one -->
+<style>
+    ks-page-settings-gameplay-hud #panelModes > div { position: absolute; display: none; }
+    ks-page-settings-gameplay-hud #panelModes[data-mode="gameplay"] > div.gameplay { display: flex; }
+    ks-page-settings-gameplay-hud #panelModes[data-mode="racing"] > div.hud { display: flex; }
+</style>
 <script src="doubles.js"></script>
 <script>
 // A minimal engine: records triggers (the tooltip bar's events) and never answers the preset list.
 window.__engine = { triggered: [] };
 window.engine = {
     on: function () { return { clear: function () {} }; },
-    trigger: function () { window.__engine.triggered.push([].slice.call(arguments)); }
+    trigger: function () { window.__engine.triggered.push([].slice.call(arguments)); },
+    // the game's: a key it has, translated; here marked so a test can tell who answered
+    translate: function (key) { return "stock:" + key; }
 };
 
 // Stand-ins for the stock bundle: KsHTMLElement draws its template string and then runs
@@ -57,7 +65,7 @@ component("ks-pausemenu", "<div class=\"menu\"><div id=\"btnExit\"></div></div>"
 const PauseMenu = customElements.get("ks-pausemenu");
 component("ks-pausemenu-child", "<div class=\"menu\"></div>", { parent: PauseMenu });
 component("ks-page-settings-gameplay-hud",
-    "<div><div id=\"btnGroupModes\"><ks-btnbasic class=\"focusable selected\" data-mode=\"gameplay\"></ks-btnbasic><ks-btnbasic class=\"focusable hud\" data-mode=\"hud\"></ks-btnbasic><div class=\"controltip\"></div></div><div id=\"panelModes\" data-mode=\"gameplay\"><div class=\"gameplay\"></div><div class=\"hud\"></div></div></div>",
+    "<div><div id=\"btnGroupModes\"><ks-btnbasic class=\"focusable selected\" data-mode=\"gameplay\"></ks-btnbasic><ks-btnbasic class=\"focusable hud\" data-mode=\"racing\"></ks-btnbasic><ks-btnbasic class=\"focusable hud\" data-mode=\"freeroam\"></ks-btnbasic><div class=\"controltip\"></div></div><div id=\"panelModes\" data-mode=\"gameplay\"><div class=\"gameplay\"></div><div class=\"hud\"></div></div></div>",
     { methods: {
         markDirty: function () { this.dirty = true; },
         save: function () { this.saved = (this.saved || 0) + 1; return "saved"; },
@@ -259,7 +267,12 @@ component("ks-page-settings-gameplay-hud",
         eq(U.whereText({ pages: ["menu.html"] }), "in the menus");
         eq(U.whereText({ pages: ["hud.html", "settings.html"] }), "in the car and the menus");
         eq(U.whereText({ pages: ["*"] }), "on every page");
-        eq(U.noteOf(entries[0]), "1.0.0, in the car");
+        eq(U.noteOf(entries[0]), "Version 1.0.0, runs in the car");
+        eq(U.noteOf({ info: null }), "Runs in the car", "no version: no version to name");
+        eq(U.hintOf(entries[0], "racing"), "Racing only: shown in racing sessions, hidden in free roam  (version 1.0.0)", "the hint says what the value does");
+        eq(U.hintOf(entries[0], "on"), "On: shown in racing sessions and in free roam  (version 1.0.0)");
+        eq(U.hintOf(entries[1], true), "On: runs in the menus  (version 0.2.0)", "an Off / On app says where it runs");
+        eq(U.hintOf({ info: null }, "off"), "Off: not shown anywhere");
         ok(U.infoText().indexOf("ACE UI App Loader " + ACEUIAppLoader.VERSION) === 0, "the info line leads with the version");
     });
 
@@ -270,16 +283,40 @@ component("ks-page-settings-gameplay-hud",
         listCtx = fakeCtx();
         listed = U.fill(listBody, listCtx, entries);
         const labels = ACEUIAppLoader.toArray(listBody.querySelectorAll("ks-slider [slot=name]")).map(function (n) { return n.firstChild.textContent; });
-        eq(labels.join(","), "Alpha Menus,Zeta Graph,Developer apps,A Tool", "players by title, then the developer switch and its apps");
-        ok(listBody.textContent.indexOf("Broken App: " + U.PROBLEMS.invalid) >= 0, "a broken app says why");
-        ok(listBody.textContent.indexOf("gone: " + U.PROBLEMS.missing) >= 0, "one with no app.json by its name");
+        eq(labels.join(","), "Alpha Menus,Zeta Graph,Show developer apps,A Tool", "players by title, then the developer switch and its apps");
+        ok(listBody.textContent.indexOf("Broken App \u2014 " + U.PROBLEMS.invalid) >= 0, "a broken app says why");
+        ok(listBody.textContent.indexOf("gone \u2014 " + U.PROBLEMS.missing) >= 0, "one with no app.json by its name");
+        // 0.10.1 stacks the stock rows flush: a second line under a name ran into the next row in game (2026-12-13)
+        eq(listBody.querySelectorAll("ks-slider [slot=name] span").length, 0, "one line per row: the version and where it runs go to the hint bar");
+        const headings = ACEUIAppLoader.toArray(listBody.querySelectorAll(".header-label")).map(function (n) { return n.textContent; });
+        eq(headings.join(","), U.DEV_TITLE, "the developer apps under a stock section heading of their own");
         eq(listed.toggles.broken, undefined, "and gets no switch");
+        ok(listBody.textContent.indexOf(U.INTRO_TEXT) === 0, "the list opens with what the rows are for");
         eq(listed.devBox.style.display, "none", "developer apps hidden while their switch is off");
-        eq(listed.toggles.zeta.getAttribute("values"), "[\"optionOff\",\"optionOn\"]");
+        eq(listed.toggles.zeta.getAttribute("values"), "[\"OFF\",\"ON\",\"RACING_ONLY\",\"FREE_ROAM_ONLY\"]", "an app in the car has four places, handed to the slider as keys");
+        // the stock slider shows a value through engine.translate: "RACING_ONLY" was on screen in game (2026-12-13)
+        eq(engine.translate("RACING_ONLY"), "RACING ONLY", "and the game's translate answers our keys with their text");
+        eq(engine.translate("FREE_ROAM_ONLY"), "FREE ROAM ONLY");
+        eq(engine.translate("optionOn"), "stock:optionOn", "a stock key still goes to the game");
+        // after a change the stock slider names the key in data-l10n-id and the engine writes the key over the text
+        const valueText = document.createElement("div");
+        valueText.className = "value";
+        listed.toggles.zeta.appendChild(valueText);
+        valueText.setAttribute("data-l10n-id", "RACING_ONLY");
+        valueText.textContent = "RACING_ONLY";
+        later.push(function () {
+            t("uiapps (in game 2026-12-13): the engine writing a key of ours over a slider's value text is put right", function () {
+                eq(valueText.textContent, "RACING ONLY", "the text again");
+                eq(valueText.getAttribute("data-l10n-id"), null, "and the attribute that caused it is off");
+                valueText.remove();
+            });
+        });
+        eq(listed.toggles.alpha.getAttribute("values"), "[\"optionOff\",\"optionOn\"]", "one only in the menus keeps Off / On");
+        eq(U.inTheCar({ pages: ["menu.html"] }), false); eq(U.inTheCar({}), true); eq(U.inTheCar({ pages: ["*"] }), true);
     });
     later.push(function () {
         t("uiapps: each switch starts where the drawer's switch is", function () {
-            eq(listed.toggles.zeta.quietValue, "optionOff", "off in the drawer, off here");
+            eq(listed.toggles.zeta.quietValue, "OFF", "off in the drawer, off here");
             eq(listed.toggles.alpha.quietValue, "optionOn");
         });
         t("uiapps: a change waits for Apply, which sets the drawer's switches once", function () {
@@ -305,6 +342,7 @@ component("ks-page-settings-gameplay-hud",
             listed.toggles.zeta.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOn", index: 1 } }));
             listCtx.apply.forEach(function (fn) { fn(); });
             eq(calls.length, 1);
+            eq(calls[0].apps, "{\"zeta\":\"on\"}", "a place, by the slider's index");
             eq(calls[0].dev, null, "the developer switch was not flipped this time");
             D.setSwitches = had;
         });
@@ -316,7 +354,7 @@ component("ks-page-settings-gameplay-hud",
     });
     later.push(function () {
         t("uiapps: ...(after the slider takes the value back)", function () {
-            eq(listed.toggles.zeta.quietValue, "optionOff", "back to the drawer's off");
+            eq(listed.toggles.zeta.quietValue, "OFF", "back to the drawer's off");
             eq(listed.devBox.style.display, "none", "and the developer apps hidden again");
             D.state.visible = {}; D.state.developer = false;
             listBody.remove();
@@ -339,8 +377,8 @@ component("ks-page-settings-gameplay-hud",
             ctx.onCancel(function () { built.push("cancel-a"); });
         } });
         pageA = add("ks-page-settings-gameplay-hud");
-        const tab = pageA.querySelector("#btnGroupModes .hud + #" + P.APPS_TAB_ID);
-        ok(tab, "our tab sits after the HUD tab");
+        const tab = pageA.querySelector("#btnGroupModes [data-mode=freeroam] + #" + P.APPS_TAB_ID);
+        ok(tab, "our tab sits after the last HUD tab, FREEROAM");
         eq(tab.getAttribute("data-mode"), P.APPS_MODE);
         eq(tab.getAttribute("toggle-group"), "section", "in the stock tab group");
         eq(tab.getAttribute("tabindex"), "-1");
@@ -349,6 +387,7 @@ component("ks-page-settings-gameplay-hud",
         eq(panel.querySelector(".header-label").textContent, "APP A", "the section's stock heading");
         eq(built.join(","), "a", "built once");
         eq(panel.style.visibility, "", "hidden until the tab is chosen");
+        eq(panel.style.display, "", "and left to the stylesheet's display: none");
         tab.onToggled(tab, {}, true);
         eq(pageA.querySelector("#panelModes").dataset.mode, P.APPS_MODE, "choosing it switches the page's panels");
     });
@@ -356,12 +395,15 @@ component("ks-page-settings-gameplay-hud",
         t("pages: the panel shows while its tab is chosen and hides when a stock tab is", function () {
             const panel = pageA.querySelector("#panelModes > div." + P.APPS_MODE);
             eq(panel.style.visibility, "visible", "shown");
-            pageA.querySelector("#panelModes").dataset.mode = "hud";
+            eq(panel.style.display, "flex", "displayed, which the 0.10.1 stylesheet takes away (display: none)");
+            eq(getComputedStyle(panel).display, "flex", "and on screen, against the game's rules");
+            pageA.querySelector("#panelModes").dataset.mode = "racing";
         });
     });
     later.push(function () {
         t("pages: ...hidden again after a stock tab", function () {
             eq(pageA.querySelector("#panelModes > div." + P.APPS_MODE).style.visibility, "", "back to the stylesheet's hidden");
+            eq(getComputedStyle(pageA.querySelector("#panelModes > div." + P.APPS_MODE)).display, "none", "off screen, by the game's rule");
         });
         t("pages: a change marks the page dirty, and Apply and Cancel reach the sections first", function () {
             const toggleEl = pageA.querySelector("#panelModes > div." + P.APPS_MODE + " ks-slider");

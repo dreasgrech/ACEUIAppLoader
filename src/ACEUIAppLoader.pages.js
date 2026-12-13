@@ -83,11 +83,14 @@ ACEUIAppLoader.pages = (function () {
     const VALUE_WAIT_MS = 3000;
     const VALUE_POLL_MS = 50;
 
-    /** Settings > Gameplay: its tab row, its panels, the last stock tab, and our shared tab. */
+    /**
+     * Settings > Gameplay: its tab row, its panels, the stock HUD tabs (one in 0.9.1; RACING and
+     * FREEROAM since 0.10.1, both class "hud"), and our shared tab, which goes after the last.
+     */
     const SETTINGS_TAG = "ks-page-settings-gameplay-hud";
     const TAB_ROW = "#btnGroupModes";
     const PANELS = "#panelModes";
-    const LAST_STOCK_TAB = ".hud";
+    const STOCK_HUD_TABS = ".hud";
     const APPS_MODE = "uiapps";
     const APPS_LABEL = "UI APPS";
     const APPS_TAB_ID = "uiAppsSettingsTab";
@@ -97,6 +100,8 @@ ACEUIAppLoader.pages = (function () {
     /** Stock class for a section heading in a settings panel. */
     const HEADER_CLASS = "header-label";
     const PANEL_CLASS = APPS_MODE + " scrollable-element scrollable-vertical is-flex-column";
+    /** How the stock stylesheet displays the chosen panel (`display: flex`, 0.10.1). */
+    const PANEL_DISPLAY = "flex";
 
     const log = function (message) {
         ACEUIAppLoader.log("[pages] " + message);
@@ -265,6 +270,11 @@ ACEUIAppLoader.pages = (function () {
      * Show `text` in the stock tooltip bar while the pointer or the focus is on `node`. The bar
      * is ks-controlhints, on every menu page and not on the HUD. Returns the node.
      */
+    /** Put `text` in the stock hint bar now: for a hint that changes with the control under the pointer. */
+    const showTooltip = function (text, cssClass) {
+        if (window.engine) { engine.trigger(TOOLTIP_SHOW, text, cssClass || ""); }
+    };
+
     const tooltip = function (node, text, cssClass) {
         const show = function () {
             if (window.engine) { engine.trigger(TOOLTIP_SHOW, typeof text === "function" ? text() : text, cssClass || ""); }
@@ -303,6 +313,75 @@ ACEUIAppLoader.pages = (function () {
     };
 
     /**
+     * A stock slider shows a value through the game's translation (`engine.translate`), which is
+     * for keys: a value with a space in it came out as "RACING_ONLY" in game (2026-12-13). So a
+     * value with whitespace is handed to the slider as a key (the whitespace as underscores), and
+     * the game's translate is wrapped, once, to answer our keys with the text they stand for.
+     * `valueKeys` is key -> text for every such value on the page.
+     */
+    const valueKeys = {};
+    const WHITESPACE = /\s+/g;
+    let translateWrapped = false;
+
+    const keyOf = function (value) {
+        return typeof value === "string" ? value.replace(WHITESPACE, "_") : value;
+    };
+
+    const wrapTranslate = function () {
+        const engine = window.engine;
+
+        if (translateWrapped || !engine || typeof engine.translate !== "function") { return; }
+
+        const stock = engine.translate;
+
+        translateWrapped = true;
+        engine.translate = function (key) {
+            return Object.prototype.hasOwnProperty.call(valueKeys, key) ? valueKeys[key] : stock.apply(engine, arguments);
+        };
+    };
+
+    /**
+     * The wrap is not the whole of it: when the player changes the value, the stock slider also
+     * puts the key in `data-l10n-id` on its value text, and the engine's own localisation then
+     * writes the key back over the text ("RACING_ONLY" again after a change, in game 2026-12-13;
+     * for a stock key that rewrite is the same translation, so nobody sees it). A slider with keys
+     * of ours is therefore watched: the attribute is taken off again and the text put back.
+     */
+    const L10N_ATTR = "data-l10n-id";
+    const VALUE_TEXT = ".value";
+
+    const keepValueText = function (node) {
+        const mend = function () {
+            const text = node.querySelector(VALUE_TEXT);
+
+            if (!text) { return; }
+
+            const key = text.getAttribute(L10N_ATTR);
+
+            if (key !== null && Object.prototype.hasOwnProperty.call(valueKeys, key)) { text.removeAttribute(L10N_ATTR); }
+
+            // only when it differs: writing the text is itself a change the observer hears
+            if (Object.prototype.hasOwnProperty.call(valueKeys, text.textContent)) { text.textContent = valueKeys[text.textContent]; }
+        };
+
+        new MutationObserver(mend).observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [L10N_ATTR] });
+    };
+
+    /** The keys a slider is given for `values`, each one's text remembered for the translate wrap. */
+    const keysFor = function (values) {
+        return values.map(function (value) {
+            const key = keyOf(value);
+
+            if (key !== value) {
+                valueKeys[key] = value;
+                wrapTranslate();
+            }
+
+            return key;
+        });
+    };
+
+    /**
      * Give a slider a value once it can take one, without firing its change event: its first
      * value, or a value put back (Cancel). `setToggle(node, on)` does it for a toggle.
      */
@@ -310,7 +389,7 @@ ACEUIAppLoader.pages = (function () {
         const deadline = Date.now() + VALUE_WAIT_MS;
         const attempt = function () {
             if (slider.initialized === true) {
-                slider.valueNoEvent = value;
+                slider.valueNoEvent = keyOf(value);
 
                 return;
             }
@@ -335,7 +414,11 @@ ACEUIAppLoader.pages = (function () {
         if (o.id) { node.id = o.id; }
 
         if (o.values) {
-            node.setAttribute("values", JSON.stringify(o.values));
+            const keys = keysFor(o.values);
+
+            node.setAttribute("values", JSON.stringify(keys));
+
+            if (keys.some(function (key, at) { return key !== o.values[at]; })) { keepValueText(node); }
         } else {
             ["min", "max", "step"].forEach(function (name) {
                 if (o[name] !== undefined) { node.setAttribute(name, String(o[name])); }
@@ -356,7 +439,10 @@ ACEUIAppLoader.pages = (function () {
             node.addEventListener(SLIDER_EVENT, function (e) {
                 const detail = e.detail || {};
 
-                ACEUIAppLoader.safely((o.owner || "an app") + ": slider change", function () { o.onChange(detail.value, detail.index); });
+                // the app hears the value it gave, not the key the slider was handed for it
+                const value = Object.prototype.hasOwnProperty.call(valueKeys, detail.value) ? valueKeys[detail.value] : detail.value;
+
+                ACEUIAppLoader.safely((o.owner || "an app") + ": slider change", function () { o.onChange(value, detail.index); });
             });
         }
 
@@ -397,8 +483,15 @@ ACEUIAppLoader.pages = (function () {
     const showPanel = function (inst) {
         const on = inst.panels.dataset.mode === APPS_MODE;
 
-        // the stock stylesheet hides every panel but the one named by data-mode; inline wins
-        ACEUIAppLoader.dom.css(inst.panel, { opacity: on ? "1" : "", visibility: on ? "visible" : "", zIndex: on ? "1" : "" });
+        // the stock stylesheet hides every panel but the one named by data-mode; inline wins. It
+        // hid them with opacity and visibility in 0.9.1 and with display: none since 0.10.1
+        // (an empty UI APPS tab in game, 2026-12-13), so all three are undone
+        ACEUIAppLoader.dom.css(inst.panel, {
+            display: on ? PANEL_DISPLAY : "",
+            opacity: on ? "1" : "",
+            visibility: on ? "visible" : "",
+            zIndex: on ? "1" : ""
+        });
     };
 
     const callAll = function (list, what) {
@@ -459,7 +552,8 @@ ACEUIAppLoader.pages = (function () {
 
         const row = page.querySelector(TAB_ROW);
         const panels = page.querySelector(PANELS);
-        const last = row ? row.querySelector(LAST_STOCK_TAB) : null;
+        const hudTabs = row ? row.querySelectorAll(STOCK_HUD_TABS) : [];
+        const last = hudTabs.length ? hudTabs[hudTabs.length - 1] : null;
 
         if (!row || !panels || !last) {
             log("Settings > Gameplay has changed shape; no " + APPS_LABEL + " tab");
@@ -585,6 +679,7 @@ ACEUIAppLoader.pages = (function () {
         APPS_MODE: APPS_MODE,
         APPS_LABEL: APPS_LABEL,
         APPS_TAB_ID: APPS_TAB_ID,
+        showTooltip: showTooltip,
         after: after,
         button: button,
         slider: slider,

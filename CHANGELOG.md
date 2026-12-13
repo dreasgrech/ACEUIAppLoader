@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.28.0 — 2026-12-13
+
+For game `0.10.1+release.112` (the free roam update).
+
+### Game 0.10.1 (free roam update)
+- Built for game `0.10.1+release.112`: the red "built for 0.9.1" bar is gone.
+- The HUD page carries the game's new driver nameplates again; 0.27.0 served the old 0.9.1 page without them.
+- The UI APPS tab sits after both new HUD tabs (RACING, FREEROAM) instead of between them.
+- Dev console: `.fields` knows the 0.10.1 schemas.
 
 ### Changing the game's menus
 - New `ACEUIAppLoader.pages`: apps can change the stock menus on any page, not only the HUD. See docs/pages.md.
@@ -11,12 +19,20 @@
 - `note` beside a control's label; `setValue` and `setToggle` put a value back without a change event.
 
 ### UI APPS in Settings
-- Settings > Gameplay has a UI APPS tab listing every installed app with its version, where it runs, and an Off / On switch.
+- Settings > Gameplay has a UI APPS tab listing every installed app, one row each, laid out like the game's own tabs; an app's version and where it runs show in the hint bar.
+- An app that runs in the car can be ON, OFF, RACING ONLY or FREE ROAM ONLY.
+- An app can name where it shows by default: `"show": "on" | "off" | "racing" | "freeroam"` in app.json. It holds until the player changes that app's switch.
 - Developer apps sit behind their "Developer apps" switch there too.
 - An app that did not load is listed with the reason.
 - Changes wait for Apply; Cancel puts them back; leaving with changes asks first.
 - The switches are kept in the game's own storage, so Settings and the drawer always agree, and they survive a restart from any page.
+- Switches set with an older loader are carried over the first time any page reads them: Settings, a menu page, or a first drive in Free Roam.
 - An app switched off is not loaded on menu pages at all.
+
+### Racing and free roam
+- App settings are shared by the racing and free roam HUDs; free roam no longer starts every app at its defaults.
+- Settings from an older loader are carried over from the racing HUD the first time.
+- A panel not yet moved on one HUD starts where it is on the other.
 
 ### App drawer
 - Only on the HUD: no drawer on menu pages, even when an app runs there.

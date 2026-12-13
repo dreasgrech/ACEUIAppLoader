@@ -474,6 +474,20 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /**
+     * Where an app shows until the player says otherwise: app.json `show`, one of "on" (the
+     * default), "off", "racing" or "freeroam". A lap-time app has nothing to show on a free roam
+     * drive, and a game is not something to find running on a first session.
+     */
+    const SHOW_VALUES = ["on", "off", "racing", "freeroam"];
+
+    const defaultShow = function (name) {
+        const entry = findEntry(name);
+        const show = entry && entry.info ? entry.info.show : undefined;
+
+        return SHOW_VALUES.indexOf(show) >= 0 ? show : SHOW_VALUES[0];
+    };
+
+    /**
      * Start an app that is loaded but not running. Returns false when there is nothing to
      * start -- no entry, no attach recorded, or it is running already.
      */
@@ -1223,6 +1237,8 @@ ACEUIAppLoader.loader = (function () {
         ready: ready,
         enabled: enabled,
         isDeveloper: isDeveloper,
+        defaultShow: defaultShow,
+        SHOW_VALUES: SHOW_VALUES,
         activate: activate,
         deactivate: deactivate,
         addStylesheet: addStylesheet,

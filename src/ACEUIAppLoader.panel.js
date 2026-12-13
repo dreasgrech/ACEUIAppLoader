@@ -84,8 +84,8 @@ ACEUIAppLoader.panel = (function () {
      * the player's own spot over one it was merely placed at, so for it a dragged one from either
      * store comes first.
      */
-    const pick = function (panel, fromHud, fromLocal) {
-        const usable = [fromHud, fromLocal].filter(function (pos) { return restorable(panel, pos); });
+    const pick = function (panel, fromHud, fromLocal, fromLayout) {
+        const usable = [fromHud, fromLocal, fromLayout].filter(function (pos) { return restorable(panel, pos); });
         const dragged = panel.settle ? usable.filter(function (pos) { return pos.dragged === true; }) : [];
 
         return dragged[0] || usable[0] || null;
@@ -438,11 +438,20 @@ ACEUIAppLoader.panel = (function () {
         if (!restorable(panel, fromHud) && waitForHud) { return; }
 
         const fromLocal = persist.readLocal(panel.storageKey);
-        const chosen = pick(panel, fromHud, fromLocal);
+        // since 0.10.1 racing and free roam keep a HUD layout each: on the one that has never placed this
+        // panel it starts where the other has it (racing first), until it is moved here
+        const fromLayout = hudReady && !restorable(panel, fromHud) ? persist.readLayout(panel.hudId) : null;
+
+        // the HUD store can be ready while the game's storage, which holds the other HUD's layout, is
+        // there but not filled yet (the drawer waits for the same moment): settling now would keep the
+        // default for good, so a panel with nothing better waits for it like it waits for the HUD store
+        if (hudReady && !restorable(panel, fromHud) && !restorable(panel, fromLocal) && persist.storePresent()
+            && !persist.storeLoaded() && now - panel.attachedAt < RESTORE_WAIT_MS) { return; }
+        const chosen = pick(panel, fromHud, fromLocal, fromLayout);
         let placeNow = false;
 
         if (chosen) {
-            applyPosition(panel, chosen, chosen === fromHud ? "hud layout" : "localStorage");
+            applyPosition(panel, chosen, chosen === fromHud ? "hud layout" : (chosen === fromLocal ? "localStorage" : "the other HUD's layout"));
         } else if (panel.placed && laidOut(panel)) {
             // placed by its owner and laid out by now: kept on the screen and stored, so it comes back there after
             // a reload and grows downwards as its content does (review 2026-09-25: a settings window hung from its

@@ -51,7 +51,7 @@ The alternate zip contains the **same loader**, packed a different way, so that 
 2. If the drawer never appears **and** the newest log in `Saved Games\ACE\Logs` has no `ACEUIAppLoader` lines, delete `mods\ACEUIAppLoader.kspkg` and install the alternate zip the same way.
 3. If the drawer disappears again after you install another mod, swap back.
 
-The loader's first log line tells you which one you have: `loader 0.27.0 on /hud.html (64 records)` is the normal zip, `(32 records)` the alternate. Nothing else differs; apps, settings and everything on this page work the same with either.
+The loader's first log line tells you which one you have: `loader 0.28.0 on /hud.html (96 records)` is the normal zip, `(64 records)` the alternate. Nothing else differs; apps, settings and everything on this page work the same with either.
 </details>
 
 </td></tr>
@@ -90,7 +90,9 @@ You end up with `mods\ACEUIAppLoader.kspkg` and an empty `mods\uiresources\ACEUI
 
 Move your mouse to the **right edge of the screen** and the drawer slides in — or set a hotkey for it in the drawer's own **OPTIONS**. Every ui app you have installed is listed there with its own switch — flick one on and it appears straight away, flick it off and it's gone.
 
-The drawer is in the car only. In the menus, **Settings → Gameplay → UI APPS** lists every app you have installed, with its version, where it runs, and the same switch.
+The drawer is in the car only. In the menus, **Settings → Gameplay → UI APPS** lists every app you have installed, with the same switch. An app that runs in the car can be **ON**, **OFF**, **RACING ONLY** or **FREE ROAM ONLY**, so a delta bar can stay off your free roam drives. Hover an app for its version and where it runs. In the car, the drawer switches an app for the HUD you are on.
+
+Apps keep one set of settings for racing and free roam. A panel you have not moved on one HUD yet starts where it is on the other.
 
 Three ways to open it, all in **OPTIONS** at the top of the drawer:
 
@@ -193,7 +195,7 @@ A delta bar with two layouts (compact and full) that shows whether you are gaini
 ## If something isn't right
 
 > [!IMPORTANT]
-> Each release is built for **one version of the game** — this one for `0.9.1+release.6`. After the game updates, come back here for the matching release.
+> Each release is built for **one version of the game** — this one for `0.10.1+release.112`. After the game updates, come back here for the matching release.
 
 <details>
 <summary><b>The game updated and the HUD is blank, missing, or the menus misbehave</b></summary><br>
