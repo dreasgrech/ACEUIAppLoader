@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.29.0 — 2026-12-19
 
 - Tools: `check_with.py <other.kspkg>` says whether another mod's package and the loader compete for a file, and who wins.
 - Docs: `docs/existing-mods.md`, making a mod that replaces the HUD page or `cohtml.js` work beside the loader.
