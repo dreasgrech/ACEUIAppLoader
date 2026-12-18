@@ -547,6 +547,36 @@ ACEUIAppLoader.loader = (function () {
         return true;
     };
 
+    /** What a loaded entry's status reads; anything else never ran its scripts to the end. */
+    const STATUS_LOADED = "loaded";
+
+    /**
+     * Is this app running on this page, right now? For apps that depend on each other ("leave
+     * the minimap alone while that map app is up"), asked from `ACEUIAppLoader.ready()` on, when
+     * every app has had its turn to load.
+     *
+     * Neither `loaded` nor `shown()` on the handle answers this: `loaded` is true for an app that
+     * failed or is switched off, and `shown()` is true for one that is not installed (measured
+     * 2026-12-18; both stay as they are, apps read them).
+     *
+     * An app that uses `mount` is running while its root carries the loader's mark. One that
+     * never called `mount` cannot be stopped, so it is running once its scripts have loaded,
+     * unless it is switched off (it is then hidden, which is all the loader can do to it).
+     */
+    const running = function (name) {
+        const entry = findEntry(name);
+
+        if (!entry || entry.status !== STATUS_LOADED) { return false; }
+
+        if (typeof entry.attach === "function") {
+            const root = document.getElementById(name);
+
+            return Boolean(root) && root.hasAttribute(MOUNTED_ATTR);
+        }
+
+        return enabled(name);
+    };
+
     /**
      * Everything an app's script needs to know about itself, derived from the folder name
      * and app.json: `ACEUIAppLoader.app()` while its scripts run, `ACEUIAppLoader.app("x")` any
@@ -862,6 +892,7 @@ ACEUIAppLoader.loader = (function () {
             // installed app's are, and an app that loads a file of its own needs the right one
             base: entry ? entry.base : "",
             loaded: Boolean(entry),
+            running: function () { return running(name); },
             root: document.getElementById(name),
             prefix: "[" + title + "]",
             log: log,
@@ -1329,6 +1360,7 @@ ACEUIAppLoader.loader = (function () {
         SHOW_VALUES: SHOW_VALUES,
         activate: activate,
         deactivate: deactivate,
+        running: running,
         addStylesheet: addStylesheet,
         addScript: addScript
     };

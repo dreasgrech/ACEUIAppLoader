@@ -163,6 +163,32 @@ document.addEventListener("DOMContentLoaded", function () {
         me.show(false);
     });
 
+    t("contract: running() says whether an app is up right now, by handle or by name", function () {
+        const root = document.createElement("div");
+        root.id = "runner"; root.setAttribute(A.loader.APP_ATTR, "runner");
+        center.appendChild(root);
+        A.loader.apps.push({ name: "runner", status: "loaded", info: { title: "Runner", version: "0.1.0" }, base: "" });
+        A.loader.apps.push({ name: "plainapp", status: "loaded", info: { title: "Plain" }, base: "" });
+        A.loader.apps.push({ name: "brokenapp", status: "failed", info: { title: "Broken" }, base: "" });
+        const me = A.app("runner");
+        eq(typeof me.running, "function");
+        me.mount(function () { return { up: true }; }, function () {});
+        eq(me.running(), true, "mounted and on");
+        eq(A.loader.running("runner"), true, "the same answer by name");
+        eq(A.app("runner").running(), true, "and from another app's point of view");
+        me.show(false);
+        eq(me.running(), false, "switched off: stopped");
+        eq(me.loaded, true, "which 'loaded' does not say");
+        me.show(true);
+        eq(me.running(), true, "and up again");
+        me.show(false);
+        eq(A.app("plainapp").running(), true, "an app without mount runs once its scripts have loaded");
+        eq(A.app("brokenapp").running(), false, "one whose scripts failed does not");
+        eq(A.app("brokenapp").loaded, true, "though 'loaded' is true for it");
+        eq(A.app("notinstalled").running(), false, "nor does one the loader has never heard of");
+        eq(A.app("notinstalled").shown(), true, "though shown() is true for it");
+    });
+
     t("contract: panel gives a frame loop and a stop; scale gives a value and a stop", function () {
         const root = document.createElement("div");
         root.id = "panelapp";
