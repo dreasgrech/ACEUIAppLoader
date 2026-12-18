@@ -30,6 +30,9 @@ FIRST_PANEL = os.path.join(ROOT, "tests", "lib", "first-panel.html")
 # their methods, which the big harness must not have
 PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 33
+# what apps written by other people call, and the behaviour they rely on: see the page's own header
+CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
+CONTRACT_MIN_CASES = 16
 
 
 class LibraryBrowserTests(unittest.TestCase):
@@ -53,6 +56,10 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_pages_hooks_stock_components_and_builds_stock_controls(self):
         headless.check_harness(self, PAGES, PAGES_MIN_CASES)
+
+    def test_the_contract_with_app_authors_holds(self):
+        """A failure here means an app someone else released stops working with this loader."""
+        headless.check_harness(self, CONTRACT, CONTRACT_MIN_CASES)
 
 
 if __name__ == "__main__":

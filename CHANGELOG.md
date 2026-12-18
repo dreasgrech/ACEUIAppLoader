@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Tests: a contract page pins every loader call that apps by other authors use, so a loader change cannot break them unnoticed.
+
 ## 0.28.1 — 2026-12-18
 
 For game `0.10.2+release.122`.

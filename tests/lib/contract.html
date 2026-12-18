@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACEUIAppLoader: the contract with app authors</title>
+<!--
+  What apps written by other people call. On 2026-12-18 five of them were read (KS Hide Map, ACE GearBox,
+  Walking Keys, EvoNav, ACE Career) and every loader call they make was listed: that list is the first half of
+  this page, and the second half is the behaviour those calls are relied on for.
+
+  A case here failing means a released app somewhere stops working. So:
+    - a name on this page is never removed or renamed, and never changes type;
+    - behaviour pinned here changes only with a deprecation that keeps the old behaviour working beside the new;
+    - new calls are added here when they are documented for authors.
+  The apps themselves are not in this repository (their licences do not allow it); only what they call is.
+-->
+<style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } </style>
+<script src="doubles.js"></script>
+<script src="lib.js"></script>
+<script src="api-baseline.js"></script>
+</head>
+<body>
+<div class="absolutecenter" id="center" style="position: relative; width: 1600px; height: 900px;"></div>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+// on DOMContentLoaded, as an app's page is by the time the player sees it: mount attaches at once from then on
+document.addEventListener("DOMContentLoaded", function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const A = ACEUIAppLoader;
+    const center = document.getElementById("center");
+
+    /** Every name of `names` on `target` has the type it is listed with. */
+    const shape = function (target, what, names) {
+        Object.keys(names).forEach(function (name) {
+            eq(typeof target[name], names[name], what + "." + name);
+        });
+    };
+
+    // ---- the names -----------------------------------------------------------------------
+
+    t("contract: the namespace an app starts from", function () {
+        eq(window.ACEUIAppLoader, A, "a global, and window.ACEUIAppLoader (EvoNav and Walking Keys test for it before using it)");
+        ok(/^\d+\.\d+\.\d+$/.test(A.VERSION), "VERSION is major.minor.patch, for an app that needs a newer loader");
+        shape(A, "ACEUIAppLoader", { app: "function", ready: "function", log: "function", page: "string" });
+    });
+
+    t("contract: each part of the library is there to be tested for", function () {
+        // `if (ACEUIAppLoader.pages)` is how an app finds out what this loader can do
+        shape(A, "ACEUIAppLoader", {
+            settings: "object", persist: "object", input: "object", dom: "object", panel: "object",
+            drawer: "object", pages: "object", window: "object", keys: "object", loop: "object"
+        });
+    });
+
+    t("contract: the app handle, for an app the loader knows and for a name it does not", function () {
+        const handle = {
+            name: "string", title: "string", version: "string", base: "string", prefix: "string",
+            hudId: "string", storageKey: "string", loaded: "boolean", developer: "boolean",
+            log: "function", key: "function", mount: "function", toggle: "function", show: "function", shown: "function",
+            panel: "function", scale: "function", scaleSpec: "function", recall: "function", remember: "function", forget: "function"
+        };
+        const none = A.app("nobodyhome");
+        shape(none, "app('nobodyhome')", handle);
+        eq(none.loaded, false, "loaded is false for a name the loader has no app for (EvoNav starts on its own then)");
+        eq(none.name, "nobodyhome");
+
+        A.loader.apps.push({ name: "known", status: "loaded", info: { title: "Known App", version: "1.2.3" }, base: "ACEUIAppLoader/known/" });
+        const known = A.app("known");
+        shape(known, "app('known')", handle);
+        eq(known.loaded, true);
+        eq(known.title, "Known App", "the title from app.json");
+        eq(known.version, "1.2.3", "the version from app.json");
+        eq(known.base, "ACEUIAppLoader/known/", "where the app's own files are (ACE Career reads a file of its own from it)");
+        eq(known.hudId, "hud_known", "the HUD store id");
+        eq(known.prefix, "[Known App]");
+    });
+
+    t("contract: settings", function () {
+        shape(A.settings, "settings", { define: "function", get: "function", set: "function", onChange: "function",
+            open: "function", close: "function", toggle: "function", reset: "function" });
+    });
+
+    t("contract: persist", function () {
+        shape(A.persist, "persist", { readStore: "function", writeStore: "function", storeLoaded: "function", whenStoreReady: "function",
+            readLocal: "function", writeLocal: "function", removeLocal: "function", readHud: "function", writeHud: "function",
+            whenHudReady: "function", save: "function" });
+    });
+
+    t("contract: input, dom, panel", function () {
+        shape(A.input, "input", { capture: "function", release: "function" });
+        shape(A.dom, "dom", { clear: "function", listeners: "function" });
+        eq(A.panel.NO_DRAG_ATTR, "data-nodrag", "the attribute that keeps a control from starting a drag (Walking Keys puts it on its buttons)");
+    });
+
+    t("contract: every public name the loader had in " + window.__apiBaseline.version + " is still there, with the same type", function () {
+        const kind = function (v) { return v === null ? "null" : Array.isArray(v) ? "array" : typeof v; };
+        const handle = A.app("snapshotapp");
+        const lookup = function (path) {
+            if (path.indexOf("app().") === 0) { return handle[path.slice("app().".length)]; }
+
+            const parts = path.split(".");
+            const first = A[parts[0]];
+
+            return parts.length === 1 ? first : (first === undefined || first === null ? undefined : first[parts[1]]);
+        };
+        const names = window.__apiBaseline.names;
+        const broken = Object.keys(names).filter(function (path) { return kind(lookup(path)) !== names[path]; })
+            .map(function (path) { return path + " was " + names[path] + ", is " + kind(lookup(path)); });
+        ok(Object.keys(names).length >= 339, "the baseline is whole");
+        eq(broken.join("; "), "", "removed or retyped since " + window.__apiBaseline.version);
+    });
+
+    // ---- the behaviour ---------------------------------------------------------------------
+
+    t("contract: settings.define returns the live values; get, set and onChange follow them", function () {
+        localStorage.clear();
+        const options = A.settings.define("contractapp", [
+            { key: "on", type: "toggle", label: "On", value: true, hint: "a hint" },
+            { key: "units", type: "choice", label: "Units", value: "km/h", options: ["km/h", "mph"] },
+            { key: "key", type: "key", label: "Key", value: "" },
+            { key: "layout", type: "section", label: "Layout", columns: 1, collapsed: false }
+        ], { width: "26rem", hints: "footer" });
+        eq(options.on, true, "a default, read straight off the object define returned (ACE GearBox reads options[...] every frame)");
+        eq(options.units, "km/h");
+        eq(options.key, "", "an unbound key is the empty string (KS Hide Map: get(...) || options.hotkey)");
+        eq(A.settings.get("contractapp", "units"), "km/h");
+        const heard = [];
+        const stop = A.settings.onChange("contractapp", function (key, value) { heard.push(key + "=" + value); });
+        eq(typeof stop, "function", "onChange returns its own unsubscribe");
+        A.settings.set("contractapp", "units", "mph");
+        eq(options.units, "mph", "the same object moved");
+        eq(heard.join(","), "units=mph", "the listener is told the key and the value");
+        stop();
+        A.settings.set("contractapp", "units", "km/h");
+        eq(heard.length, 1, "and nothing after unsubscribing");
+    });
+
+    t("contract: scaleSpec is a settings spec for the key 'scale'", function () {
+        const spec = A.app("contractapp").scaleSpec({ min: 0.6, max: 2, step: 0.1 });
+        eq(spec.key, "scale"); eq(spec.type, "range"); eq(spec.min, 0.6); eq(spec.max, 2); eq(spec.step, 0.1);
+    });
+
+    t("contract: mount starts the app on its root; switching it off stops it with what attach returned", function () {
+        const root = document.createElement("div");
+        root.id = "lifecycle"; root.setAttribute(A.loader.APP_ATTR, "lifecycle");
+        center.appendChild(root);
+        A.loader.apps.push({ name: "lifecycle", status: "loaded", info: { title: "Lifecycle", version: "0.1.0" }, base: "" });
+        const me = A.app("lifecycle");
+        const calls = [];
+        const state = { mine: true };
+        me.mount(function (given) { calls.push(given === root ? "attach(root)" : "attach(?)"); return state; },
+            function (given) { calls.push(given === state ? "detach(state)" : "detach(?)"); });
+        eq(calls.join(" "), "attach(root)", "attach runs once, with the element the loader made for the app");
+        eq(me.shown(), true);
+        eq(me.show(false), false, "show(false) answers whether it is on afterwards");
+        eq(calls.join(" "), "attach(root) detach(state)", "detach is handed exactly what attach returned");
+        eq(root.style.display, "none", "and the root is hidden");
+        eq(me.shown(), false);
+        me.show(true);
+        eq(calls.join(" "), "attach(root) detach(state) attach(root)", "switched on again: attached again");
+        eq(root.style.display, "", "and shown");
+        me.show(false);
+    });
+
+    t("contract: panel gives a frame loop and a stop; scale gives a value and a stop", function () {
+        const root = document.createElement("div");
+        root.id = "panelapp";
+        center.appendChild(root);
+        const me = A.app("panelapp");
+        let frames = 0;
+        const ui = me.panel(root, function () { frames += 1; });
+        eq(typeof ui.stop, "function", "what detach calls (state.ui.stop())");
+        window.__clock.step(1000); window.__clock.step(1016);
+        ok(frames >= 1, "the callback runs each animation frame");
+        const scaler = me.scale(root, { min: 0.6, max: 2, step: 0.1 });
+        eq(typeof scaler.stop, "function"); eq(typeof scaler.value, "function");
+        scaler.stop();
+        ui.stop();
+        const before = frames;
+        window.__clock.step(1032); window.__clock.step(1048);
+        eq(frames, before, "and stops with stop()");
+        root.remove();
+    });
+
+    t("contract: toggle hands the app's show/hide key to the loader and returns an unbind", function () {
+        const unbind = A.app("lifecycle").toggle(function () { return "F10"; });
+        eq(typeof unbind, "function");
+        unbind();
+    });
+
+    t("contract: dom.listeners is a bag: on() registers, off() removes everything it registered", function () {
+        const bag = A.dom.listeners();
+        shape(bag, "listeners()", { on: "function", off: "function" });
+        const node = document.createElement("div");
+        let clicks = 0;
+        bag.on(node, "click", function () { clicks += 1; });
+        bag.on(window, "keydown", function () { clicks += 100; }, true);
+        node.dispatchEvent(new MouseEvent("click"));
+        eq(clicks, 1);
+        bag.off();
+        node.dispatchEvent(new MouseEvent("click"));
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+        eq(clicks, 1, "nothing fires after off()");
+        const full = document.createElement("div");
+        full.innerHTML = "<b>a</b><i>b</i>";
+        A.dom.clear(full);
+        eq(full.childNodes.length, 0, "dom.clear empties an element");
+    });
+
+    t("contract: input.capture and release take an owner's name and can be called without the game's ksUI", function () {
+        A.input.capture("contractapp");
+        A.input.capture("contractapp");
+        A.input.release("contractapp");
+        A.input.release("contractapp");
+        A.input.release("never-captured");
+        ok(true, "none of them throws");
+    });
+
+    t("contract: persist's game storage: nothing before it has loaded, then a value written is the value read", function () {
+        window.STORAGE = undefined;
+        eq(A.persist.storeLoaded(), false, "no storage: not loaded");
+        eq(A.persist.readStore("acecareer"), null, "and a read is null, not an error");
+        eq(A.persist.writeStore("acecareer", { v: 1 }), false, "and a write says it did not happen");
+        const map = {}; const saved = [];
+        window.STORAGE = {
+            get size() { return Object.keys(map).length; },
+            get: function (key) { return map[key]; },
+            set: function (key, value) { map[key] = value; },
+            save: function (key) { saved.push(key); return { catch: function () { return null; } }; }
+        };
+        eq(A.persist.storeLoaded(), false, "there but still empty: the engine has not filled it");
+        let ready = 0;
+        const cancel = A.persist.whenStoreReady(function () { ready += 1; }, { pollMs: 1, waitMs: 50 });
+        eq(typeof cancel, "function", "whenStoreReady returns a cancel");
+        cancel();
+        map.hudlayout = {};
+        eq(A.persist.storeLoaded(), true, "filled from disk");
+        A.persist.whenStoreReady(function () { ready += 1; });
+        eq(ready, 1, "whenStoreReady calls back at once when it already has");
+        eq(A.persist.writeStore("acecareer", { v: 2, runs: [1, 2] }), true);
+        eq(A.persist.readStore("acecareer").v, 2, "written, then read");
+        eq(saved.join(","), "acecareer", "and the engine was asked to save");
+        window.STORAGE = undefined;
+    });
+
+    t("contract: ready() calls back with the app list, also for a late subscriber", function () {
+        let got = null;
+        A.ready(function (apps) { got = apps; });
+        // on this page nothing is discovered (no engine), so the loader may still be waiting: either is the contract
+        ok(got === null || Array.isArray(got), "an array of apps, or not yet");
+    });
+
+    H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+});
+</script>
+</body>
+</html>
