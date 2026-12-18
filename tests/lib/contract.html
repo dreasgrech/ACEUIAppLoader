@@ -270,6 +270,185 @@ document.addEventListener("DOMContentLoaded", function () {
         window.STORAGE = undefined;
     });
 
+    // ---- what the apps in KSilvagnoli/KS_AC_EVO_Mods call beyond the first five (read 2026-12-18) ----
+    // Each case pins what the call does today, as those apps use it. Nothing here is new behaviour.
+
+    t("contract: small helpers: HUD_PAGE, hudHidden, clamp, toArray, otherButton, safely", function () {
+        eq(A.HUD_PAGE, "hud.html");
+        eq(A.hudHidden(), false, "the HUD is showing");
+        document.body.classList.add("hide-hud");
+        eq(A.hudHidden(), true, "the game's own class on the body says it is hidden");
+        document.body.classList.remove("hide-hud");
+        eq(A.clamp(5, 0, 3), 3); eq(A.clamp(-1, 0, 3), 0); eq(A.clamp(2, 0, 3), 2);
+        const list = A.toArray(document.querySelectorAll("#center"));
+        ok(Array.isArray(list), "a real array"); eq(list[0], center);
+        eq(A.otherButton({ button: 2 }), true, "right"); eq(A.otherButton({ button: 1 }), true, "middle");
+        eq(A.otherButton({ button: 0 }), false, "left"); eq(A.otherButton({}), false, "no button field counts as left");
+        eq(A.otherButton(null), false);
+        eq(A.safely("contract: fine", function () { return 7; }), 7, "the function's own result");
+        eq(A.safely("contract: thrower", function () { throw new Error("boom"); }), undefined, "a throw is caught");
+        ok(window.__log.some(function (l) { return l.indexOf("contract: thrower failed: ") >= 0 && l.indexOf("boom") >= 0; }), "and logged with the name given");
+    });
+
+    t("contract: shared: one app registers a surface, another gets it by name", function () {
+        const api = { answer: 42 };
+        eq(A.shared.get("contract.icons"), null, "nothing there yet is null, not a throw");
+        eq(A.shared.has("contract.icons"), false);
+        eq(A.shared.register("contract.icons", api), api, "register hands back what it was given");
+        eq(A.shared.get("contract.icons"), api, "the very object, not a copy");
+        eq(A.shared.has("contract.icons"), true);
+        ok(A.shared.names().indexOf("contract.icons") >= 0);
+        eq(A.shared.unregister("contract.icons"), true);
+        eq(A.shared.get("contract.icons"), null);
+    });
+
+    t("contract: dom.div, dom.setClass and dom.on", function () {
+        const node = A.dom.div({ width: "10px" }, "hello");
+        eq(node.tagName, "DIV"); eq(node.textContent, "hello"); eq(node.style.width, "10px", "the first argument is style");
+        eq(A.dom.div().textContent, "", "both arguments are optional");
+        eq(A.dom.setClass(node, "lit", true), node, "returns the node");
+        ok(node.classList.contains("lit"));
+        A.dom.setClass(node, "lit", false);
+        eq(node.classList.contains("lit"), false);
+        eq(A.dom.setClass(null, "lit", true), null, "no node is not an error");
+        let clicks = 0;
+        const off = A.dom.on(node, "click", function () { clicks += 1; });
+        node.dispatchEvent(new MouseEvent("click"));
+        eq(clicks, 1);
+        eq(off(), true, "on() returns the function that takes the listener off");
+        node.dispatchEvent(new MouseEvent("click"));
+        eq(clicks, 1, "off");
+        eq(typeof A.dom.on(null, "click", function () {}), "function", "no target still gives an off function");
+    });
+
+    t("contract: keys.is names a key by code or key; keys.bind takes a name or a function giving one", function () {
+        eq(A.keys.is({ code: "Enter", key: "Enter" }, "Enter"), true);
+        eq(A.keys.is({ code: "KeyA", key: "a" }, "Enter"), false);
+        eq(A.keys.is({ code: "Escape" }, "Escape"), true);
+        eq(A.keys.is(null, "Enter"), false); eq(A.keys.is({ code: "Enter" }, ""), false, "no key set matches nothing");
+        let wanted = "F7";
+        const seen = [];
+        const unbind = A.keys.bind(function () { return wanted; }, function (e) { seen.push(e.code); });
+        const press = function (code) { window.dispatchEvent(new KeyboardEvent("keydown", { code: code, bubbles: true })); };
+        press("F7"); press("F8");
+        eq(seen.join(","), "F7", "only the key asked for");
+        wanted = "F8";
+        press("F8");
+        eq(seen.join(","), "F7,F8", "the function is asked on every press, so a rebound key works at once");
+        wanted = "";
+        press("F8");
+        eq(seen.length, 2, "an empty key is no key");
+        eq(typeof unbind, "function");
+        wanted = "F7"; unbind(); press("F7");
+        eq(seen.length, 2, "unbound");
+        const plain = A.keys.bind("F6", function (e) { seen.push(e.code); });
+        press("F6");
+        eq(seen.join(","), "F7,F8,F6", "a plain name works too");
+        plain();
+    });
+
+    t("contract: input.bindFocus holds the keyboard for an owner while its field has focus", function () {
+        const field = document.createElement("input");
+        center.appendChild(field);
+        const unbind = A.input.bindFocus(field, "contractfield");
+        eq(typeof unbind, "function");
+        field.dispatchEvent(new FocusEvent("focus"));
+        ok(A.input.holders().indexOf("contractfield") >= 0, "focus takes the keyboard for that owner");
+        field.dispatchEvent(new FocusEvent("blur"));
+        eq(A.input.holders().indexOf("contractfield"), -1, "blur gives it back");
+        field.dispatchEvent(new FocusEvent("focus"));
+        document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        eq(A.input.holders().indexOf("contractfield"), -1, "so does a press anywhere else");
+        field.dispatchEvent(new FocusEvent("focus"));
+        unbind();
+        eq(A.input.holders().indexOf("contractfield"), -1, "and so does unbinding");
+        field.dispatchEvent(new FocusEvent("focus"));
+        eq(A.input.holders().indexOf("contractfield"), -1, "after which focus takes nothing");
+        eq(typeof A.input.bindFocus(null, "contractfield"), "function", "no element still gives an unbind");
+        center.removeChild(field);
+    });
+
+    t("contract: panel.attach, update and detach, for an app's second draggable panel", function () {
+        const second = document.createElement("div");
+        second.style.cssText = "position: absolute; left: 100px; top: 100px; width: 50px; height: 50px;";
+        center.appendChild(second);
+        const panel = A.panel.attach(second, { hudId: "hud_contract_second", storageKey: "contract.second.pos", log: function () {}, onRightClick: function () { return true; } });
+        ok(panel && typeof panel === "object", "attach gives a handle");
+        eq(panel.root, second, "that knows its root");
+        eq(second.style.visibility, "hidden", "hidden until it has been placed");
+        eq(A.panel.update(panel, 1000), undefined, "update is called every frame with the frame's time");
+        A.panel.update(panel, 1000 + A.panel.RESTORE_WAIT_MS + 1000);
+        ok(second.style.visibility !== "hidden", "and shows the panel once placing is settled or given up");
+        A.panel.detach(panel);
+        ok(second.style.visibility !== "hidden", "detach leaves it showing");
+        eq(second.parentNode, center, "and in the page: removing it is the app's business");
+        A.panel.detach(panel);
+        center.removeChild(second);
+    });
+
+    t("contract: settings.specs lists what an app declared; settings.rightClick opens and shuts its window", function () {
+        eq(A.settings.specs("contractnothing").length, 0, "an app with no settings: an empty list, not null");
+        eq(A.settings.rightClick("contractnothing", center), false, "and nothing to open");
+        A.settings.define("contractspecs", [
+            { key: "load_a", type: "toggle", label: "Load A", value: true },
+            { key: "load_b", type: "toggle", label: "Load B", value: false }
+        ]);
+        const specs = A.settings.specs("contractspecs");
+        eq(specs.length, 2);
+        eq(specs[0].key, "load_a"); eq(specs[0].type, "toggle"); eq(specs[1].key, "load_b");
+        eq(A.settings.get("contractspecs", specs[0].key), true, "each spec's key reads its value");
+        eq(A.settings.rightClick("contractspecs", center), true, "true when it did something");
+        eq(A.settings.isOpen("contractspecs"), true, "opened");
+        eq(A.settings.rightClick("contractspecs", center), true);
+        eq(A.settings.isOpen("contractspecs"), false, "and shut again");
+    });
+
+    t("contract: persist.whenHudReady calls back once the game's HUD layout store is there, or onTimeout", function () {
+        const had = window.HUD;
+        let ready = 0, late = 0;
+        window.HUD = { currentLayout: "default", StoredData: { lastLayout: "default", layouts: { "default": { elements: {} } } } };
+        const cancel = A.persist.whenHudReady(function () { ready += 1; }, { onTimeout: function () { late += 1; } });
+        eq(ready, 1, "there already: called at once");
+        eq(late, 0);
+        eq(typeof cancel, "function", "returns a cancel");
+        window.HUD = had;
+    });
+
+    t("contract: pages.after runs a function after a stock component's method; pages.button is a stock button", function () {
+        // a stand-in for a stock page component: drawn, then its onTemplateLoaded runs
+        const Garage = function () { return Reflect.construct(HTMLElement, [], new.target); };
+        Garage.prototype = Object.create(HTMLElement.prototype);
+        Garage.prototype.constructor = Garage;
+        Garage.prototype.connectedCallback = function () { this.onTemplateLoaded(); };
+        Garage.prototype.onTemplateLoaded = function () { this.isRendered = true; this.drawn = (this.drawn || 0) + 1; };
+        customElements.define("ks-contract-garage", Garage);
+        const seen = [];
+        let undone = 0;
+        const off = A.pages.after("ks-contract-garage", "onTemplateLoaded", function (page) {
+            seen.push(page.tagName);
+
+            return function () { undone += 1; };
+        }, { owner: "contractapp" });
+        eq(typeof off, "function", "returns an unhook");
+        const page = document.createElement("ks-contract-garage");
+        document.body.appendChild(page);
+        eq(seen.join(","), "KS-CONTRACT-GARAGE", "called with the component, after its own method");
+        eq(page.drawn, 1, "which still ran, once");
+        off();
+        eq(undone, 1, "unhooking calls what the function returned");
+        document.body.appendChild(document.createElement("ks-contract-garage"));
+        eq(seen.length, 1, "and nothing runs after that");
+
+        let presses = 0;
+        const button = A.pages.button({ label: "PARTS TEST", owner: "contractapp", onPress: function () { presses += 1; } });
+        eq(button.tagName, "KS-BTNBASIC", "the game's own button element");
+        ok(button.textContent.indexOf("PARTS TEST") >= 0, "carrying the label");
+        document.body.appendChild(button);
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        eq(presses, 1, "a click presses it");
+        button.remove();
+    });
+
     t("contract: ready() calls back with the app list, also for a late subscriber", function () {
         let got = null;
         A.ready(function (apps) { got = apps; });
