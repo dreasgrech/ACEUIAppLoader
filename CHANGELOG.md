@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: `docs/existing-mods.md`, making a mod that replaces the HUD page or `cohtml.js` work beside the loader.
 - The log says which of the package's two files reached the HUD, and names other mods' scripts on the page.
 - New: `options(open)` on the app handle: an OPTIONS button and right-click for an app with its own settings screen.
 - New: `running()` on the app handle and `loader.running(name)`: is this app up right now, for apps that depend on each other.

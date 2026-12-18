@@ -1,0 +1,126 @@
+# Making an existing mod work with the loader
+
+For authors of a UI mod that already works on its own, by replacing the game's HUD page or `cohtml.js`, and who want it to run beside ACE UI App Loader. If you are starting a new app, read [`writing-an-app.md`](writing-an-app.md) instead: it is shorter.
+
+## Why the two clash
+
+The loader gets into the game by shipping its own copy of two stock files: `uiresources\js\cohtml.js` and `uiresources\hud.html`. A mod that ships its own copy of either is competing for the same file. The game keeps one copy of each, picked by a sort over every package in the `mods` folder, so with both installed one of you loses that file, and which one can change when the player adds an unrelated car mod.
+
+There is no setting that makes two copies of the same file coexist. The way out is for your mod to stop shipping those two files when the loader is there, and to let the loader load your script instead.
+
+## What to change
+
+1. **Ship your script as a loader app.** A folder named after your app, holding `app.json` and your files:
+
+   ```
+   Saved Games\ACE\mods\uiresources\ACEUIAppLoader\<name>\app.json
+   Saved Games\ACE\mods\uiresources\ACEUIAppLoader\<name>\<name>.js
+   Saved Games\ACE\Video\ACEUIAppLoader-<name>.settingspreset      (an empty file)
+   ```
+
+   ```json
+   { "version": "1.0.0", "title": "My Mod", "scripts": ["mymod.js"] }
+   ```
+
+   The empty file in `Video` is how the loader finds the app; without it the folder is never looked at. `pages` in `app.json` lists the pages the app runs on (`["hud.html"]` by default, `["*"]` for every page).
+
+2. **Leave the two stock files out when the loader is installed.** Either of these works; there is no third way:
+   - an installer that looks for `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and installs the variant of your package without `hud.html` and `cohtml.js`. Tell players to run it again if they install the loader later, because your standalone package and the loader then fight over the same two files;
+   - two downloads, "standalone" and "for ACE UI App Loader", and one sentence saying which to take.
+
+3. **Start from `mount`.** Wherever your script started itself from your own copy of the HUD page, start from the loader instead:
+
+   ```js
+   const me = ACEUIAppLoader.app("mymod");
+
+   const start = function (root) { /* build your UI */ return state; };
+   const stop = function (state) { /* remove listeners, timers, elements */ };
+
+   me.mount(start, stop);
+   ```
+
+   `start` is called with the element the loader made for your app (`<div id="mymod">` inside the HUD's positioning container); you are free not to use it. Return your state from `start`: `stop` is handed exactly that. With a `stop`, the app drawer and the UI APPS tab can really switch your mod off and on.
+
+4. **Check it.** Run the app test kit over your app folder (below), then look at the game's log (`Saved Games\ACE\Logs`) for your app's `loading` and `loaded` lines.
+
+## Your files can stay in your own package
+
+The app folder does not have to be loose files. The loader asks the game for `uiresources/ACEUIAppLoader/<name>/app.json`, and the game answers from any package in `mods`, so the folder may live inside your own `.kspkg` at `uiresources\ACEUIAppLoader\<name>\`. Only the empty marker file in `Video` has to be outside it. Confirmed in the game on 0.10.2.
+
+A packaged copy wins over a loose copy of the same app. Ship one or the other, not both.
+
+## Useful things the loader gives you
+
+| | |
+|---|---|
+| `"show"` in `app.json` | where the app is on by default: `"on"`, `"off"`, `"racing"` or `"freeroam"`. A map for Free Roam wants `"freeroam"`; a set-once tool wants `"off"`. The player's own choice is kept afterwards. Loader 0.28.0+ |
+| `me.options(open)` | you have your own settings screen: this puts an OPTIONS button on your row in the app drawer and makes a right-click on your panel open it. Loader 0.29.0+ (before that: `ACEUIAppLoader.drawer.registerOpener(name, open)` for the button) |
+| `me.running()` | is this app up right now. For another app: `ACEUIAppLoader.app("other").running()`. Loader 0.29.0+ |
+| `ACEUIAppLoader.ready(fn)` | calls `fn` once every app has had its turn to load: the moment to ask about another app |
+| `ACEUIAppLoader.persist.storeLoaded()`, `readStore(key)`, `writeStore(key, value)` | the game's own storage file, which survives restarts. Never write before it has been filled from disk, through `writeStore` or `window.STORAGE` directly: the save then holds only your keys. Check `storeLoaded()` first, or wait with `persist.whenStoreReady(fn)` (loader 0.28.0+) |
+| `ACEUIAppLoader.pages` | hooks into the game's menu pages (`pages.after`, `pages.button`), see [`pages.md`](pages.md). Loader 0.28.0+ |
+
+Ask for a feature, not a version: `if (typeof me.running === "function")`, `if (ACEUIAppLoader.pages)`. `ACEUIAppLoader.VERSION` is there when you need the number.
+
+## Two mods that depend on each other
+
+Do not look for another mod's private variable. Ask the loader, once everything has loaded:
+
+```js
+ACEUIAppLoader.ready(function () {
+    const map = ACEUIAppLoader.app("evonav");
+
+    if (typeof map.running === "function" && map.running()) { /* leave the minimap to it */ }
+});
+```
+
+`loaded` and `shown()` on the handle do not answer this: `loaded` is true for an app that failed or is switched off, and `shown()` is true for an app that is not installed.
+
+## What this engine does not do
+
+The game's UI is Coherent Gameface, not a browser. Things that work in Chrome and not here, each seen in a released mod:
+
+- `text-transform`: ignored, with a warning in the log every time the rule is applied. Write the text in the case you want.
+- `display: inline-block` and `display: inline-flex`: not supported. Use `flex`.
+- `:not()` and `:empty` in selectors: not supported; the whole rule is dropped.
+- SVG whose shapes are rebuilt every frame has crashed the game. Build it once and move it with `transform`.
+- Tooltips (`title`) do not show.
+
+Your CSS is not scoped: prefix your class names with your app's name.
+
+## The test kit
+
+`tools/appkit.py` in this repository checks an app folder for the rules above and for `app.json` mistakes, without the game. Some of its checks are the loader's own house rules (for example, reaching for `window.HUD` or `localStorage` directly instead of through the library): read a failure as a pointer, not a verdict. From a clone of the loader, with your app folder inside a folder of its own:
+
+```python
+# test_mymod.py, next to the folder "mymod" that holds app.json
+import os, sys, unittest
+
+sys.path.insert(0, r"C:\path\to\ACEUIAppLoader\tools")
+from appkit import AppTests
+
+class Tests(AppTests):
+    ROOT = os.path.dirname(os.path.abspath(__file__))
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+`python tools/check_ingame_log.py` reads the newest game log and says which apps loaded, which did not, and why.
+
+## Reading the log
+
+From loader 0.29.0 the log says, once per HUD load, which of the loader's two files reached the page and which scripts on the page belong to neither the game nor the loader:
+
+```
+[ACEUIAppLoader] ways in: cohtml.js yes, hud.html no
+[ACEUIAppLoader] other scripts on this page: evonav/evonav.js
+```
+
+One "no" is not a fault: the loader runs if either file arrives. A script of yours under "other scripts" means your own copy of the HUD page is the one in use, so the player has your standalone package installed beside the loader.
+
+## What we promise
+
+- No name in the loader's public interface is removed, renamed or changes type. A test in this repository compares every name of release 0.28.0 against each new build.
+- What released apps rely on is pinned by tests (`tests/lib/contract.html`) and changes only with the old behaviour kept working beside the new.
+- A small game patch (0.10.1 to 0.10.2) does not need a new version of your mod or of the loader. Say "loader 0.28 or newer" in your readme, not one exact version.

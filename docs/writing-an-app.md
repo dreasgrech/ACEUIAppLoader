@@ -58,6 +58,10 @@ me.mount(attach, detach);
 me.toggle(function () { return options.toggleKey; });   // shows and hides the app
 ```
 
+Return your state from `attach`: `detach` is handed exactly what `attach` returned, and that is all it gets.
+
+Porting a mod that already replaces the HUD page or `cohtml.js`? See [`existing-mods.md`](existing-mods.md).
+
 | field | value |
 |---|---|
 | `name`, `title`, `version` | from the folder and `app.json` (`version` is `"dev"` on pages the loader did not load the app on, e.g. a preview) |
