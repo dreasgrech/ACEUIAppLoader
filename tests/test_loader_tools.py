@@ -611,7 +611,9 @@ class SecondEntryPointTests(unittest.TestCase):
         self.assertIn('const VERSION_BUILD_SEPARATOR = "+";', js)
         # a stale package's stock files can leave the HUD blank; a log line nobody reads
         # is not a warning, a strip across the HUD is
-        self.assertIn("if (ACEUIAppLoader.page === HUD_PAGE && document.body) { showMoved(built, running); }", js)
+        # ...for a game that has moved on to another series, and unless the player switched it off:
+        # a strip after every small patch (0.10.1 -> 0.10.2, nothing changed) teaches players to ignore it
+        self.assertIn("if (ACEUIAppLoader.page === HUD_PAGE && document.body && gameMove() === GAME_MOVED_ON && updateBarOn()) { showMoved(built, running); }", js)
         self.assertIn("delete ACEUIAppLoader.kspkg from Saved Games", js, "and it says what to do")
 
     def test_the_bootstrap_carries_the_library_behind_a_guard(self):

@@ -31,6 +31,14 @@ ACEUIAppLoader.uiapps = (function () {
     const OWNER = "UI APPS";
     const TITLE = "APPS";
     const DEV_TITLE = "DEVELOPER APPS";
+    const LOADER_TITLE = "LOADER";
+    const BAR_LABEL = "Game update warning";
+    const BAR_HINTS = {
+        on: "On: after a big game update, a red bar in the car says the loader needs updating. Small patches never show it",
+        off: "Off: no red bar after any game update. The line below still says which game version the loader is for"
+    };
+    /** The version line when the game has been updated since this loader was built: the stock amber, so it is seen. */
+    const BEHIND_COLOUR = "#fabc3c";
     const DEV_LABEL = "Show developer apps";
     const DEV_HINT = "Tools for making apps: a console, a profiler, a probe of what the game's UI can do";
     /** Stock class for a section heading in a settings panel (the stock tab's GENERAL, REPLAY). */
@@ -130,6 +138,20 @@ ACEUIAppLoader.uiapps = (function () {
     const infoText = function () {
         return "ACE UI App Loader " + ACEUIAppLoader.VERSION
             + (ACEUIAppLoader.builtFor ? ", for game " + ACEUIAppLoader.builtFor : "");
+    };
+
+    /** Whether the game has been updated since this loader was built, by a patch or by more. */
+    const behind = function () {
+        const loader = ACEUIAppLoader.loader;
+
+        return Boolean(loader && loader.gameMove() !== loader.GAME_SAME);
+    };
+
+    /** The version line when the game has moved: what is running, and what to do about it. */
+    const behindText = function () {
+        const model = window.ModelUIState;
+
+        return infoText() + ". You are running game " + (model ? model.game_version : "?") + ": check for a newer loader.";
     };
 
     const line = function (text) {
@@ -243,6 +265,35 @@ ACEUIAppLoader.uiapps = (function () {
             });
         }
 
+        // the loader's own option: whether a big game update may put the red bar on the HUD
+        const loader = ACEUIAppLoader.loader;
+        const bar = { was: loader.updateBarOn(), now: loader.updateBarOn() };
+        const barHint = function () { return bar.now ? BAR_HINTS.on : BAR_HINTS.off; };
+
+        body.appendChild(heading(LOADER_TITLE));
+        built.barToggle = pages.toggle({
+            label: BAR_LABEL,
+            tooltip: barHint,
+            value: bar.now,
+            owner: OWNER,
+            onChange: function (on) {
+                bar.now = on;
+                pages.showTooltip(barHint());
+                ctx.markDirty();
+            }
+        });
+        body.appendChild(built.barToggle);
+        ctx.onApply(function () {
+            if (bar.now === bar.was) { return; }
+
+            bar.was = loader.setUpdateBar(bar.now);
+            log("applied: game update warning " + (bar.was ? "on" : "off"));
+        });
+        ctx.onCancel(function () {
+            bar.now = bar.was;
+            pages.setToggle(built.barToggle, bar.was);
+        });
+
         ctx.onApply(function () {
             const changed = Object.keys(pending.apps);
 
@@ -287,9 +338,17 @@ ACEUIAppLoader.uiapps = (function () {
 
                 body.appendChild(list);
                 body.appendChild(ACEUIAppLoader.dom.make("div", Object.assign({}, FOOT_STYLE, { opacity: TEXT_STYLE.opacity }), DRAWER_TEXT));
-                body.appendChild(ACEUIAppLoader.dom.make("div", Object.assign({}, FOOT_STYLE, { marginTop: "0.5rem" }), infoText()));
+                const version = ACEUIAppLoader.dom.make("div", Object.assign({}, FOOT_STYLE, { marginTop: "0.5rem" }), infoText());
+
+                body.appendChild(version);
                 ACEUIAppLoader.ready(function (apps) {
                     ACEUIAppLoader.safely("[uiapps] listing the apps", function () { fill(list, ctx, apps || []); });
+
+                    // by now the game has said its version: a loader left behind by an update says so here
+                    if (behind()) {
+                        version.textContent = behindText();
+                        ACEUIAppLoader.dom.css(version, { color: BEHIND_COLOUR, opacity: "1" });
+                    }
                 });
             }
         });
@@ -301,6 +360,9 @@ ACEUIAppLoader.uiapps = (function () {
         SETTINGS_PAGE: SETTINGS_PAGE,
         TITLE: TITLE,
         DEV_TITLE: DEV_TITLE,
+        LOADER_TITLE: LOADER_TITLE,
+        behind: behind,
+        behindText: behindText,
         PROBLEMS: PROBLEMS,
         PLACE_LABELS: PLACE_LABELS,
         PLACE_HINTS: PLACE_HINTS,

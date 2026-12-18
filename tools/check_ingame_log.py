@@ -60,6 +60,9 @@ CRASH_MARK = "Exception Detected:"
 DRIVER_MODULES = ("nvwgf2umx", "D3D12Core", "nvoglv", "amdxc")
 # how far past a crash line to look for the stack that says which module it came from
 CRASH_STACK_LINES = 30
+# ...and how far to read for them, and what marks a line as the block's
+CRASH_SCAN_LINES = 400
+CRASH_TAG = "[crash]"
 
 
 def classify_crashes(lines):
@@ -72,7 +75,9 @@ def classify_crashes(lines):
     for i, line in enumerate(lines):
         if CRASH_MARK not in line:
             continue
-        stack = chr(10).join(lines[i:i + CRASH_STACK_LINES])
+        # the block's own lines only: other threads write between them (a page loading its fonts put
+        # 30 warnings inside one block on 2026-12-18, and the driver's frames fell outside the window)
+        stack = chr(10).join([l for l in lines[i:i + CRASH_SCAN_LINES] if CRASH_TAG in l][:CRASH_STACK_LINES])
         (driver if any(m in stack for m in DRIVER_MODULES) else real).append(line)
     return real, driver
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.1 — 2026-12-18
+
+For game `0.10.2+release.122`.
+
+- Built for game 0.10.2: the red "built for 0.10.1" bar is gone.
+- The red bar now shows only after a big game update (0.10 to 0.11), not after a small patch; a patch is noted on the UI APPS tab's version line instead.
+- New option on the UI APPS tab, LOADER > Game update warning: switch the red bar off altogether.
+- Dev console: `.fields` knows the 0.10.2 schemas.
+
 ## 0.28.0 — 2026-12-13
 
 For game `0.10.1+release.112` (the free roam update).

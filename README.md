@@ -51,7 +51,7 @@ The alternate zip contains the **same loader**, packed a different way, so that 
 2. If the drawer never appears **and** the newest log in `Saved Games\ACE\Logs` has no `ACEUIAppLoader` lines, delete `mods\ACEUIAppLoader.kspkg` and install the alternate zip the same way.
 3. If the drawer disappears again after you install another mod, swap back.
 
-The loader's first log line tells you which one you have: `loader 0.28.0 on /hud.html (96 records)` is the normal zip, `(64 records)` the alternate. Nothing else differs; apps, settings and everything on this page work the same with either.
+The loader's first log line tells you which one you have: `loader 0.28.1 on /hud.html (96 records)` is the normal zip, `(32 records)` the alternate. Nothing else differs; apps, settings and everything on this page work the same with either.
 </details>
 
 </td></tr>
@@ -195,7 +195,7 @@ A delta bar with two layouts (compact and full) that shows whether you are gaini
 ## If something isn't right
 
 > [!IMPORTANT]
-> Each release is built for **one version of the game** — this one for `0.10.1+release.112`. After the game updates, come back here for the matching release.
+> Each release is built for **one version of the game** — this one for `0.10.2+release.122`. After the game updates, come back here for the matching release.
 
 <details>
 <summary><b>The game updated and the HUD is blank, missing, or the menus misbehave</b></summary><br>

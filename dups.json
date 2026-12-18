@@ -1,15 +1,15 @@
 {
   "alternate": {
-    "dups": 64,
+    "dups": 32,
     "fingerprint": "28e7fa8d2ba60f85",
-    "game": "0.10.1+release.112",
+    "game": "0.10.2+release.122",
     "population": "validation stream rows 0-599",
     "release": true,
     "require": "any",
     "scenarios": 200,
     "selection": 400,
     "selection_sets": 400,
-    "single_ties": 797,
+    "single_ties": 786,
     "targets": [
       "uiresources\\js\\cohtml.js",
       "uiresources\\hud.html"
@@ -19,7 +19,7 @@
   "machine": {
     "dups": 64,
     "fingerprint": "28e7fa8d2ba60f85",
-    "game": "0.10.1+release.112",
+    "game": "0.10.2+release.122",
     "population": "built-in",
     "release": false,
     "require": "any",
@@ -36,14 +36,14 @@
   "release": {
     "dups": 96,
     "fingerprint": "28e7fa8d2ba60f85",
-    "game": "0.10.1+release.112",
+    "game": "0.10.2+release.122",
     "population": "validation stream rows 0-599",
     "release": true,
     "require": "any",
     "scenarios": 200,
     "selection": 400,
     "selection_sets": 400,
-    "single_ties": 799,
+    "single_ties": 797,
     "targets": [
       "uiresources\\js\\cohtml.js",
       "uiresources\\hud.html"

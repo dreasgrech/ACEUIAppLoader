@@ -1962,6 +1962,49 @@ document.addEventListener("DOMContentLoaded", function () {
             delete window.ModelUIState;
         });
 
+        t("loader (2026-12-18): a patch inside a series raises no strip, another series does, and the player can switch the strip off", function () {
+            const L = ACEUIAppLoader.loader, P = ACEUIAppLoader.persist;
+            const had = { built: ACEUIAppLoader.builtFor, page: ACEUIAppLoader.page };
+            const strip = function () { return document.querySelector("[" + L.NOTICE_ATTR + "]"); };
+            const clear = function () { if (strip()) { strip().remove(); } };
+            ACEUIAppLoader.builtFor = "0.10.1+release.112";
+            ACEUIAppLoader.page = ACEUIAppLoader.HUD_PAGE;
+            P.removeLocal(L.OPTIONS_LOCAL_KEY);
+            eq(L.seriesOf("0.10.2+release.122"), "0.10"); eq(L.seriesOf("0.9.1"), "0.9");
+            window.ModelUIState = { game_version: "0.10.1" };
+            eq(L.gameMove(), L.GAME_SAME);
+            window.ModelUIState = { game_version: "0.10.2" };
+            eq(L.gameMove(), L.GAME_PATCHED);
+            eq(L.warnIfGameMoved(), true, "a patch is still noticed, in the log");
+            eq(strip(), null, "but puts no strip on the HUD");
+            window.ModelUIState = { game_version: "0.11.0" };
+            eq(L.gameMove(), L.GAME_MOVED_ON);
+            eq(L.updateBarOn(), true, "on by default");
+            L.warnIfGameMoved();
+            ok(strip(), "another series: the strip");
+            clear();
+            eq(L.setUpdateBar(false), false);
+            eq(P.readLocal(L.OPTIONS_LOCAL_KEY).updateBar, false, "kept for the session");
+            L.warnIfGameMoved();
+            eq(strip(), null, "switched off: no strip, whatever the update");
+            // the game's storage, filled from disk (a stand-in: the drawer cases' helper is declared further down)
+            const store = { map: { hudlayout: {} } };
+            window.STORAGE = {
+                get size() { return Object.keys(store.map).length; },
+                get: function (key) { return store.map[key]; },
+                set: function (key, value) { store.map[key] = value; },
+                save: function () { return { catch: function () { return null; } }; }
+            };
+            L.setUpdateBar(true);
+            eq(store.map[L.OPTIONS_STORE_KEY].updateBar, true, "and kept in the game's storage, for after a restart");
+            P.removeLocal(L.OPTIONS_LOCAL_KEY);
+            store.map[L.OPTIONS_STORE_KEY] = { updateBar: false };
+            eq(L.updateBarOn(), false, "read back from the game's storage");
+            P.removeLocal(L.OPTIONS_LOCAL_KEY); window.STORAGE = undefined;
+            ACEUIAppLoader.builtFor = had.built; ACEUIAppLoader.page = had.page;
+            delete window.ModelUIState;
+        });
+
         t("drawer: belongs on the HUD, never on a stock menu page, and on a page of our own an app runs on", function () {
             const d = ACEUIAppLoader.drawer;
             ok(d.belongsOn(ACEUIAppLoader.loader.apps), "this page loaded alpha and gadget");

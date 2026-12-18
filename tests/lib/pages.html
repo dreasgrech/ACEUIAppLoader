@@ -283,13 +283,14 @@ component("ks-page-settings-gameplay-hud",
         listCtx = fakeCtx();
         listed = U.fill(listBody, listCtx, entries);
         const labels = ACEUIAppLoader.toArray(listBody.querySelectorAll("ks-slider [slot=name]")).map(function (n) { return n.firstChild.textContent; });
-        eq(labels.join(","), "Alpha Menus,Zeta Graph,Show developer apps,A Tool", "players by title, then the developer switch and its apps");
+        eq(labels.join(","), "Alpha Menus,Zeta Graph,Show developer apps,A Tool,Game update warning", "players by title, the developer switch and its apps, then the loader's own option");
         ok(listBody.textContent.indexOf("Broken App \u2014 " + U.PROBLEMS.invalid) >= 0, "a broken app says why");
         ok(listBody.textContent.indexOf("gone \u2014 " + U.PROBLEMS.missing) >= 0, "one with no app.json by its name");
         // 0.10.1 stacks the stock rows flush: a second line under a name ran into the next row in game (2026-12-13)
         eq(listBody.querySelectorAll("ks-slider [slot=name] span").length, 0, "one line per row: the version and where it runs go to the hint bar");
         const headings = ACEUIAppLoader.toArray(listBody.querySelectorAll(".header-label")).map(function (n) { return n.textContent; });
-        eq(headings.join(","), U.DEV_TITLE, "the developer apps under a stock section heading of their own");
+        eq(headings.join(","), U.DEV_TITLE + "," + U.LOADER_TITLE, "the developer apps and the loader's option under stock section headings of their own");
+        eq(listed.barToggle.getAttribute("values"), "[\"optionOff\",\"optionOn\"]", "the game update warning is an Off / On switch");
         eq(listed.toggles.broken, undefined, "and gets no switch");
         ok(listBody.textContent.indexOf(U.INTRO_TEXT) === 0, "the list opens with what the rows are for");
         eq(listed.devBox.style.display, "none", "developer apps hidden while their switch is off");

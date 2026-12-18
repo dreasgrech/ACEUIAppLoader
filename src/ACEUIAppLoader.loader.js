@@ -1066,6 +1066,72 @@ ACEUIAppLoader.loader = (function () {
         return String(version).split(VERSION_BUILD_SEPARATOR)[0];
     };
 
+    /** The series a version belongs to: "0.10" of "0.10.2+release.122". A patch stays inside one. */
+    const SERIES_PARTS = 2;
+    const VERSION_PART_SEPARATOR = ".";
+
+    const seriesOf = function (version) {
+        return releaseOf(version).split(VERSION_PART_SEPARATOR).slice(0, SERIES_PARTS).join(VERSION_PART_SEPARATOR);
+    };
+
+    /**
+     * The loader's own options, in the game's storage (every page, saved to disk) and in
+     * localStorage (read at once, for the rest of the session): `{ updateBar }`, whether a game
+     * update that left this package behind may put the red strip on the HUD. On by default.
+     */
+    const OPTIONS_STORE_KEY = "aceuiapploader.options";
+    const OPTIONS_LOCAL_KEY = "aceloader.options";
+
+    const storedOptions = function () {
+        const persist = ACEUIAppLoader.persist;
+        const fromStore = persist.storeLoaded() ? persist.readStore(OPTIONS_STORE_KEY) : null;
+        const found = fromStore || persist.readLocal(OPTIONS_LOCAL_KEY);
+
+        return found && typeof found === "object" ? found : {};
+    };
+
+    const updateBarOn = function () {
+        return storedOptions().updateBar !== false;
+    };
+
+    const setUpdateBar = function (on) {
+        const persist = ACEUIAppLoader.persist;
+        const options = Object.assign({}, storedOptions(), { updateBar: Boolean(on) });
+
+        persist.writeLocal(OPTIONS_LOCAL_KEY, options);
+
+        // only once the engine has filled the container: see the drawer's switches
+        if (persist.storeLoaded()) { persist.writeStore(OPTIONS_STORE_KEY, options); }
+
+        return options.updateBar;
+    };
+
+    /** The option can be read for real: this session's copy is there, or the game's storage has loaded (or does not exist). */
+    const optionsKnown = function () {
+        const persist = ACEUIAppLoader.persist;
+
+        return persist.readLocal(OPTIONS_LOCAL_KEY) !== null || persist.storeLoaded() || !persist.storePresent();
+    };
+
+    /**
+     * How far the game has moved from the build this package was made for: GAME_SAME,
+     * GAME_PATCHED (another release of the same series, 0.10.1 -> 0.10.2) or GAME_MOVED_ON
+     * (another series, 0.10 -> 0.11); GAME_SAME too while either version is unknown.
+     */
+    const GAME_SAME = "same";
+    const GAME_PATCHED = "patched";
+    const GAME_MOVED_ON = "moved on";
+
+    const gameMove = function () {
+        const built = ACEUIAppLoader.builtFor;
+        const model = window.ModelUIState;
+        const running = model && typeof model.game_version === "string" && model.game_version ? model.game_version : null;
+
+        if (!built || !running || releaseOf(running) === releaseOf(built)) { return GAME_SAME; }
+
+        return seriesOf(running) === seriesOf(built) ? GAME_PATCHED : GAME_MOVED_ON;
+    };
+
     /** The version the game publishes on ModelUIState, or null until the model is filled in. */
     const runningGameVersion = function () {
         const model = window.ModelUIState;
@@ -1084,6 +1150,12 @@ ACEUIAppLoader.loader = (function () {
      * symptom says what it is. `builtFor` is stamped in by the build; the game publishes
      * its own version on ModelUIState, which is registered well before this runs.
      * Returns whether they differ.
+     *
+     * The strip is for a game that has moved on to another series (0.10 -> 0.11), where the
+     * stock pages do change. A patch inside a series (0.10.1 -> 0.10.2) changed nothing this
+     * package carries when it was measured (2026-12-18), and a red strip on every HUD after
+     * every small patch teaches players to ignore it: a patch is said in the log and on the UI
+     * APPS tab instead. The player can switch the strip off altogether (`setUpdateBar`).
      */
     const warnIfGameMoved = function () {
         const built = ACEUIAppLoader.builtFor;
@@ -1094,7 +1166,7 @@ ACEUIAppLoader.loader = (function () {
             log("built for game " + built + " but running on " + running
                 + ": rebuild the package if anything is missing");
 
-            if (ACEUIAppLoader.page === HUD_PAGE && document.body) { showMoved(built, running); }
+            if (ACEUIAppLoader.page === HUD_PAGE && document.body && gameMove() === GAME_MOVED_ON && updateBarOn()) { showMoved(built, running); }
         }
 
         return moved;
@@ -1110,7 +1182,8 @@ ACEUIAppLoader.loader = (function () {
     const watchGameVersion = function (deadline) {
         if (!ACEUIAppLoader.builtFor) { return false; }
 
-        if (runningGameVersion() !== null) { return warnIfGameMoved(); }
+        // the option that may switch the strip off is in the game's storage, which fills a moment after the page loads
+        if (runningGameVersion() !== null && (optionsKnown() || Date.now() >= deadline)) { return warnIfGameMoved(); }
 
         if (Date.now() < deadline) {
             window.setTimeout(function () { watchGameVersion(deadline); }, GAME_VERSION_POLL_MS);
@@ -1228,6 +1301,15 @@ ACEUIAppLoader.loader = (function () {
         discover: discover,
         idTaken: idTaken,
         warnIfGameMoved: warnIfGameMoved,
+        gameMove: gameMove,
+        seriesOf: seriesOf,
+        updateBarOn: updateBarOn,
+        setUpdateBar: setUpdateBar,
+        GAME_SAME: GAME_SAME,
+        GAME_PATCHED: GAME_PATCHED,
+        GAME_MOVED_ON: GAME_MOVED_ON,
+        OPTIONS_STORE_KEY: OPTIONS_STORE_KEY,
+        OPTIONS_LOCAL_KEY: OPTIONS_LOCAL_KEY,
         releaseOf: releaseOf,
         watchGameVersion: watchGameVersion,
         showMoved: showMoved,
