@@ -82,6 +82,18 @@ def classify_crashes(lines):
     return real, driver
 
 
+# An app's scripts load in well under a second. A page left within this long of an app starting
+# to load cut that load off; an app still "loading" after it has simply not finished.
+CUT_OFF_S = 2.0
+STAMP_RE = re.compile(r"^\[\d{4}-\d\d-\d\d (\d\d):(\d\d):(\d\d)\.(\d{3})\]")
+
+
+def seconds_of(line):
+    """Seconds into the day of a log line's own timestamp, or None when it has none."""
+    m = STAMP_RE.match(line)
+    return None if not m else int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 1000.0
+
+
 def scan(loader_lines):
     """
     What the loader did, per page. The loader runs once per page and says so first, so
@@ -96,6 +108,9 @@ def scan(loader_lines):
     for line in loader_lines:
         m = re.search(r"loader [\d.]+ on (/\S+)", line)
         if m:
+            # a new page: whatever load came before it is over, and this is when
+            if current is not None and pages[current]["loads"]:
+                pages[current]["loads"][-1]["left_at"] = seconds_of(line)
             current = m.group(1)
             pages.setdefault(current, {"presets": None, "bundled": 0, "attempted": [], "loaded": [],
                                        "overridden": [], "empty": False, "problems": [], "loads": []})
@@ -119,6 +134,8 @@ def scan(loader_lines):
                 page[key].append(m.group(1))
                 if key in ("attempted", "loaded"):
                     page["loads"][-1][key].append(m.group(1))
+                    if key == "attempted":
+                        page["loads"][-1].setdefault("began", {})[m.group(1)] = seconds_of(line)
         if re.search(r"\bnothing to load\b", line):
             page["empty"] = True
         if any(k in line for k in PROBLEM_KEYS):
@@ -141,7 +158,18 @@ def report(pages):
         if page["bundled"]:
             counts.append(f"{page['bundled']} bundled")
         # started and never finished within the same load of the page, each name once
-        missing = list(dict.fromkeys(m for load in page["loads"] for m in load["attempted"] if m not in load["loaded"]))
+        missing, cut_off = [], []
+        for load in page["loads"]:
+            for m in load["attempted"]:
+                if m in load["loaded"]:
+                    continue
+                # the player left the page (Escape during a resume) a moment after this app began to
+                # load: the page went away under it, which is not the app's fault (2026-12-18)
+                began, left = load.get("began", {}).get(m), load.get("left_at")
+                gone = began is not None and left is not None and 0 <= left - began <= CUT_OFF_S
+                (cut_off if gone else missing).append(m)
+        missing = list(dict.fromkeys(missing))
+        cut_off = list(dict.fromkeys(cut_off))
         # each HUD load appends the same names again; say each once, in first-seen order
         loaded = list(dict.fromkeys(page["loaded"]))
         state = ", ".join(loaded) if loaded else "nothing for this page"
@@ -156,6 +184,8 @@ def report(pages):
             print("      " + ("note: " if note else "") + line[:180])
             if not note:
                 bad.append(line)
+        if cut_off:
+            print(f"      note: the page was left while it was loading {', '.join(cut_off)}")
         if missing:
             print(f"      started loading but never finished: {', '.join(missing)}")
             bad.append(f"{name}: {', '.join(missing)} never finished loading")

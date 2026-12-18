@@ -113,6 +113,29 @@ class CheckIngameLogTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("another view's line", out)
 
+    def test_a_load_cut_off_by_leaving_the_page_is_a_note_not_a_failure(self):
+        """Escape pressed while the HUD is still loading its apps: the page goes away a moment after an
+        app began to load, so the app never says "loaded" (2026-12-18, twice in one session). An app
+        still loading when the page is left much later, or when the log ends, has not finished."""
+        at = lambda clock, text: "[2026-12-18 19:01:%s] [gameface] [info] [ACEUIAppLoader] %s" % (clock, text)
+        head = log()[:2]
+        left_at_once = head + [
+            at("18.054", HUD), at("18.100", "bundled: 1 app(s)"),
+            at("19.633", "app walking-keys 0.3.1: loading 2 script(s), 1 stylesheet(s)"),
+            at("19.773", "loader 0.19.0 on /ingame.html"),
+        ]
+        code, out = run(left_at_once)
+        self.assertEqual(code, 0, out)
+        self.assertIn("the page was left while it was loading walking-keys", out)
+        left_much_later = head + [
+            at("18.054", HUD), at("18.100", "bundled: 1 app(s)"),
+            at("19.633", "app walking-keys 0.3.1: loading 2 script(s), 1 stylesheet(s)"),
+            at("45.000", "loader 0.19.0 on /ingame.html"),
+        ]
+        code, out = run(left_much_later)
+        self.assertEqual(code, 2, out)
+        self.assertIn("never finished: walking-keys", out)
+
     def test_each_hud_load_is_judged_on_its_own_and_names_are_listed_once(self):
         """Escape and resume reloads the HUD: an app that loaded the first time and hung the second
         must fail the run, and a clean run with two loads lists each app once in the RESULT line."""
