@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tools: `check_with.py <other.kspkg>` says whether another mod's package and the loader compete for a file, and who wins.
 - Docs: `docs/existing-mods.md`, making a mod that replaces the HUD page or `cohtml.js` work beside the loader.
 - The log says which of the package's two files reached the HUD, and names other mods' scripts on the page.
 - New: `options(open)` on the app handle: an OPTIONS button and right-click for an app with its own settings screen.

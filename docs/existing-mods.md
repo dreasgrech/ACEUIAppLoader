@@ -108,6 +108,8 @@ if __name__ == "__main__":
 
 `python tools/check_ingame_log.py` reads the newest game log and says which apps loaded, which did not, and why.
 
+`python tools/check_with.py <your.kspkg>` replays the game's file lookup for a stock install holding the loader's release packages and yours, and says who ends up with each stock file you both replace. It needs the game installed.
+
 ## Reading the log
 
 From loader 0.29.0 the log says, once per HUD load, which of the loader's two files reached the page and which scripts on the page belong to neither the game nor the loader:
