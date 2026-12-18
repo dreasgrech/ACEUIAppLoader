@@ -219,6 +219,13 @@ def main(argv):
 
     print(f"loader: {'v' + version.group(1) if version else 'never ran'} on {len(pages)} page(s)"
           + (f", {records.group(1)} records per override" if records else ""))
+    # which of the package's two ways in reached the HUD (loader 0.29+), and other mods' scripts on it
+    for pattern, said in ((r"ways in: (cohtml\.js \w+, hud\.html \w+)", "ways in on the HUD: "),
+                          (r"(running in the car only)", "note: "),
+                          (r"other scripts on this page: (.+?)\s*$", "other mods' scripts on the HUD: ")):
+        found = first_match(pattern, loader)
+        if found:
+            print("  " + said + found.group(1))
     failed = report(pages)
 
     # any bracketed prefix that is not the loader's: an app's own logger uses its title,

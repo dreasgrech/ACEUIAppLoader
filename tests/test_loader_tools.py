@@ -617,9 +617,11 @@ class SecondEntryPointTests(unittest.TestCase):
         self.assertIn("delete ACEUIAppLoader.kspkg from Saved Games", js, "and it says what to do")
 
     def test_the_bootstrap_carries_the_library_behind_a_guard(self):
-        self.assertIn("if (window.ACEUIAppLoader) { return; }", self.boot)
+        guard = "if (window.ACEUIAppLoader) { window.ACEUIAppLoader.pageRoute = true; return; }"
+        self.assertIn(guard, self.boot, "it leaves when the library is there already, having said that this way in arrived too")
         self.assertIn("const ACEUIAppLoader = (function () {", self.boot)
-        self.assertLess(self.boot.index("if (window.ACEUIAppLoader) { return; }"),
+        self.assertIn('ACEUIAppLoader.via = "page";', self.boot, "and says which way in it is when it is the one that runs")
+        self.assertLess(self.boot.index(guard),
                         self.boot.index("const ACEUIAppLoader = (function () {"),
                         "the guard must come before anything it is meant to skip")
         for name in build_loader.LIB_ORDER:

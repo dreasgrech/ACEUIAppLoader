@@ -118,17 +118,28 @@ def game_version(game_dir=None):
     return found[0] if len(found) == 1 else ""
 
 
-def stamp(version):
+VIA_HOST = "cohtml"
+VIA_PAGE = "page"
+
+
+def stamp(version, via=""):
     """
     Records the game build the package was made for, so the loader can say so when the
     game has moved on. Appended after the library, and read in loader.start() -- which runs
     on DOMContentLoaded, by which time this line has been parsed.
+
+    `via` records which of the two ways in this copy of the library is, so the loader's log
+    can say which of them reached the page (either is enough; a folder of other mods can
+    cost one of them, and so can another mod that replaces the same file).
     """
-    if not version:
-        return ""
-    return ("\n\n/* the game build this package was made for; the loader compares it with\n"
-            "   ModelUIState.game_version and says so when they differ */\n"
-            f'ACEUIAppLoader.builtFor = "{version}";\n')
+    out = ""
+    if version:
+        out += ("\n\n/* the game build this package was made for; the loader compares it with\n"
+                "   ModelUIState.game_version and says so when they differ */\n"
+                f'ACEUIAppLoader.builtFor = "{version}";\n')
+    if via:
+        out += f'\n/* which way in this copy is */\nACEUIAppLoader.via = "{via}";\n'
+    return out
 
 
 def stamp_records(build_dir, dups, with_host=True):
@@ -246,11 +257,11 @@ def assemble_page(build_dir, base_pkg, sources, built_for=""):
     with open(boot, "w", encoding="utf-8", newline="\n") as f:
         f.write("/* ACEUIAppLoader %s -- the library, loaded by our copy of hud.html.\n"
                 "   Does nothing when the cohtml.js override already won its tie. */\n"
-                "(function () {\n    if (window.ACEUIAppLoader) { return; }\n" % read_version())
+                "(function () {\n    if (window.ACEUIAppLoader) { window.ACEUIAppLoader.pageRoute = true; return; }\n" % read_version())
         for name, text in sources:
             f.write(marker(name))
             f.write(text)
-        f.write(stamp(built_for))
+        f.write(stamp(built_for, VIA_PAGE))
         f.write("\n}());\n")
     print(f"assembled {PAGE_PATH}: stock {len(stock)} bytes + one script tag, "
           f"and {BOOT_PATH} ({len(sources)} library files, guarded)")
@@ -287,7 +298,7 @@ def assemble(build_dir=BUILD_DIR, game_dir=None, with_apps=True, with_host=True)
                 f.write(marker(name).encode("utf-8"))
                 f.write(text.encode("utf-8"))
                 appended += len(text)
-            f.write(stamp(built_for).encode("utf-8"))
+            f.write(stamp(built_for, VIA_HOST).encode("utf-8"))
         print(f"assembled {HOST_PATH}: stock {len(stock)} bytes + {len(sources)} library files, "
               f"{appended} chars (v{read_version()}, for game {built_for or 'unknown'})")
     else:

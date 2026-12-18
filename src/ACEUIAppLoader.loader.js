@@ -1292,11 +1292,66 @@ ACEUIAppLoader.loader = (function () {
         return false;
     };
 
+    /** What the build stamps on each copy of the library: which of the two ways in it is. */
+    const VIA_HOST = "cohtml";
+    const VIA_PAGE = "page";
+
+    /** Scripts the stock HUD page and the loader put on the page; anything else is another mod's. */
+    const KNOWN_SCRIPTS = ["js/cohtml.js", "js/components.js", ROOT, BUILTIN_ROOT];
+
+    /**
+     * Which of the package's two ways in reached this page: `{ known, cohtml, page }`.
+     *
+     * Either is enough for the loader to run in the car. Only the cohtml.js one puts it on
+     * the menus, so without it there is no UI APPS tab and no app on a menu page. Losing one
+     * is not a fault in itself: the game picks between files of the same name by a sort that
+     * other packages in the mods folder tip, and a mod that replaces the same file takes it
+     * outright. `known` is false on a page not built by build_loader (a test or preview page).
+     */
+    const ways = function () {
+        const via = ACEUIAppLoader.via;
+        const known = via === VIA_HOST || via === VIA_PAGE;
+
+        return {
+            known: known,
+            cohtml: via === VIA_HOST,
+            // the page's copy runs second and only leaves a mark when the library was there already
+            page: via === VIA_PAGE || ACEUIAppLoader.pageRoute === true
+        };
+    };
+
+    /** `src` of every script on the page that is neither the game's nor the loader's, for the log. */
+    const otherScripts = function () {
+        return ACEUIAppLoader.toArray(document.querySelectorAll("script[src]")).map(function (node) {
+            return node.getAttribute("src") || "";
+        }).filter(function (src) {
+            return src && !KNOWN_SCRIPTS.some(function (known) { return src.indexOf(known) >= 0; });
+        });
+    };
+
+    /** On the HUD, say which ways in arrived and what else is on the page: what a bug report needs. */
+    const logWays = function () {
+        const arrived = ways();
+
+        if (ACEUIAppLoader.page !== HUD_PAGE || !arrived.known) { return; }
+
+        const others = otherScripts();
+
+        log("ways in: cohtml.js " + (arrived.cohtml ? "yes" : "no") + ", hud.html " + (arrived.page ? "yes" : "no"));
+
+        if (!arrived.cohtml) {
+            log("running in the car only: without cohtml.js the menus have no loader, so no UI APPS tab and no apps on menu pages");
+        }
+
+        if (others.length) { log("other scripts on this page: " + others.join(", ")); }
+    };
+
     const start = function () {
         // the build stamps how many table records each override carries: the primary and
         // the alternate release differ in nothing else a log could show
         log("loader " + ACEUIAppLoader.VERSION + " on /" + ACEUIAppLoader.page
             + (ACEUIAppLoader.records ? " (" + ACEUIAppLoader.records + " records)" : ""));
+        ACEUIAppLoader.safely("ways in", logWays);
         watchGameVersion(Date.now() + GAME_VERSION_WAIT_MS);
         state.filtering = hideMarkersFromStock();
 
@@ -1424,6 +1479,8 @@ ACEUIAppLoader.loader = (function () {
         activate: activate,
         deactivate: deactivate,
         running: running,
+        ways: ways,
+        otherScripts: otherScripts,
         addStylesheet: addStylesheet,
         addScript: addScript
     };

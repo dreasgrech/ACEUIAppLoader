@@ -136,6 +136,20 @@ class CheckIngameLogTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("never finished: walking-keys", out)
 
+    def test_the_ways_in_and_other_mods_scripts_are_reported(self):
+        """Loader 0.29 logs which of its two files reached the HUD and any script on the page
+        that is neither the game's nor its own. Losing one way in is not a failure."""
+        code, out = run(log(
+            HUD, "ways in: cohtml.js no, hud.html yes",
+            "running in the car only: without cohtml.js the menus have no loader, so no UI APPS tab and no apps on menu pages",
+            "other scripts on this page: evonav/evonav.js",
+            "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", "app doom loaded",
+        ))
+        self.assertEqual(code, 0, out)
+        self.assertIn("ways in on the HUD: cohtml.js no, hud.html yes", out)
+        self.assertIn("note: running in the car only", out)
+        self.assertIn("other mods' scripts on the HUD: evonav/evonav.js", out)
+
     def test_each_hud_load_is_judged_on_its_own_and_names_are_listed_once(self):
         """Escape and resume reloads the HUD: an app that loaded the first time and hung the second
         must fail the run, and a clean run with two loads lists each app once in the RESULT line."""

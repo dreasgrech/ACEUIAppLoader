@@ -1920,6 +1920,35 @@ document.addEventListener("DOMContentLoaded", function () {
             eq(ACEUIAppLoader.persist.readLocal(drawer.DEV_STORE_KEY).on, false, "the choice is remembered");
         });
 
+        t("loader: which of the two ways in reached the page, and scripts that are nobody's we know", function () {
+            const L = ACEUIAppLoader.loader;
+            const hadVia = ACEUIAppLoader.via, hadPage = ACEUIAppLoader.pageRoute;
+            /* Either way in runs the loader in the car; only cohtml.js puts it on the menus. A folder
+               of other mods can cost one of them, and so can a mod replacing the same file. */
+            delete ACEUIAppLoader.via; delete ACEUIAppLoader.pageRoute;
+            eq(L.ways().known, false, "a page not made by the build: nothing claimed");
+            ACEUIAppLoader.via = "cohtml";
+            eq(L.ways().cohtml, true); eq(L.ways().page, false, "the page's copy never arrived");
+            ACEUIAppLoader.pageRoute = true;
+            eq(L.ways().page, true, "the page's copy found the library there and said so");
+            ACEUIAppLoader.via = "page"; delete ACEUIAppLoader.pageRoute;
+            eq(L.ways().cohtml, false, "only the page's copy ran"); eq(L.ways().page, true); eq(L.ways().known, true);
+
+            const before = L.otherScripts().length;
+            const foreign = document.createElement("script");
+            foreign.type = "text/plain"; foreign.setAttribute("src", "evonav/evonav.js");
+            const ours = document.createElement("script");
+            ours.type = "text/plain"; ours.setAttribute("src", "ACEUIAppLoader/alpha/alpha.js");
+            document.head.appendChild(foreign); document.head.appendChild(ours);
+            const others = L.otherScripts();
+            eq(others.length, before + 1, "an app's script is ours, the other one is not");
+            ok(others.indexOf("evonav/evonav.js") >= 0, "named by its src");
+            document.head.removeChild(foreign); document.head.removeChild(ours);
+
+            if (hadVia === undefined) { delete ACEUIAppLoader.via; } else { ACEUIAppLoader.via = hadVia; }
+            if (hadPage === undefined) { delete ACEUIAppLoader.pageRoute; } else { ACEUIAppLoader.pageRoute = hadPage; }
+        });
+
         t("drawer: a developer app's show/hide key writes nothing while developer apps are off", function () {
             const drawer = ACEUIAppLoader.drawer;
             /* Each press went through show(): a log line and the switches saved again, every time.
