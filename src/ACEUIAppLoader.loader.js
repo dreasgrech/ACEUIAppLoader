@@ -740,6 +740,44 @@ ACEUIAppLoader.loader = (function () {
          * again; `options.rightClick: false` turns that off for this panel (see
          * ACEUIAppLoader.settings for the other ways).
          */
+        /** What `options(open)` was given: this app's own settings screen, or null. */
+        let ownOptions = null;
+
+        /**
+         * For an app with a settings screen of its own (not the loader's settings window):
+         *
+         *     me.options(function () { myScreen.open(); });
+         *
+         * puts the OPTIONS button on the app's row in the drawer, and makes a right-click on
+         * the app's panel (`me.panel`) call the same function, as it opens the loader's window
+         * for an app that declares settings. An app that declares settings with
+         * `settings.define` needs none of this and is not changed by it: its right-click keeps
+         * opening the loader's window. Returns false when `open` is not a function.
+         */
+        const optionsFor = function (open) {
+            if (typeof open !== "function") { return false; }
+
+            ownOptions = open;
+
+            if (ACEUIAppLoader.drawer) { ACEUIAppLoader.drawer.registerOpener(name, open); }
+
+            return true;
+        };
+
+        /** A right-click on the panel of an app that has no loader settings but gave `options`. */
+        const rightClickOwn = function () {
+            const drawer = ACEUIAppLoader.drawer;
+
+            if (!ownOptions) { return false; }
+
+            // the player's "right-click opens settings" switch in the drawer covers this too
+            if (drawer && typeof drawer.rightClickOn === "function" && !drawer.rightClickOn()) { return false; }
+
+            ACEUIAppLoader.safely(name + " options", ownOptions);
+
+            return true;
+        };
+
         const panelFor = function (root, onFrame, options) {
             const opts = options || {};
             const panel = ACEUIAppLoader.panel.attach(root, {
@@ -751,7 +789,14 @@ ACEUIAppLoader.loader = (function () {
                 // `{ rightClick: false }` here, the name define's layout uses, keeps only this panel out: the window's
                 // own right-click follows define
                 onRightClick: opts.rightClick === false ? null : function () {
-                    return Boolean(ACEUIAppLoader.settings) && ACEUIAppLoader.settings.rightClick(name, root);
+                    const settings = ACEUIAppLoader.settings;
+
+                    // the loader's window first, exactly as before; only an app without one gets its own screen
+                    if (settings && settings.rightClick(name, root)) { return true; }
+
+                    if (settings && settings.specs(name).length) { return false; }
+
+                    return rightClickOwn();
                 }
             });
             const handle = { panel: panel, loop: null, stopped: false };
@@ -922,6 +967,7 @@ ACEUIAppLoader.loader = (function () {
             remember: remember,
             forget: forget,
             panel: panelFor,
+            options: optionsFor,
             mount: mount
         };
     };

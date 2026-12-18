@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New: `options(open)` on the app handle: an OPTIONS button and right-click for an app with its own settings screen.
 - New: `running()` on the app handle and `loader.running(name)`: is this app up right now, for apps that depend on each other.
 - Fixed: a developer app's show/hide key no longer logs and saves on every press while developer apps are off.
 - Profiler: default show/hide key is F11 (F9 is the game's walk-camera key).

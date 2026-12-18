@@ -189,6 +189,45 @@ document.addEventListener("DOMContentLoaded", function () {
         eq(A.app("notinstalled").shown(), true, "though shown() is true for it");
     });
 
+    t("contract: options(open) offers an app's own settings screen from the drawer row and a right-click on its panel", function () {
+        const root = document.createElement("div");
+        root.id = "ownscreen"; root.setAttribute(A.loader.APP_ATTR, "ownscreen");
+        root.style.cssText = "position: absolute; left: 200px; top: 200px; width: 40px; height: 40px;";
+        center.appendChild(root);
+        A.loader.apps.push({ name: "ownscreen", status: "loaded", info: { title: "Own Screen" }, base: "" });
+        const me = A.app("ownscreen");
+        let opened = 0;
+        eq(typeof me.options, "function");
+        eq(me.options("not a function"), false, "nothing to open is refused");
+        eq(me.options(function () { opened += 1; }), true);
+        eq(typeof A.drawer.state.openers.ownscreen, "function", "the drawer's OPTIONS button for this app has something to open");
+        A.drawer.state.openers.ownscreen();
+        eq(opened, 1, "and it is the function given");
+        const ui = me.panel(root, function () {});
+        root.dispatchEvent(new MouseEvent("mousedown", { button: 2, bubbles: true }));
+        window.dispatchEvent(new MouseEvent("mouseup", { button: 2, bubbles: true }));
+        eq(opened, 2, "a right-click on the app's panel opens it too");
+        ui.stop();
+
+        // an app with loader settings is untouched: its right-click still opens the loader's window
+        const other = document.createElement("div");
+        other.id = "bothways"; other.setAttribute(A.loader.APP_ATTR, "bothways");
+        other.style.cssText = "position: absolute; left: 300px; top: 200px; width: 40px; height: 40px;";
+        center.appendChild(other);
+        A.loader.apps.push({ name: "bothways", status: "loaded", info: { title: "Both Ways" }, base: "" });
+        const both = A.app("bothways");
+        let own = 0;
+        both.options(function () { own += 1; });
+        A.settings.define("bothways", [{ key: "x", type: "toggle", label: "X", value: true }]);
+        const ui2 = both.panel(other, function () {});
+        other.dispatchEvent(new MouseEvent("mousedown", { button: 2, bubbles: true }));
+        window.dispatchEvent(new MouseEvent("mouseup", { button: 2, bubbles: true }));
+        eq(A.settings.isOpen("bothways"), true, "the loader's settings window opened");
+        eq(own, 0, "and the app's own screen did not");
+        A.settings.close("bothways");
+        ui2.stop();
+    });
+
     t("contract: panel gives a frame loop and a stop; scale gives a value and a stop", function () {
         const root = document.createElement("div");
         root.id = "panelapp";

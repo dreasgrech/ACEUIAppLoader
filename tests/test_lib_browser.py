@@ -32,7 +32,7 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 33
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 26
+CONTRACT_MIN_CASES = 27
 
 
 class LibraryBrowserTests(unittest.TestCase):

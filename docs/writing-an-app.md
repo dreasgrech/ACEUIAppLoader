@@ -73,6 +73,7 @@ me.toggle(function () { return options.toggleKey; });   // shows and hides the a
 | `mount(attach, detach)` | calls `attach(#<name>)` once the DOM has the root, once per root, and logs the app's script-loaded line. Passing `detach` is what lets the app drawer really stop the app. Make `attach` all or nothing: if it throws, release whatever it had already set up before rethrowing, because the loader then treats the app as not started and the drawer's switch can start it again |
 | `show(on)`, `shown()` | switch this app on or off exactly as the drawer's own switch does — root hidden, app stopped through its `detach`, started again on the way back |
 | `toggle(getKey)` | bind a key that shows and hides this app, for as long as the page lives. Returns an unbind |
+| `options(open)` | for an app with a settings screen of its own: puts the OPTIONS button on its drawer row and makes a right-click on its panel call `open`. An app that declares settings with `settings.define` does not need it. Loader 0.29.0+ |
 | `running()` | whether the app is up on this page right now: started and not switched off. Works for any app: `ACEUIAppLoader.app("other").running()` is how one app asks about another, from `ACEUIAppLoader.ready(fn)` on. `loaded` and `shown()` do not answer this (`loaded` is true for an app that failed or is off, `shown()` for one that is not installed). Loader 0.29.0+ |
 
 ## Two rules that fail quietly
