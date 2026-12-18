@@ -246,7 +246,9 @@ const ACEUIProfiler = (function () {
             key: "toggleKey",
             type: "key",
             label: "Show/hide key",
-            value: "F9",
+            // not F9: that is the game's walk-camera key. F1-F3 and F5-F9 are game defaults,
+            // F10 is taken by another author's app and F12 by Steam's screenshot (2026-12-18)
+            value: "F11",
             hint: "Click, then press the key you want"
         },
         {

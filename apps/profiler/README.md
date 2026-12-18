@@ -9,7 +9,7 @@ It profiles the apps the loader runs **and the game's own stock HUD**, which tur
 Recording is off until asked: instrumenting costs about 0.26 us per call, and a profiler
 that started with the HUD would be measuring every session whether asked or not.
 
-- **F9** shows and hides the panel (rebindable in its settings, from the app drawer).
+- **F11** shows and hides the panel (rebindable in its settings, from the app drawer).
 - **REC** starts and stops recording; **CLEAR** empties the graph and the table.
 - **TREE** is the stack-trace view: every app with what it called inside it, indented and
   merged across the window. Wrapping alone only reaches as deep as an app's frame callback,

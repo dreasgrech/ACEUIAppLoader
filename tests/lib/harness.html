@@ -1920,6 +1920,47 @@ document.addEventListener("DOMContentLoaded", function () {
             eq(ACEUIAppLoader.persist.readLocal(drawer.DEV_STORE_KEY).on, false, "the choice is remembered");
         });
 
+        t("drawer: a developer app's show/hide key writes nothing while developer apps are off", function () {
+            const drawer = ACEUIAppLoader.drawer;
+            /* Each press went through show(): a log line and the switches saved again, every time.
+               The Profiler's key was F9, the game's walk-camera key, so walking did that. */
+            const real = drawer.setVisible;
+            let writes = 0;
+            drawer.setVisible = function (name, on) { writes += 1; return real(name, on); };
+            const said = function () {
+                return window.__log.filter(function (l) { return l.indexOf("[Gadget] show/hide key ignored") === 0; }).length;
+            };
+            const press = function () {
+                const e = new KeyboardEvent("keydown", { code: "F4", bubbles: true, cancelable: true });
+                window.dispatchEvent(e);
+
+                return e;
+            };
+            const unbind = ACEUIAppLoader.app("gadget").toggle(function () { return "F4"; });
+            const before = said();
+
+            eq(drawer.developerShown(), false);
+            const first = press(); press(); press();
+            eq(writes, 0, "three presses, nothing switched and nothing saved");
+            eq(said() - before, 1, "and the reason logged once, not per press");
+            eq(first.defaultPrevented, false, "the key is left alone");
+            eq(window.__gadget.attached, 1, "not started by it either");
+
+            drawer.setDeveloper(true);
+            const attachedBefore = window.__gadget.attached;
+            const off = press();
+            eq(writes, 1, "with developer apps on, the key works as before");
+            eq(off.defaultPrevented, true);
+            eq(drawer.isVisible("gadget"), false, "it was on, so the key switched it off");
+            press();
+            eq(drawer.isVisible("gadget"), true, "and on again");
+            eq(window.__gadget.attached, attachedBefore + 1);
+
+            drawer.setDeveloper(false);
+            unbind();
+            drawer.setVisible = real;
+        });
+
         t("loader: an app whose id the page already uses for something else is refused, not handed that element", function () {
             const L = ACEUIAppLoader.loader;
             const stock = document.createElement("div"); stock.id = "mainhud"; center.appendChild(stock);

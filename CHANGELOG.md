@@ -3,6 +3,8 @@
 ## Unreleased
 
 - New: `running()` on the app handle and `loader.running(name)`: is this app up right now, for apps that depend on each other.
+- Fixed: a developer app's show/hide key no longer logs and saves on every press while developer apps are off.
+- Profiler: default show/hide key is F11 (F9 is the game's walk-camera key).
 - Fixed: an app whose start function returns nothing can now be switched off and on again.
 - Tests: a contract page pins every loader call that apps by other authors use, so a loader change cannot break them unnoticed.
 

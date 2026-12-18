@@ -815,7 +815,24 @@ ACEUIAppLoader.loader = (function () {
          * through the drawer. Call it once, beside `mount`; it returns an unbind for tests.
          */
         const toggleKey = function (getKey) {
+            let saidBlocked = false;
+
             return ACEUIAppLoader.keys.bind(getKey, function (e) {
+                const drawer = ACEUIAppLoader.drawer;
+
+                // a developer app while developer apps are off: the key can do nothing, so it
+                // does nothing. Going through show() logged a line and saved the switches again
+                // on every press, and the Profiler's key was the game's walk key (2026-12-18).
+                // The key is left to the game, and the reason is logged once per page.
+                if (drawer && Boolean(info.developer) && !drawer.developerShown()) {
+                    if (!saidBlocked) {
+                        saidBlocked = true;
+                        log("show/hide key ignored: developer apps are switched off in the app drawer");
+                    }
+
+                    return;
+                }
+
                 show(!shown());
                 e.preventDefault();
             });
