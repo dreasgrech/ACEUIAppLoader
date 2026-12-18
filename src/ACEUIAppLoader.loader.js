@@ -518,13 +518,19 @@ ACEUIAppLoader.loader = (function () {
     /**
      * Stop a running app through its own detach, so its listeners, loops and sounds go
      * with it. Returns false when the app never gave us a detach -- the drawer then falls
-     * back to hiding it, which is all it can do.
+     * back to hiding it, which is all it can do -- or when it is not running.
+     *
+     * "Running" is the mark on its root, not what its attach returned: an attach that returns
+     * nothing is allowed, and such an app could be started but never stopped, nor started again
+     * (2026-12-18). Its detach is then called with whatever attach gave, undefined included.
      */
     const deactivate = function (name) {
         const entry = findEntry(name);
         const root = document.getElementById(name);
 
-        if (!entry || typeof entry.detach !== "function" || !entry.instance) { return false; }
+        if (!entry || typeof entry.detach !== "function") { return false; }
+
+        if (!entry.instance && !(root && root.hasAttribute(MOUNTED_ATTR))) { return false; }
 
         try {
             entry.detach(entry.instance);

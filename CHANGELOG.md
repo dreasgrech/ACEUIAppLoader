@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: an app whose start function returns nothing can now be switched off and on again.
 - Tests: a contract page pins every loader call that apps by other authors use, so a loader change cannot break them unnoticed.
 
 ## 0.28.1 — 2026-12-18

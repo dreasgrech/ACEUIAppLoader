@@ -5793,6 +5793,41 @@ document.addEventListener("DOMContentLoaded", function () {
             ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(entry), 1);
         });
 
+        t("drawer: an app whose attach returns nothing can still be stopped and started again", function () {
+            const d = ACEUIAppLoader.drawer;
+            /* The loader took "attach returned something" as "running": an app returning nothing
+               was hidden instead of stopped, and stayed marked, so it never started again. */
+            const root = document.createElement("div");
+            root.id = "quiet"; root.setAttribute("data-app", "quiet");
+            document.getElementById("center").appendChild(root);
+
+            let attached = 0;
+            const given = [];
+            const entry = { name: "quiet", info: { title: "Quiet" }, status: "loaded" };
+            ACEUIAppLoader.loader.apps.push(entry);
+            entry.attach = function () { attached += 1; };
+            entry.detach = function (state) { given.push(state); };
+
+            eq(ACEUIAppLoader.loader.activate("quiet"), true, "started");
+            eq(entry.instance, undefined, "attach gave nothing back");
+            ok(root.hasAttribute("data-mounted"), "marked as running all the same");
+
+            d.setVisible("quiet", false);
+            eq(given.length, 1, "its detach was called");
+            eq(given[0], undefined, "with what attach returned");
+            eq(root.hasAttribute("data-mounted"), false, "no longer marked");
+            eq(ACEUIAppLoader.loader.deactivate("quiet"), false, "stopping it twice does nothing");
+            eq(given.length, 1, "and does not call detach again");
+
+            d.setVisible("quiet", true);
+            eq(attached, 2, "switching back on starts it again");
+
+            d.setVisible("quiet", false);
+            root.parentNode.removeChild(root);
+            ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(entry), 1);
+            delete d.state.visible.quiet;
+        });
+
         t("drawer: an app that gave the loader no detach is still only hidden", function () {
             const d = ACEUIAppLoader.drawer;
             const root = document.createElement("div");
