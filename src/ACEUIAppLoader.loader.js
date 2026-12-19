@@ -550,6 +550,23 @@ ACEUIAppLoader.loader = (function () {
     /** What a loaded entry's status reads; anything else never ran its scripts to the end. */
     const STATUS_LOADED = "loaded";
 
+    /** name -> the function an app gave `me.widgets`, asked each time the drawer wants to know. */
+    const widgetGetters = {};
+
+    /** The elements an app named as its widgets through `me.widgets`, right now; [] when it named none. */
+    const widgetsOf = function (name) {
+        const get = Object.prototype.hasOwnProperty.call(widgetGetters, name) ? widgetGetters[name] : null;
+
+        if (!get) { return []; }
+
+        const given = ACEUIAppLoader.safely(name + ": widgets", get);
+        const list = Array.isArray(given) ? given : (given ? [given] : []);
+
+        return list.filter(function (node) {
+            return Boolean(node) && node.nodeType === 1 && typeof node.getBoundingClientRect === "function";
+        });
+    };
+
     /**
      * Is this app running on this page, right now? For apps that depend on each other ("leave
      * the minimap alone while that map app is up"), asked from `ACEUIAppLoader.ready()` on, when
@@ -740,6 +757,25 @@ ACEUIAppLoader.loader = (function () {
          * again; `options.rightClick: false` turns that off for this panel (see
          * ACEUIAppLoader.settings for the other ways).
          */
+        /**
+         * For an app whose widget is not a loader panel (it draws into a stock element, or
+         * positions its own): tell the loader which elements are its widgets, so the app drawer
+         * can show where they are while the pointer is on the app's row.
+         *
+         *     me.widgets(function () { return [myMap, myToolbar]; });
+         *
+         * The function is called when the row is pointed at, so it may return what exists at
+         * that moment; anything that is not an element is ignored. An app that uses `me.panel`
+         * needs none of this: its panel is found without it. Returns false when given no function.
+         */
+        const widgetsFor = function (getElements) {
+            if (typeof getElements !== "function") { return false; }
+
+            widgetGetters[name] = getElements;
+
+            return true;
+        };
+
         /** What `options(open)` was given: this app's own settings screen, or null. */
         let ownOptions = null;
 
@@ -782,6 +818,7 @@ ACEUIAppLoader.loader = (function () {
             const opts = options || {};
             const panel = ACEUIAppLoader.panel.attach(root, {
                 hudId: HUD_ID_PREFIX + name,
+                owner: name,
                 storageKey: key(POSITION_SUFFIX),
                 log: log,
                 onSaved: opts.onSaved || null,
@@ -968,6 +1005,7 @@ ACEUIAppLoader.loader = (function () {
             forget: forget,
             panel: panelFor,
             options: optionsFor,
+            widgets: widgetsFor,
             mount: mount
         };
     };
@@ -1479,6 +1517,8 @@ ACEUIAppLoader.loader = (function () {
         activate: activate,
         deactivate: deactivate,
         running: running,
+        widgetsOf: widgetsOf,
+        HUD_ID_PREFIX: HUD_ID_PREFIX,
         ways: ways,
         otherScripts: otherScripts,
         addStylesheet: addStylesheet,

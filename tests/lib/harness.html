@@ -5898,6 +5898,130 @@ document.addEventListener("DOMContentLoaded", function () {
             delete d.state.visible.quiet;
         });
 
+        t("drawer: pointing at an app's row tints its widgets, and nothing of the app's is touched", function () {
+            const d = ACEUIAppLoader.drawer;
+            const center = document.getElementById("center");
+            const root = document.createElement("div");
+            root.id = "tinted"; root.setAttribute("data-app", "tinted");
+            root.style.cssText = "position: absolute; left: 120px; top: 90px; width: 200px; height: 80px;";
+            center.appendChild(root);
+            const entry = { name: "tinted", info: { title: "Tinted" }, status: "loaded", base: "" };
+            ACEUIAppLoader.loader.apps.push(entry);
+            const me = ACEUIAppLoader.app("tinted");
+            const ui = me.panel(root, function () {});
+            // a second panel of its own, outside its root, as KS Trip Computer has for its gauges
+            const second = document.createElement("div");
+            second.style.cssText = "position: absolute; left: 400px; top: 300px; width: 60px; height: 40px;";
+            center.appendChild(second);
+            const own = ACEUIAppLoader.panel.attach(second, { hudId: me.hudId + "_gauges", storageKey: "tinted.gauges", log: function () {} });
+            root.style.visibility = ""; second.style.visibility = "";
+            // the rows call pointAt(name) on mouseenter and pointAt(null) on mouseleave; this app has no row here
+            const enter = function () { d.pointAt("tinted"); };
+            const leave = function () { d.pointAt(null); };
+            const boxes = function () {
+                return ACEUIAppLoader.toArray(center.children).concat(ACEUIAppLoader.toArray(document.body.children)).filter(function (n) {
+                    return n.style && n.style.zIndex === "8998" && n.style.visibility === "visible";
+                });
+            };
+            const seen = [];
+            const watcher = new MutationObserver(function (list) { list.forEach(function (m) { seen.push(m.type); }); });
+            watcher.observe(root, { attributes: true, childList: true, subtree: true, characterData: true });
+            watcher.observe(second, { attributes: true, childList: true, subtree: true, characterData: true });
+
+            eq(boxes().length, 0, "nothing tinted to begin with");
+            enter();
+            eq(d.highlighted(), "tinted");
+            const shown = boxes();
+            eq(shown.length, 2, "its panel and the panel it attached itself");
+            const want = root.getBoundingClientRect(), got = shown[0].getBoundingClientRect();
+            eq(Math.round(got.left) + "," + Math.round(got.top) + " " + Math.round(got.width) + "x" + Math.round(got.height),
+                Math.round(want.left) + "," + Math.round(want.top) + " " + Math.round(want.width) + "x" + Math.round(want.height), "the box sits exactly over the widget");
+            eq(shown[0].style.pointerEvents, "none", "and takes no clicks");
+            eq(shown[0].label.textContent, "tinted", "named (by its title when it has a row)");
+            ok(window.__log.some(function (l) { return l.indexOf("[drawer] highlight tinted: 200x80 at ") >= 0; }), "what it found is logged, once");
+
+            leave();
+            eq(boxes().length, 0, "gone when the pointer leaves the row");
+            eq(d.highlighted(), null);
+
+            enter();
+            d.setVisible("tinted", false);
+            eq(boxes().length, 0, "switched off under the pointer: no tint left over a widget that has gone");
+            d.setVisible("tinted", true);
+            eq(boxes().length, 2, "and back when it comes on again with the pointer still there");
+            leave();
+            watcher.takeRecords();   // the switch itself hides and shows the root; that is the drawer's old business
+
+            enter();
+            d.open(); d.close();
+            eq(boxes().length, 0, "closing the drawer clears it");
+
+            document.body.classList.add("hide-hud");
+            enter();
+            eq(boxes().length, 0, "nothing while the HUD is hidden");
+            document.body.classList.remove("hide-hud");
+            leave();
+
+            // switched on with the pointer on its row, before its panel is on screen (hidden until placed): in
+            // game the tint only came after leaving the row and coming back. It is looked for again for a moment
+            enter();
+            d.setVisible("tinted", false);
+            const realTimeout = window.setTimeout, queued = [];
+            window.setTimeout = function (fn) { queued.push(fn); return 99; };
+            root.style.visibility = "hidden"; second.style.visibility = "hidden";
+            d.setVisible("tinted", true);
+            eq(boxes().length, 0, "not on screen yet: nothing to tint");
+            ok(queued.length >= 1, "but another look is booked");
+            root.style.visibility = ""; second.style.visibility = "";
+            window.setTimeout = realTimeout;
+            queued.forEach(function (fn) { ACEUIAppLoader.safely("queued", fn); });
+            eq(boxes().length, 2, "and finds it once it is there, the pointer never having left the row");
+            leave();
+            watcher.takeRecords();
+
+            // the player's switch for all of it, in the drawer's own settings; on unless switched off
+            eq(ACEUIAppLoader.settings.get(d.DRAWER_APP, "highlight"), true, "on by default");
+            ACEUIAppLoader.settings.set(d.DRAWER_APP, "highlight", false);
+            enter();
+            eq(boxes().length, 0, "switched off: pointing at a row tints nothing");
+            leave();
+            ACEUIAppLoader.settings.set(d.DRAWER_APP, "highlight", true);
+            enter();
+            eq(boxes().length, 2, "and on again");
+            leave();
+
+            // an app that draws somewhere else names its widgets itself
+            const elsewhere = document.createElement("div");
+            elsewhere.style.cssText = "position: absolute; left: 10px; top: 500px; width: 30px; height: 30px;";
+            center.appendChild(elsewhere);
+            eq(me.widgets("nope"), false); eq(me.widgets(function () { return [elsewhere, null, "text"]; }), true);
+            enter();
+            eq(boxes().length, 3, "what me.widgets named is tinted too, and what is not an element is ignored");
+            me.widgets(function () { throw new Error("app bug"); });
+            leave(); enter();
+            eq(boxes().length, 2, "a throwing one costs only its own widgets");
+            leave();
+
+            const records = watcher.takeRecords().length + seen.length;
+            watcher.disconnect();
+            eq(records, 0, "the app's own elements were never written to: not a style, not a class, not a child");
+
+            ui.stop(); ACEUIAppLoader.panel.detach(own);
+            eq(ACEUIAppLoader.panel.attached().filter(function (p) { return p.root === root || p.root === second; }).length, 0, "detached panels are no longer listed");
+            [root, second, elsewhere].forEach(function (n) { n.parentNode.removeChild(n); });
+            ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(entry), 1);
+            delete d.state.visible.tinted;
+        });
+
+        t("drawer: a row's own mouseenter and mouseleave are what point at it", function () {
+            const d = ACEUIAppLoader.drawer;
+            const row = d.state.apps.filter(function (a) { return a.name === "alpha"; })[0].row;
+            row.dispatchEvent(new MouseEvent("mouseenter"));
+            ok(window.__log.some(function (l) { return l.indexOf("[drawer] highlight alpha: ") >= 0; }), "entering the row asked where alpha's widgets are");
+            row.dispatchEvent(new MouseEvent("mouseleave"));
+            eq(d.highlighted(), null, "leaving it clears the tint");
+        });
+
         t("drawer: an app that gave the loader no detach is still only hidden", function () {
             const d = ACEUIAppLoader.drawer;
             const root = document.createElement("div");

@@ -107,6 +107,8 @@ ACEUIAppLoader.panel = (function () {
     };
     /** The roots of the attached panels and windows, and those given to guardClicks: where the click rule applies. */
     const roots = [];
+    /** Every panel attached and not yet detached, for `attached()`. */
+    const live = [];
 
     /**
      * The root a middle or right press or release on `target` is the loader's own on (see the click rule), or null;
@@ -624,6 +626,8 @@ ACEUIAppLoader.panel = (function () {
         const panel = {
             root: root,
             hudId: options.hudId || null,
+            // the app this panel is the widget of, when the loader attached it for one (me.panel)
+            owner: typeof options.owner === "string" ? options.owner : null,
             storageKey: options.storageKey || null,
             log: options.log || ACEUIAppLoader.log,
             onSaved: options.onSaved || null,
@@ -667,6 +671,7 @@ ACEUIAppLoader.panel = (function () {
         restoreImmediately(panel);
 
         roots.push(root);
+        live.push(panel);
         root.addEventListener("mousedown", panel.handlers.down);
         window.addEventListener("dragstart", panel.handlers.nativeDrag, true);
         window.addEventListener("dragend", panel.handlers.nativeDragEnd, true);
@@ -683,6 +688,8 @@ ACEUIAppLoader.panel = (function () {
 
         show(panel);
 
+        if (live.indexOf(panel) >= 0) { live.splice(live.indexOf(panel), 1); }
+
         if (panel.handlers) {
             unlist(panel.root);
             panel.root.removeEventListener("mousedown", panel.handlers.down);
@@ -695,7 +702,20 @@ ACEUIAppLoader.panel = (function () {
         }
     };
 
+    /**
+     * What is attached right now: `[{ root, hudId, owner, window }]`, a fresh list each call.
+     * `owner` is the app's name for a panel the loader attached through `me.panel`, null for
+     * one an app attached itself; `window` is true for a loader window. For the drawer, which
+     * shows where an app's widgets are.
+     */
+    const attached = function () {
+        return live.map(function (panel) {
+            return { root: panel.root, hudId: panel.hudId, owner: panel.owner, window: panel.settle === true };
+        });
+    };
+
     return {
+        attached: attached,
         RESTORE_WAIT_MS: RESTORE_WAIT_MS,
         DRAGGING_CLASS: DRAGGING_CLASS,
         NO_DRAG_ATTR: NO_DRAG_ATTR,

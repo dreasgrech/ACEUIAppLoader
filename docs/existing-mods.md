@@ -55,6 +55,7 @@ A packaged copy wins over a loose copy of the same app. Ship one or the other, n
 |---|---|
 | `"show"` in `app.json` | where the app is on by default: `"on"`, `"off"`, `"racing"` or `"freeroam"`. A map for Free Roam wants `"freeroam"`; a set-once tool wants `"off"`. The player's own choice is kept afterwards. Loader 0.28.0+ |
 | `me.options(open)` | you have your own settings screen: this puts an OPTIONS button on your row in the app drawer and makes a right-click on your panel open it. Loader 0.29.0+ (before that: `ACEUIAppLoader.drawer.registerOpener(name, open)` for the button) |
+| `me.widgets(fn)` | the app drawer tints an app's widgets while the pointer is on its row, so players can find them. A panel made with `me.panel` is found by itself; if you draw somewhere else (into the game's map, say), return your elements from `fn`. Loader 0.29.0+ |
 | `me.running()` | is this app up right now. For another app: `ACEUIAppLoader.app("other").running()`. Loader 0.29.0+ |
 | `ACEUIAppLoader.ready(fn)` | calls `fn` once every app has had its turn to load: the moment to ask about another app |
 | `ACEUIAppLoader.persist.storeLoaded()`, `readStore(key)`, `writeStore(key, value)` | the game's own storage file, which survives restarts. Never write before it has been filled from disk, through `writeStore` or `window.STORAGE` directly: the save then holds only your keys. Check `storeLoaded()` first, or wait with `persist.whenStoreReady(fn)` (loader 0.28.0+) |

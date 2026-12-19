@@ -228,6 +228,22 @@ document.addEventListener("DOMContentLoaded", function () {
         ui2.stop();
     });
 
+    t("contract: widgets(fn) names an app's widgets for the drawer; the function is asked each time", function () {
+        A.loader.apps.push({ name: "drawselsewhere", status: "loaded", info: { title: "Draws Elsewhere" }, base: "" });
+        const me = A.app("drawselsewhere");
+        const mine = document.createElement("div");
+        let asked = 0;
+        eq(typeof me.widgets, "function");
+        eq(me.widgets(), false, "nothing given is refused");
+        eq(me.widgets(function () { asked += 1; return [mine, null]; }), true);
+        eq(asked, 0, "not asked until the drawer wants to know");
+        const got = A.loader.widgetsOf("drawselsewhere");
+        eq(asked, 1); eq(got.length, 1, "elements only"); eq(got[0], mine);
+        A.loader.widgetsOf("drawselsewhere");
+        eq(asked, 2, "asked again each time, so the loader never holds on to an app's elements");
+        eq(A.loader.widgetsOf("neverasked").length, 0, "an app that named none has none");
+    });
+
     t("contract: panel gives a frame loop and a stop; scale gives a value and a stop", function () {
         const root = document.createElement("div");
         root.id = "panelapp";
