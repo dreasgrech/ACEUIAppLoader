@@ -102,7 +102,9 @@ Three ways to open it, all in **OPTIONS** at the top of the drawer:
 
 The drawer can also live on the **left edge**, be **pinned** open, fade in instead of sliding (if the slide stutters on your machine), and have its width, height, scale and opacity set. 
 
-**Right-click an app** on the screen to open its options beside it (or where you last dragged them); right-click the app or its options again to close them. Don't want that? Switch off *Right-click an app for its options* in the drawer's OPTIONS. An app can also turn it off for itself, or for a part of it that uses the right button (DOOM's screen, where right-click is "use", from DOOM 0.6.1: update DOOM along with the loader).
+**Point at an app** in the drawer and its widgets on the HUD are tinted red with its name, along with its options window when open, so you can tell which is which. Switch it off with *Highlight an app when pointing at it* in the drawer's OPTIONS.
+
+**Right-click an app** on the screen, or its row in the drawer, to open its options beside it (or where you last dragged them); right-click the app or its options again to close them. Don't want that? Switch off *Right-click an app for its options* in the drawer's OPTIONS. An app can also turn it off for itself, or for a part of it that uses the right button (DOOM's screen, where right-click is "use", from DOOM 0.6.1: update DOOM along with the loader).
 
 <p align="center">
 <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/dd56d4e9-b7ad-4843-81a4-cd79b44df6f2" />
@@ -200,7 +202,7 @@ A delta bar with two layouts (compact and full) that shows whether you are gaini
 <details>
 <summary><b>The game updated and the HUD is blank, missing, or the menus misbehave</b></summary><br>
 
-The file carries two of the game's own pages from the version it was built for. After an update those are the *old* game's, and if they still get used the HUD can come up empty or wrong. The loader tells you when this has happened: a red strip across the top of the HUD reading *ACE UI App Loader was built for game … but this is …*.
+The file carries two of the game's own pages from the version it was built for. After an update those are the *old* game's, and if they still get used the HUD can come up empty or wrong. After a bigger game update the loader tells you: a red strip across the top of the HUD reading *ACE UI App Loader was built for game … but this is …*. A small patch of the game does not raise it, and it can be switched off with *Game update warning*, in the drawer's OPTIONS and on the UI APPS tab.
 
 **Delete `ACEUIAppLoader.kspkg`** from the `mods` folder, start the game once to confirm it is back to normal, then install the release built for the new version. Whenever the game misbehaves right after an update, removing this file is the first thing to try.
 
@@ -212,7 +214,7 @@ The file carries two of the game's own pages from the version it was built for. 
 First, open the newest file in `%USERPROFILE%\Saved Games\ACE\Logs` and search it for `ACEUIAppLoader`. **Lines found** means the loader ran and the problem is with an app: see the next section. **No lines at all** means the game never used the file, for one of these reasons:
 
 1. **The game updated.** By far the most common cause. See above.
-2. **The file is in the wrong place.** It must be exactly `Saved Games\ACE\mods\ACEUIAppLoader.kspkg`, with that name. The usual way this goes wrong is Windows' *Extract All*, which puts everything in a folder named after the zip (`ACE\ACEUIAppLoader-0.27.0-…\mods\…`); drag the `mods` folder itself into `Saved Games\ACE` instead.
+2. **The file is in the wrong place.** It must be exactly `Saved Games\ACE\mods\ACEUIAppLoader.kspkg`, with that name. The usual way this goes wrong is Windows' *Extract All*, which puts everything in a folder named after the zip (`ACE\ACEUIAppLoader-…\mods\…`); drag the `mods` folder itself into `Saved Games\ACE` instead.
 3. **Two copies.** Exactly one `ACEUIAppLoader…kspkg` in `mods` — an older copy left beside the new one (`ACEUIAppLoader (1).kspkg`, say) can win instead of it.
 4. **Your other mods.** With several other `.kspkg` mods installed, the game very occasionally uses its own file instead of ours. That is what the **`…-alternate.zip`** is for: delete `ACEUIAppLoader.kspkg`, install the alternate zip the same way, and read [why there are two zips](#why-there-are-two-zips) if you want to know what is going on.
 
