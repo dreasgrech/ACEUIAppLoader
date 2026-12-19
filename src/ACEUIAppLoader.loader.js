@@ -553,18 +553,35 @@ ACEUIAppLoader.loader = (function () {
     /** name -> the function an app gave `me.widgets`, asked each time the drawer wants to know. */
     const widgetGetters = {};
 
+    /**
+     * Ask an app for its widgets through what it gave `me.widgets`: `{ nodes, failed }`. `nodes`
+     * is the elements it named right now ([] when it named none, or gave no function); `failed`
+     * is true when its function threw, which is logged here, once per call.
+     */
+    const askWidgets = function (name) {
+        const get = Object.prototype.hasOwnProperty.call(widgetGetters, name) ? widgetGetters[name] : null;
+        const answer = { nodes: [], failed: false };
+
+        if (!get) { return answer; }
+
+        try {
+            const given = get();
+            const list = Array.isArray(given) ? given : (given ? [given] : []);
+
+            answer.nodes = list.filter(function (node) {
+                return Boolean(node) && node.nodeType === 1 && typeof node.getBoundingClientRect === "function";
+            });
+        } catch (e) {
+            answer.failed = true;
+            log(name + ": widgets failed: " + ACEUIAppLoader.errorText(e));
+        }
+
+        return answer;
+    };
+
     /** The elements an app named as its widgets through `me.widgets`, right now; [] when it named none. */
     const widgetsOf = function (name) {
-        const get = Object.prototype.hasOwnProperty.call(widgetGetters, name) ? widgetGetters[name] : null;
-
-        if (!get) { return []; }
-
-        const given = ACEUIAppLoader.safely(name + ": widgets", get);
-        const list = Array.isArray(given) ? given : (given ? [given] : []);
-
-        return list.filter(function (node) {
-            return Boolean(node) && node.nodeType === 1 && typeof node.getBoundingClientRect === "function";
-        });
+        return askWidgets(name).nodes;
     };
 
     /**
@@ -764,9 +781,12 @@ ACEUIAppLoader.loader = (function () {
          *
          *     me.widgets(function () { return [myMap, myToolbar]; });
          *
-         * The function is called when the row is pointed at, so it may return what exists at
-         * that moment; anything that is not an element is ignored. An app that uses `me.panel`
-         * needs none of this: its panel is found without it. Returns false when given no function.
+         * The function is called while the pointer is on the row, about once a second, so it
+         * returns what exists at that moment and should be cheap (a few element references, no
+         * searching the page); the loader keeps nothing it returned. Anything that is not an
+         * element is ignored; if it throws, it is logged and not asked again until the pointer
+         * comes back. An app that uses `me.panel` needs none of this: its panel is found without
+         * it. Returns false when given no function.
          */
         const widgetsFor = function (getElements) {
             if (typeof getElements !== "function") { return false; }
@@ -1531,6 +1551,7 @@ ACEUIAppLoader.loader = (function () {
         deactivate: deactivate,
         running: running,
         widgetsOf: widgetsOf,
+        askWidgets: askWidgets,
         HUD_ID_PREFIX: HUD_ID_PREFIX,
         ways: ways,
         otherScripts: otherScripts,

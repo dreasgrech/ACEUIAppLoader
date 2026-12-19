@@ -78,7 +78,7 @@ Porting a mod that already replaces the HUD page or `cohtml.js`? See [`existing-
 | `show(on)`, `shown()` | switch this app on or off exactly as the drawer's own switch does — root hidden, app stopped through its `detach`, started again on the way back |
 | `toggle(getKey)` | bind a key that shows and hides this app, for as long as the page lives. Returns an unbind |
 | `options(open)` | for an app with a settings screen of its own: puts the OPTIONS button on its drawer row and makes a right-click on its panel call `open`. An app that declares settings with `settings.define` does not need it. Loader 0.29.0+ |
-| `widgets(fn)` | only for an app whose widget is not a `me.panel` (it draws into a stock element, or places its own): `fn` returns the elements that are its widgets, so the app drawer can tint them while the pointer is on the app's row. Called at that moment, not kept. Loader 0.29.0+ |
+| `widgets(fn)` | only for an app whose widget is not a `me.panel` (it draws into a stock element, or places its own): `fn` returns the elements that are its widgets, so the app drawer can tint them while the pointer is on the app's row. Called about once a second while the pointer is there, so keep it cheap; nothing it returns is kept. Loader 0.29.0+ |
 | `running()` | whether the app is up on this page right now: started and not switched off. Works for any app: `ACEUIAppLoader.app("other").running()` is how one app asks about another, from `ACEUIAppLoader.ready(fn)` on. `loaded` and `shown()` do not answer this (`loaded` is true for an app that failed or is off, `shown()` for one that is not installed). Loader 0.29.0+ |
 
 ## Two rules that fail quietly

@@ -2,9 +2,10 @@
 
 ## 0.29.0 — 2026-12-19
 
+- Switching an app off in the drawer shuts its options window too (also `me.show(false)`); hiding developer apps shuts theirs.
 - The game update warning switch is in the drawer's settings as well as on the UI APPS tab.
 - New: a right-click on an app's row in the drawer opens and shuts its options.
-- New: pointing at an app in the drawer tints its widgets on the HUD; `widgets(fn)` on the app handle for apps that draw elsewhere. Can be switched off in the drawer's settings.
+- New: pointing at an app in the drawer tints its widgets on the HUD, and its options window when open; `widgets(fn)` on the app handle for apps that draw elsewhere. Can be switched off in the drawer's settings.
 - Fixed: the UI APPS tab scrolls when the list is longer than the page.
 - Tools: `check_with.py <other.kspkg>` says whether another mod's package and the loader compete for a file, and who wins.
 - Docs: `docs/existing-mods.md`, making a mod that replaces the HUD page or `cohtml.js` work beside the loader.

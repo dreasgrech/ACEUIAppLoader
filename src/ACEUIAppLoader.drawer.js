@@ -865,78 +865,112 @@ ACEUIAppLoader.drawer = (function () {
 
     /** Under the drawer and its hint, over everything an app draws. */
     const HIGHLIGHT_Z_INDEX = "8998";
+    /** Above the loader's windows (9100), for the tint over an options window. */
+    const HIGHLIGHT_WINDOW_Z_INDEX = "9150";
     const HIGHLIGHT_BG = "rgba(220, 40, 40, 0.28)";
     const HIGHLIGHT_BORDER = "2px solid rgba(255, 70, 70, 0.95)";
     const HIGHLIGHT_LABEL_BG = "rgba(150, 20, 20, 0.9)";
-    /** name: the app whose widgets are tinted, or null; pointed: the row the pointer is on; boxes: every box made so far, reused; said: logged once per app; retry: the wait for a widget just started. */
-    const highlight = { name: null, pointed: null, boxes: [], said: {}, retry: 0, tries: 0 };
-    /** An app switched on under the pointer is not on screen at once (its panel shows once placed): look again this often, this many times. */
-    const HIGHLIGHT_RETRY_MS = 100;
-    const HIGHLIGHT_RETRIES = 20;
+    /** While the pointer is on a row the tint is worked out again this often, from how things are at that moment. */
+    const HIGHLIGHT_FOLLOW_MS = 120;
+    /** An app's own `me.widgets` function is its code, not ours: it is asked once in this many ticks (about once a second). */
+    const HIGHLIGHT_ASK_EVERY = 8;
+    /**
+     * pointed: the row the pointer is on, or null. shown: how many boxes are up. boxes: every box
+     * made so far, reused. timer: the follow tick, running only while a row is pointed at.
+     * most / found: the most this pointing has found and what it was, for one log line when the
+     * pointing ends. said: the apps already logged on this page.
+     */
+    const highlight = { pointed: null, shown: 0, boxes: [], timer: 0, most: -1, found: "", said: {}, named: [], asked: 0, askFailed: false };
 
     /**
-     * The elements that are `name`'s widgets right now: the panel the loader attached for it
-     * (`me.panel`), panels it attached itself under its own id (`me.hudId + "_gauges"`), and
-     * whatever it named through `me.widgets`. Loader windows are not widgets.
+     * What the app pointed at named through `me.widgets`. Asked when the pointing starts and
+     * about once a second after (an app may build its widget a moment after it starts), not on
+     * every tick; one that throws is not asked again until the pointer comes back, so a broken
+     * app costs one log line per pointing, not eight a second.
      */
-    const widgetNodes = function (name) {
+    const namedWidgets = function (name) {
         const loader = ACEUIAppLoader.loader;
-        const prefix = (loader && loader.HUD_ID_PREFIX ? loader.HUD_ID_PREFIX : "hud_") + name;
-        const names = state.apps.map(function (app) { return app.name; });
-        const found = [];
-        const add = function (node) {
-            if (node && found.indexOf(node) < 0) { found.push(node); }
-        };
 
-        ACEUIAppLoader.panel.attached().forEach(function (panel) {
-            if (panel.window) { return; }
+        if (!loader || typeof loader.askWidgets !== "function" || highlight.askFailed) { return highlight.named; }
 
-            if (panel.owner !== null) {
-                if (panel.owner === name) { add(panel.root); }
+        if (highlight.asked % HIGHLIGHT_ASK_EVERY === 0) {
+            const answer = loader.askWidgets(name);
 
-                return;
-            }
+            highlight.named = answer.nodes;
+            highlight.askFailed = answer.failed;
+        }
 
-            const id = String(panel.hudId || "");
+        highlight.asked += 1;
 
-            if (id !== prefix && id.indexOf(prefix + "_") !== 0) { return; }
-
-            // "hud_a_b_x" is a_b's, not a's: the longest app name that fits is the owner
-            const longer = names.some(function (other) {
-                const theirs = (loader && loader.HUD_ID_PREFIX ? loader.HUD_ID_PREFIX : "hud_") + other;
-
-                return other.length > name.length && (id === theirs || id.indexOf(theirs + "_") === 0);
-            });
-
-            if (!longer) { add(panel.root); }
-        });
-
-        if (loader && typeof loader.widgetsOf === "function") { loader.widgetsOf(name).forEach(add); }
-
-        return found;
+        return highlight.named;
     };
 
-    /** Where those widgets are on screen, `[{ left, top, width, height }]` in px; nothing for one with no size or hidden. */
-    const widgetRects = function (name) {
-        return widgetNodes(name).map(function (node) {
+    /**
+     * What there is to tint for `name` right now, `[{ node, window }]`:
+     *   - its widgets, while it is on here: the panel the loader attached for it (`me.panel`),
+     *     panels it attached itself under its own id (`me.hudId + "_gauges"`), and whatever it
+     *     named through `me.widgets`;
+     *   - its options window while that is open, on or off: it is as much "where is this app"
+     *     as the widget is. Other loader windows are nobody's.
+     */
+    const highlightParts = function (name) {
+        const loader = ACEUIAppLoader.loader;
+        const hudPrefix = loader && loader.HUD_ID_PREFIX ? loader.HUD_ID_PREFIX : "hud_";
+        const parts = [];
+        const add = function (node, isWindow) {
+            if (node && !parts.some(function (part) { return part.node === node; })) { parts.push({ node: node, window: isWindow }); }
+        };
+        /** `id` is `app`'s own HUD id, or one it made from it ("hud_app_gauges"). */
+        const idOf = function (id, app) {
+            return id === hudPrefix + app || id.indexOf(hudPrefix + app + "_") === 0;
+        };
+
+        if (isVisible(name)) {
+            ACEUIAppLoader.panel.attached().forEach(function (panel) {
+                if (panel.window) { return; }
+
+                if (panel.owner !== null) {
+                    if (panel.owner === name) { add(panel.root, false); }
+
+                    return;
+                }
+
+                const id = String(panel.hudId || "");
+
+                // "hud_a_b_x" is a_b's, not a's: the longest app name that fits is the owner
+                const longer = state.apps.some(function (other) { return other.name.length > name.length && idOf(id, other.name); });
+
+                if (idOf(id, name) && !longer) { add(panel.root, false); }
+            });
+
+            namedWidgets(name).forEach(function (node) { add(node, false); });
+        }
+
+        const settings = ACEUIAppLoader.settings;
+        const windows = ACEUIAppLoader.window;
+
+        if (settings && windows && typeof settings.windowId === "function" && typeof windows.get === "function") {
+            const open = windows.get(settings.windowId(name));
+
+            if (open) { add(open.root, true); }
+        }
+
+        return parts;
+    };
+
+    /** Where those are on screen, `[{ left, top, width, height, window }]` in whole px; nothing for one hidden or with no size. */
+    const highlightRects = function (name) {
+        return highlightParts(name).map(function (part) {
+            const node = part.node;
+
             if (node.style && (node.style.display === "none" || node.style.visibility === "hidden")) { return null; }
 
             const r = node.getBoundingClientRect();
 
-            return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+            if (!(r.width > 0 && r.height > 0)) { return null; }
+
+            return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), window: part.window };
         }).filter(Boolean);
-    };
-
-    const hideHighlightBoxes = function (from) {
-        highlight.boxes.slice(from).forEach(function (box) {
-            if (box.style.visibility !== "hidden") { box.style.visibility = "hidden"; }
-        });
-    };
-
-    /** Take the tint away. Safe to call at any time, whether or not anything is tinted. */
-    const clearHighlight = function () {
-        highlight.name = null;
-        hideHighlightBoxes(0);
     };
 
     /** A box to tint with: one made earlier, or a new one beside the drawer. They are kept, so pointing at rows adds no elements. */
@@ -967,6 +1001,7 @@ ACEUIAppLoader.drawer = (function () {
 
         box.appendChild(label);
         box.label = label;
+        box.drawn = "";
         (state.panel && state.panel.parentNode ? state.panel.parentNode : document.body).appendChild(box);
         highlight.boxes[index] = box;
 
@@ -974,114 +1009,97 @@ ACEUIAppLoader.drawer = (function () {
     };
 
     /**
-     * Tint the widgets of `name`. Nothing is shown for an app that is off here, has no widget
-     * the loader knows of, or while the HUD is hidden; whatever was tinted before is cleared.
+     * Draw the tint for the row pointed at, from nothing but how things are now. It is the one
+     * place the tint is decided, and it is safe to call at any moment and any number of times:
+     * on entering a row, after a switch is flipped, and on every follow tick. So nothing has to
+     * remember to tell it that an app started, a panel was placed or dragged, or an options
+     * window opened or shut: the next tick sees it. (The first version was told of each such
+     * change separately, and each one it was not told of was a bug found in game.)
+     *
+     * Nothing is drawn with no row pointed at, with the option off, or while the HUD is hidden.
+     * A box is only written to when what it shows changed.
      */
-    const showHighlight = function (name) {
-        clearHighlight();
-
-        if (!state.panel || options().highlight === false || !isVisible(name) || ACEUIAppLoader.hudHidden()) { return 0; }
-
-        const app = state.apps.filter(function (a) { return a.name === name; })[0];
-        const rects = widgetRects(name);
+    const renderHighlight = function () {
+        const name = highlight.pointed;
+        const active = name !== null && Boolean(state.panel) && options().highlight !== false && !ACEUIAppLoader.hudHidden();
+        const rects = active ? highlightRects(name) : [];
+        const app = active ? state.apps.filter(function (a) { return a.name === name; })[0] : null;
+        const title = app ? app.title : String(name);
 
         rects.forEach(function (r, index) {
             const box = highlightBox(index);
+            const drawn = [r.left, r.top, r.width, r.height, r.window, title].join(",");
 
+            if (box.drawn === drawn) { return; }
+
+            box.drawn = drawn;
             css(box, {
-                left: Math.round(r.left) + "px",
-                top: Math.round(r.top) + "px",
-                width: Math.round(r.width) + "px",
-                height: Math.round(r.height) + "px",
+                left: r.left + "px",
+                top: r.top + "px",
+                width: r.width + "px",
+                height: r.height + "px",
+                // a loader window is above the drawer: its tint has to be above the window, or it is drawn behind it
+                zIndex: r.window ? HIGHLIGHT_WINDOW_Z_INDEX : HIGHLIGHT_Z_INDEX,
                 visibility: "visible"
             });
-
-            if (box.label.textContent !== (app ? app.title : name)) { text(box.label, app ? app.title : name); }
+            text(box.label, title);
         });
-        highlight.name = rects.length ? name : null;
+        highlight.boxes.slice(rects.length).forEach(function (box) {
+            if (box.drawn !== "") {
+                box.drawn = "";
+                box.style.visibility = "hidden";
+            }
+        });
+        highlight.shown = rects.length;
 
-        // once per app per page: what one session's log needs to show every app was found, or was not.
-        // Not while waiting for one just switched on: "no widget" would be said of an app about to show one
-        if (!highlight.said[name] && (rects.length || !highlight.retry)) {
-            highlight.said[name] = true;
-            ACEUIAppLoader.log("[drawer] highlight " + name + ": " + (rects.length
-                ? rects.map(function (r) { return Math.round(r.width) + "x" + Math.round(r.height) + " at " + Math.round(r.left) + "," + Math.round(r.top); }).join("; ")
-                : "no widget to show"));
+        if (active && rects.length > highlight.most) {
+            highlight.most = rects.length;
+            highlight.found = rects.map(function (r) { return r.width + "x" + r.height + " at " + r.left + "," + r.top + (r.window ? " (options)" : ""); }).join("; ");
         }
 
         return rects.length;
     };
 
-    /** After `name` was switched: its tint follows (gone when it went off, back when it came on under the pointer). */
-    const stopHighlightRetry = function () {
-        if (highlight.retry) { window.clearTimeout(highlight.retry); }
+    /** One log line per app per page, when the pointer leaves its row: the most that was found there, or that nothing was. */
+    const logHighlight = function (name) {
+        if (name === null || highlight.most < 0 || highlight.said[name]) { return; }
 
-        highlight.retry = 0;
-        highlight.tries = 0;
+        highlight.said[name] = true;
+        ACEUIAppLoader.log("[drawer] highlight " + name + ": " + (highlight.most > 0 ? highlight.found : "no widget to show"));
     };
 
-    /**
-     * An app switched on with the pointer on its row: its panel is hidden until it has been
-     * placed, a frame or more later, so the first look finds nothing (in game, 2026-12-19: the
-     * tint only came after leaving the row and coming back). Look again for a moment.
-     */
-    const awaitHighlight = function (name) {
-        stopHighlightRetry();
-
-        const again = function () {
-            highlight.retry = 0;
-
-            if (highlight.pointed !== name || !isVisible(name)) { return stopHighlightRetry(); }
-
-            highlight.tries += 1;
-
-            const last = highlight.tries >= HIGHLIGHT_RETRIES;
-
-            // the last look is an ordinary one, so "no widget to show" is logged for an app that really has none
-            if (!last) { highlight.retry = -1; }
-
-            const found = showHighlight(name);
-
-            highlight.retry = 0;
-
-            if (found || last) { return stopHighlightRetry(); }
-
-            highlight.retry = window.setTimeout(again, HIGHLIGHT_RETRY_MS);
-
-            return undefined;
-        };
-
-        highlight.retry = window.setTimeout(again, HIGHLIGHT_RETRY_MS);
-    };
-
-    const refreshHighlight = function (name) {
-        if (highlight.pointed !== name) { return; }
-
-        stopHighlightRetry();
-
-        if (!isVisible(name)) { return clearHighlight(); }
-
-        // just switched on: wait for it rather than look once and give up
-        highlight.retry = -1;
-
-        const found = showHighlight(name);
-
-        highlight.retry = 0;
-
-        if (!found) { awaitHighlight(name); }
-
-        return undefined;
-    };
-
-    /** The pointer came onto `name`'s row, or left the rows (null). */
+    /** The pointer came onto `name`'s row, or left the rows (null). The follow tick runs only in between. */
     const pointAt = function (name) {
-        stopHighlightRetry();
-        highlight.pointed = name;
+        if (name !== highlight.pointed) {
+            logHighlight(highlight.pointed);
+            highlight.pointed = name;
+            highlight.most = -1;
+            highlight.found = "";
+            highlight.named = [];
+            highlight.asked = 0;
+            highlight.askFailed = false;
+        }
 
-        if (name === null) {
-            clearHighlight();
-        } else {
-            showHighlight(name);
+        if (name === null && highlight.timer) {
+            window.clearInterval(highlight.timer);
+            highlight.timer = 0;
+        }
+
+        if (name !== null && !highlight.timer) {
+            highlight.timer = window.setInterval(function () {
+                ACEUIAppLoader.safely("[drawer] highlight", renderHighlight);
+            }, HIGHLIGHT_FOLLOW_MS);
+        }
+
+        return renderHighlight();
+    };
+
+    /** Shut the loader's options window of `name`, if it has one open. */
+    const closeOptionsOf = function (name) {
+        const settings = ACEUIAppLoader.settings;
+
+        if (settings && typeof settings.isOpen === "function" && settings.isOpen(name)) {
+            ACEUIAppLoader.safely("[drawer] closing " + name + " options", function () { settings.close(name); });
         }
     };
 
@@ -1103,8 +1121,8 @@ ACEUIAppLoader.drawer = (function () {
             }
         }
 
-        // a row click switches the app under the pointer: a tint must not stay over a widget that has gone
-        ACEUIAppLoader.safely("[drawer] highlight", function () { refreshHighlight(name); });
+        // a row click switches the app under the pointer: the tint is redrawn now rather than at the next tick
+        ACEUIAppLoader.safely("[drawer] highlight", renderHighlight);
 
         return on;
     };
@@ -1149,6 +1167,15 @@ ACEUIAppLoader.drawer = (function () {
         state.touched = true;
         state.touchedNames[name] = true;
         applyVisibility(name);
+
+        // switched off by the player (its row, its hotkey, its own close button): its options window goes with
+        // it, as the app's panels do (in game 2026-12-19 it stayed, an options window for nothing on the screen).
+        // Only here, at the switch: an app that is off can still have its options opened from its row
+        if (!isVisible(name)) {
+            closeOptionsOf(name);
+            ACEUIAppLoader.safely("[drawer] highlight", renderHighlight);
+        }
+
         store();
 
         state.apps.forEach(function (app) {
@@ -1186,6 +1213,17 @@ ACEUIAppLoader.drawer = (function () {
         store();
         refreshRows();
         refreshAll();
+
+        // hidden with their rows: a developer app's options window would be left with no row to shut it from
+        if (!state.developer) {
+            const loader = ACEUIAppLoader.loader;
+            const names = Object.keys(state.dev).concat((loader ? loader.apps : []).map(function (entry) { return entry.name; }));
+
+            // isDeveloper, not the rows: an app loaded after the drawer was built has no row yet and is one all the same
+            names.forEach(function (name) {
+                if (isDeveloper(name)) { closeOptionsOf(name); }
+            });
+        }
 
         return state.developer;
     };
@@ -2217,9 +2255,8 @@ ACEUIAppLoader.drawer = (function () {
         [state.panel, state.hint, state.zoneBox].concat(highlight.boxes).forEach(function (node) {
             if (node && node.parentNode) { node.parentNode.removeChild(node); }
         });
+        pointAt(null);
         highlight.boxes = [];
-        highlight.name = null;
-        highlight.pointed = null;
 
         if (state.scroller) { state.scroller.detach(); }
 
@@ -2411,9 +2448,8 @@ ACEUIAppLoader.drawer = (function () {
         setDeveloper: setDeveloper,
         toggleDeveloper: toggleDeveloper,
         registerOpener: registerOpener,
+        // for the tests: what the rows call, and what is tinted. Not for apps
         pointAt: pointAt,
-        showHighlight: showHighlight,
-        clearHighlight: clearHighlight,
-        highlighted: function () { return highlight.name; }
+        highlighted: function () { return highlight.shown > 0 ? highlight.pointed : null; }
     };
 }());
