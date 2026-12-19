@@ -893,6 +893,44 @@ class ReleaseZipTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_every_loader_release_zip_has_a_file_time_of_its_own(self):
+        """The package is the same size in every release for one game build. With one fixed
+        timestamp it also had the same file time once extracted, so a mod that watches the mods
+        folder by name, size and time (Vita Corsa 0.7.3) could not see a loader update, or a swap
+        to the alternate package, and went on running its older copy of the loader's file."""
+        import zipfile
+        import release
+        tmp = tempfile.mkdtemp()
+        try:
+            log = os.path.join(tmp, "CHANGELOG.md")
+            with open(log, "w", encoding="utf-8", newline="\n") as f:
+                f.write("# Changelog\n\n## 0.29.1 \u2014 2026-12-19\n- b\n\n## 0.29.0 \u2014 2026-12-19\n- a\n\n## 0.28.1 \u2014 2026-12-18\n- c\n")
+            stamps = [release.release_stamp(v, alt, log) for v in ("0.28.1", "0.29.0", "0.29.1") for alt in (False, True)]
+            self.assertEqual(len(set(stamps)), len(stamps), "two releases on one day, and the two packages of one release, all differ")
+            self.assertEqual(release.release_stamp("0.29.1", False, log), (2026, 12, 19, 5, 1, 0), "the release's date; hour = minor, minute = patch")
+            self.assertEqual(release.release_stamp("0.29.1", True, log), (2026, 12, 19, 5, 1, 30), "the alternate 30 s later")
+            self.assertEqual(release.release_stamp("0.29.1", False, log), release.release_stamp("0.29.1", False, log), "decided by the commit alone")
+            for stamp in stamps:
+                self.assertNotEqual(stamp, release.ZIP_TIMESTAMP)
+                self.assertEqual(stamp[5] % 2, 0, "a zip keeps even seconds only")
+            with self.assertRaises(SystemExit):
+                release.release_stamp("9.9.9", False, log)   # a release with no dated heading is not zipped
+            # the repo's own CHANGELOG dates the version the tree is at, or release.py would stop
+            self.assertEqual(len(release.release_stamp(build_loader.read_version())), 6)
+            fake = os.path.join(tmp, "ACEUIAppLoader.kspkg")
+            with open(fake, "wb") as f:
+                f.write(b"\0" * 4096)
+            stamp = release.release_stamp("0.29.1", True, log)
+            dest = release.zip_release(fake, os.path.join(tmp, "a.zip"), stamp)
+            with zipfile.ZipFile(dest) as z:
+                for i in z.infolist():
+                    self.assertEqual(i.date_time, stamp, "every entry carries the release's stamp")
+            again = release.zip_release(fake, os.path.join(tmp, "b.zip"), stamp)
+            with open(dest, "rb") as a, open(again, "rb") as b:
+                self.assertEqual(a.read(), b.read(), "still the same bytes from the same commit")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_an_app_zip_is_exactly_what_the_installer_puts_on_disk(self):
         """release_app.py: the listed files under the loose apps root, and the empty marker
         under Video -- both halves, because an app needs both, and nothing else."""

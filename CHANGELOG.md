@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Each release zip now gives the package a file time of its own; before, a mod that watches the mods folder by size and time (Vita Corsa) could not see a loader update and kept running its older copy.
+
 ## 0.29.1 — 2026-12-19
 
 - Fixed: the loader starts on the HUD when another mod has put its own object under the name `ACEUIAppLoader` (Paddock 1.0.4's own menu loader); before, no HUD app loaded.

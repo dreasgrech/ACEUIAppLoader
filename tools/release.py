@@ -38,6 +38,7 @@ Usage:
 """
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -81,32 +82,65 @@ def release_name(version, game, alternate=False):
     return f"ACEUIAppLoader-{version}-{game or 'unknown-game'}{'-alternate' if alternate else ''}.zip"
 
 
-# Every entry carries this timestamp, so the zip's checksum depends on its contents alone:
-# two builds of the same commit give the same bytes, and a published checksum can be
+# Every entry of a zip carries one fixed timestamp, so the zip's checksum depends on the commit
+# alone: two builds of the same commit give the same bytes, and a published checksum can be
 # checked by anyone rebuilding from source (the package itself is reproducible already).
+# An app's zip carries this one; the loader's carries its release's own (release_stamp).
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 
+CHANGELOG = os.path.join(_repos.REPO, "CHANGELOG.md")
+HOURS = 24
+MINUTES = 60
+ALTERNATE_SECOND = 30
 
-def entry(name):
-    info = zipfile.ZipInfo(name, date_time=ZIP_TIMESTAMP)
+
+def release_stamp(version, alternate=False, changelog=CHANGELOG):
+    """
+    The timestamp the loader's release zip carries: one of its own for every release and for
+    each of its two packages, still decided by the commit alone.
+
+    The package is the same size in every release for one game build, and with one fixed
+    timestamp it also came out of every zip with the same file time. A mod that watches the
+    mods folder by name, size and time (Vita Corsa 0.7.3 does, to know when to rebuild the
+    package it keeps a copy of the loader's cohtml.js in) then cannot see that the loader was
+    updated, or swapped for the alternate package, and goes on running its older copy.
+
+    The date is the release's own, from its CHANGELOG heading; two releases can share a day
+    (0.29.0 and 0.29.1 did), so the time of day is the version: hour = minor, minute = patch,
+    and the alternate package 30 seconds after the normal one.
+    """
+    with open(changelog, encoding="utf-8") as f:
+        text = f.read()
+    heading = re.search(r"^## " + re.escape(version) + r"\s+\S+\s+(\d{4})-(\d{2})-(\d{2})\s*$", text, re.MULTILINE)
+    if not heading:
+        raise SystemExit(f"CHANGELOG.md has no '## {version} — YYYY-MM-DD' heading; a release is dated by it")
+    parts = [int(p) for p in re.findall(r"\d+", version)]
+    minor = parts[1] if len(parts) > 1 else 0
+    patch = parts[2] if len(parts) > 2 else 0
+    return (int(heading.group(1)), int(heading.group(2)), int(heading.group(3)),
+            minor % HOURS, patch % MINUTES, ALTERNATE_SECOND if alternate else 0)
+
+
+def entry(name, stamp=ZIP_TIMESTAMP):
+    info = zipfile.ZipInfo(name, date_time=stamp)
     info.compress_type = zipfile.ZIP_DEFLATED
     return info
 
 
-def write_zip(dest, items):
+def write_zip(dest, items, stamp=ZIP_TIMESTAMP):
     """Write `items` = [(published path, bytes)] as a reproducible zip; returns dest. release_app.py uses it too."""
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     with zipfile.ZipFile(dest, "w", compresslevel=9) as z:
         for path, blob in items:
-            z.writestr(entry(path), blob)
+            z.writestr(entry(path, stamp), blob)
     return dest
 
 
-def zip_release(package, dest):
+def zip_release(package, dest, stamp=ZIP_TIMESTAMP):
     """Write the release zip around a built package; returns dest. The layout is the module's docstring."""
     with open(package, "rb") as f:
         blob = f.read()
-    return write_zip(dest, [(ZIP_PACKAGE, blob), (ZIP_NOTE, APPS_NOTE.replace("\n", "\r\n"))])
+    return write_zip(dest, [(ZIP_PACKAGE, blob), (ZIP_NOTE, APPS_NOTE.replace("\n", "\r\n"))], stamp)
 
 
 def sha256(path):
@@ -140,9 +174,11 @@ def main(argv):
                                 "--alternate" if alternate else "--release", "--dups=auto"], cwd=_repos.REPO)
         if build.returncode != 0:
             raise SystemExit("the release build failed")
+        stamp = release_stamp(bl.read_version(), alternate)
         dest = zip_release(bl.OUT, os.path.join(os.path.dirname(bl.OUT),
-                                                release_name(bl.read_version(), bl.game_version(), alternate)))
+                                                release_name(bl.read_version(), bl.game_version(), alternate)), stamp)
         print(f"\nrelease: {dest} ({os.path.getsize(dest) // 1024} KB)")
+        print("stamped: %04d-%02d-%02d %02d:%02d:%02d (the file time the package gets when extracted)" % stamp)
         print(f"sha256:  {sha256(dest)}")
         print("inside:  " + ", ".join(zipfile.ZipFile(dest).namelist()))
     print("\nnote: dist/ACEUIAppLoader.kspkg is now the ALTERNATE build; the zips hold each package under its own name")
