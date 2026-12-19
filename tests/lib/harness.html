@@ -6064,6 +6064,42 @@ document.addEventListener("DOMContentLoaded", function () {
             ok(last(window.__log).indexOf("beta options failed: Error: boom") >= 0, "and says so in the log");
         });
 
+        t("drawer: a right press on an app's row opens its options, as the OPTIONS button does", function () {
+            const d = ACEUIAppLoader.drawer, S = ACEUIAppLoader.settings;
+            const app = d.state.apps.filter(function (a) { return a.name === "alpha"; })[0];
+            const had = d.state.openers.alpha;
+            let opened = 0;
+            const right = function (node) { const e = new MouseEvent("mousedown", { button: 2, bubbles: true, cancelable: true }); node.dispatchEvent(e); return e; };
+            d.registerOpener("alpha", function () { opened += 1; });
+            const on = d.isVisible("alpha");
+
+            const e = right(app.row);
+            eq(opened, 1, "a right press anywhere on the row opens what the app registered");
+            eq(e.defaultPrevented, true, "and keeps a browser's own menu off");
+            eq(d.isVisible("alpha"), on, "without switching the app");
+            app.row.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+            app.row.dispatchEvent(new MouseEvent("mousedown", { button: 1, bubbles: true }));
+            eq(opened, 1, "the left and the middle button do not");
+            window.dispatchEvent(new MouseEvent("mouseup", { button: 0, bubbles: true }));
+
+            S.set(d.DRAWER_APP, "rightClick", false);
+            right(app.row);
+            eq(opened, 1, "the player's right-click switch turns it off here too");
+            S.set(d.DRAWER_APP, "rightClick", true);
+
+            const none = d.state.apps.filter(function (a) { return a.name === "beta"; })[0];
+            const kept = d.state.openers.beta;
+            delete d.state.openers.beta;
+            eq(right(none.row).defaultPrevented, false, "an app with nothing to open: nothing happens");
+            if (kept) { d.state.openers.beta = kept; }
+
+            d.registerOpener("alpha", function () { throw new Error("boom"); });
+            right(app.row);
+            ok(last(window.__log).indexOf("alpha options failed: Error: boom") >= 0, "a throwing opener is logged, not thrown");
+
+            if (had) { d.state.openers.alpha = had; } else { delete d.state.openers.alpha; app.gear.style.display = "none"; }
+        });
+
         t("drawer: registerOptions is gone; an app opens its own window instead", function () {
             eq(typeof ACEUIAppLoader.drawer.registerOptions, "undefined", "one way in, not two");
             eq(typeof ACEUIAppLoader.input.releaseAll, "undefined", "and release() has no alias");

@@ -349,7 +349,7 @@ ACEUIAppLoader.drawer = (function () {
             hint: "how it appears: slide in from the edge, fade in place, or at once. Fade moves nothing, if the slide stutters on your machine" },
         { key: "apps", type: "section", label: "Apps", columns: SECTION_COLUMNS },
         { key: KEY.rightClick, type: "toggle", label: "Right-click an app for its options", value: true,
-            hint: "a right-click on an app opens its options beside it (or where you last dragged them); another, on the app or the options, shuts them; a right-click on this pane shuts it too. For every app that has options and does not turn it off itself" },
+            hint: "a right-click on an app, or on its row in the drawer, opens its options (beside the app, or where you last dragged them); another, on the app, its row or the options, shuts them; a right-click on this pane shuts it too. For every app that has options and does not turn it off itself" },
         { key: KEY.highlight, type: "toggle", label: "Highlight an app when pointing at it", value: true,
             hint: "while the pointer is on an app's row here, its widgets on the HUD are tinted red with its name, so you can see which is which. Nothing shows for an app that is off or has no widget" }
     ];
@@ -2012,6 +2012,18 @@ ACEUIAppLoader.drawer = (function () {
 
             // leaving one row for the next fires this after the next row's enter in some engines: only the row left clears
             if (highlight.pointed === app.name) { pointAt(null); }
+        });
+        // A right press on the row is the OPTIONS button without having to aim at it: what the app registered
+        // is opened, and for an app with loader settings shut again on the next (2026-12-19). A press and not a
+        // click: this engine sends no click for the right button (measured 2026-09-25). The player's
+        // "Right-click an app for its options" switch covers it, as it covers a right-click on the app itself
+        row.addEventListener("mousedown", function (e) {
+            if (e.button !== ACEUIAppLoader.RIGHT_BUTTON || state.leftDown) { return; }
+
+            if (!app.name || !state.openers[app.name] || !rightClickOn()) { return; }
+
+            ACEUIAppLoader.safely("[drawer] " + app.name + " options", state.openers[app.name]);
+            e.preventDefault();
         });
         row.addEventListener("click", function (e) {
             if (e.target !== gear) {
