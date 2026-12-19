@@ -1104,12 +1104,54 @@ ACEUIAppLoader.loader = (function () {
 
     ACEUIAppLoader.persist.whenHudReady(adoptRemembered);
 
-    const loadApp = function (name, root, onDone) {
+    /**
+     * Every app's app.json, asked for at once: `[{ done, text, waiting }]`, one per entry of
+     * `wanted`, read through `appFileOf`.
+     *
+     * The apps themselves still load strictly one after another, in the same order, each one's
+     * scripts in app.json order: an app may call `ACEUIAppLoader.app()` with no name, later
+     * roots sit above earlier ones, and apps that depend on each other rely on both. Only the
+     * waiting changes. Each request to the game is answered on a later frame of the page, so
+     * seventeen app.json files asked for in turn were seventeen frames of nothing between the
+     * apps: 1.2 s of the 2.9 s a HUD load took with 17 apps installed, and the same again on
+     * every menu page for apps that do not even run there (measured from six sessions' logs,
+     * 2026-12-19).
+     */
+    const fetchAppFiles = function (wanted) {
+        return wanted.map(function (item) {
+            const slot = { done: false, text: null, waiting: null };
+
+            fetchText(item.root + item.name + "/" + APP_FILE, function (text) {
+                const waiting = slot.waiting;
+
+                slot.done = true;
+                slot.text = text;
+                slot.waiting = null;
+
+                if (waiting) { waiting(text); }
+            });
+
+            return slot;
+        });
+    };
+
+    /** `onText(text|null)` with an app.json asked for by fetchAppFiles: now when it has answered, else when it does. */
+    const appFileOf = function (slot, onText) {
+        if (slot.done) {
+            onText(slot.text);
+        } else {
+            slot.waiting = onText;
+        }
+    };
+
+    const loadApp = function (name, root, onDone, slot) {
         const base = root + name + "/";
         const entry = { name: name, info: null, status: "pending", base: base, builtin: root === BUILTIN_ROOT };
+        // asked for already with all the others; on its own when called without (nothing in the library does)
+        const ask = slot ? function (onText) { appFileOf(slot, onText); } : function (onText) { fetchText(base + APP_FILE, onText); };
 
         state.apps.push(entry);
-        fetchText(base + APP_FILE, function (text) {
+        ask(function (text) {
             const info = text === null ? null : parseJson(text, name + "/" + APP_FILE);
             const styles = info ? listOf(info.styles) : [];
             const scripts = info ? listOf(info.scripts) : [];
@@ -1193,7 +1235,7 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /** `wanted` is [{ name, root }]: bundled apps first, then the installed apps. */
-    const loadApps = function (wanted, index) {
+    const loadApps = function (wanted, index, slots) {
         if (index >= wanted.length) {
             const waiting = state.readyCallbacks;
 
@@ -1208,7 +1250,7 @@ ACEUIAppLoader.loader = (function () {
             return;
         }
 
-        loadApp(wanted[index].name, wanted[index].root, function () { loadApps(wanted, index + 1); });
+        loadApp(wanted[index].name, wanted[index].root, function () { loadApps(wanted, index + 1, slots); }, slots ? slots[index] : null);
     };
 
     /**
@@ -1509,7 +1551,10 @@ ACEUIAppLoader.loader = (function () {
 
             if (!wanted.length) { log("nothing to load"); }
 
-            whenSwitchesKnown(function () { loadApps(wanted, 0); });
+            // asked for now, not after the wait for the switches: the answers are there by the time the first app is due
+            const slots = fetchAppFiles(wanted);
+
+            whenSwitchesKnown(function () { loadApps(wanted, 0, slots); });
         };
 
         bundled(function (list) {

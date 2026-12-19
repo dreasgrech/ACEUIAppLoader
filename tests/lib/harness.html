@@ -12,6 +12,26 @@
 </style>
 <script src="doubles.js"></script>
 <script>
+// Every file the page asks for by XHR, and every script it adds, in the order they happen: the loader asks for all
+// the app.json files at once and still starts the apps one after another, and only the order can show both.
+window.__asked = [];
+(function () {
+    const open = XMLHttpRequest.prototype.open;
+    const append = Node.prototype.appendChild;
+
+    XMLHttpRequest.prototype.open = function (method, url) {
+        window.__asked.push("get " + url);
+
+        return open.apply(this, arguments);
+    };
+    Node.prototype.appendChild = function (node) {
+        if (node && node.tagName === "SCRIPT" && node.getAttribute("src")) { window.__asked.push("script " + node.getAttribute("src")); }
+
+        return append.apply(this, arguments);
+    };
+}());
+</script>
+<script>
 // Fake Cohtml engine. Answers the video preset list (two markers, one real preset,
 // one malformed marker) a tick after being asked, like the game does, so discovery
 // and the stock-handler filter can be tested. Records every trigger.
@@ -1865,6 +1885,22 @@ document.addEventListener("DOMContentLoaded", function () {
     ACEUIAppLoader.ready(function () {
         readyFired = true;
         window.__readyOrder.push("the next");
+        t("loader: every app.json is asked for at once, before any app's script; the apps still start one after another, in order", function () {
+            const asked = window.__asked;
+            const json = asked.filter(function (line) { return line.indexOf("get ") === 0 && /\/app\.json$/.test(line); });
+            const firstScript = asked.map(function (line) { return line.indexOf("script ") === 0; }).indexOf(true);
+            const lastJson = asked.lastIndexOf(json[json.length - 1]);
+            eq(json.join(" | "), "get ACEUIAppLoaderBuiltIn/gadget/app.json | get ACEUIAppLoader/alpha/app.json | get ACEUIAppLoader/beta/app.json",
+                "one request per app, bundled first, in the order the apps load");
+            ok(firstScript > lastJson, "all of them before the first script is added: asked together, not one per app in turn");
+            const apps = ACEUIAppLoader.loader.apps.map(function (m) { return m.name + "=" + m.status; }).join(" ");
+            eq(apps, "gadget=loaded alpha=loaded beta=missing", "the same apps, in the same order, with the same outcome");
+            const loading = window.__log.filter(function (l) { return /\] app \S+ \S+: loading /.test(l); }).map(function (l) { return l.split("] app ")[1].split(" ")[0]; });
+            eq(loading.join(","), "gadget,alpha", "and started in that order");
+            const roots = ACEUIAppLoader.toArray(document.querySelectorAll("[data-app]")).map(function (n) { return n.id; });
+            ok(roots.indexOf("gadget") < roots.indexOf("alpha"), "roots in load order: a later app still sits above an earlier one");
+        });
+
         t("loader: one ready callback that throws does not cost the others theirs", function () {
             eq(window.__readyOrder.join(" > "), "the one that throws > the next", "both ran, in the order they were given");
             ok(window.__log.some(function (l) { return l.indexOf("a ready callback failed") >= 0 && l.indexOf("an app's ready callback broke") >= 0; }), "and the throw is in the log");
