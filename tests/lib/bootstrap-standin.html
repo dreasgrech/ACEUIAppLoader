@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>bootstrap: another mod's stand-in under the loader's name</title>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done"></div>
+<script>
+    window.__lines = [];
+    window.__pass = 0;
+    window.__total = 0;
+    window.__logged = [];
+    window.t = function (name, fn) {
+        window.__total += 1;
+        try {
+            fn();
+            window.__pass += 1;
+            window.__lines.push("PASS " + name);
+        } catch (e) {
+            window.__lines.push("FAIL " + name + "  -- " + (e && e.message ? e.message : e));
+        }
+    };
+    window.said = function (part) {
+        return window.__logged.some(function (line) { return line.indexOf(part) >= 0; });
+    };
+    (function () {
+        const real = console.log;
+
+        console.log = function () {
+            window.__logged.push(Array.prototype.join.call(arguments, " "));
+
+            return real.apply(console, arguments);
+        };
+    }());
+</script>
+
+<!-- Another mod's own small loader, as Paddock 1.0.4 appends to its copy of js/cohtml.js: it puts an object with
+     only the calls its app needs under the loader's name, on every page. Our copy of hud.html then loads the real
+     build artefact. The first guard, `if (window.ACEUIAppLoader)`, took the stand-in for the library and left the
+     HUD with no loader at all (reproduced against 0.29.0, 2026-12-19). -->
+<script>
+    (function () {
+        "use strict";
+
+        if (window.ACEUIAppLoader) { return; }
+
+        window.ACEUIAppLoader = {
+            version: "1.0.4",
+            persist: {},
+            scroll: {},
+            input: {},
+            app: function () { return { base: "", version: "1.0.4", mount: function () { return null; } }; }
+        };
+    }());
+    window.__standIn = window.ACEUIAppLoader;
+</script>
+<script src="loader.js"></script>
+
+<script>
+    t("the library loads over a stand-in: the name is the library's", function () {
+        if (window.ACEUIAppLoader === window.__standIn) { throw new Error("the stand-in is still under the name: the library did not load"); }
+        if (typeof window.ACEUIAppLoader.VERSION !== "string") { throw new Error("no VERSION"); }
+    });
+    t("the namespaces the library promises are all there", function () {
+        const want = ["console", "dom", "keys", "scroll", "persist", "panel", "loop",
+                      "input", "apps", "loader", "drawer", "window", "settings"];
+        const missing = want.filter(function (n) { return !window.ACEUIAppLoader[n]; });
+        if (missing.length) { throw new Error("missing: " + missing.join(", ")); }
+    });
+    t("it is the page's copy that ran, and it carries the brand", function () {
+        if (window.ACEUIAppLoader.via !== "page") { throw new Error("via is " + window.ACEUIAppLoader.via); }
+        if (window.ACEUIAppLoader.BRAND !== "dreasgrech/ACEUIAppLoader") { throw new Error("no brand"); }
+    });
+    t("the library remembers what it replaced, by its member names", function () {
+        const had = window.ACEUIAppLoader.standIn;
+        if (!Array.isArray(had) || had.join(",") !== "version,persist,scroll,input,app") { throw new Error("standIn is " + JSON.stringify(had)); }
+        if (window.ACEUIAppLoader.loader.ways().standIn.join(",") !== had.join(",")) { throw new Error("ways() does not report it"); }
+    });
+    t("the stand-in itself is left as it was: nothing of ours written on it", function () {
+        if (window.__standIn.pageRoute !== undefined || window.__standIn.pageCopy !== undefined) { throw new Error("the guard marked the stand-in"); }
+        if (Object.keys(window.__standIn).join(",") !== "version,persist,scroll,input,app") { throw new Error("its members changed"); }
+    });
+    t("the bare identifier resolves to the library", function () {
+        /* jshint evil:true */
+        if (typeof ACEUIAppLoader === "undefined" || ACEUIAppLoader !== window.ACEUIAppLoader || !ACEUIAppLoader.loader) { throw new Error("bare name is not the library"); }
+    });
+    // the loader starts on DOMContentLoaded, and this listener was added after its own: its first lines are logged by now
+    document.addEventListener("DOMContentLoaded", function () {
+    t("the loader's log says a stand-in was replaced, and what it had", function () {
+        if (!said("another mod had put its own object under the name ACEUIAppLoader on this page (with: version, persist, scroll, input, app)")) {
+            throw new Error("not logged: " + JSON.stringify(window.__logged.slice(0, 6)));
+        }
+    });
+    document.getElementById("results").textContent =
+        window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;
+    document.getElementById("done").textContent = "DONE";
+    });
+</script>
+</body>
+</html>

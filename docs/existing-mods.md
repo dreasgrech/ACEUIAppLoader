@@ -49,6 +49,16 @@ The app folder does not have to be loose files. The loader asks the game for `ui
 
 A packaged copy wins over a loose copy of the same app. Ship one or the other, not both.
 
+## Do not put your own object under the loader's name
+
+Some mods carry a small loader of their own, for players who do not have this one, and give it the same name so their app's code runs on either: `window.ACEUIAppLoader = { ... }`. Please use another name for it. Anything that asks "is the loader here?" by that name gets your object instead, and before 0.29.1 that included the loader itself: its copy on the HUD page saw the name taken and did not start, so every HUD app of every author was gone.
+
+- **In your own loader:** put it under your own name (`window.MyModLoader`), and let your app pick: `const loader = window.ACEUIAppLoader || window.MyModLoader;`.
+- **To tell the real loader from anything else:** `ACEUIAppLoader.BRAND === "dreasgrech/ACEUIAppLoader"` (loader 0.29.1+), or, for any release, `typeof ACEUIAppLoader.VERSION === "string" && ACEUIAppLoader.loader && typeof ACEUIAppLoader.app === "function"`.
+- **Do not ship a copy of the loader's files in your package.** A copy of its `cohtml.js` in another package is frozen at the version you copied: after the player updates the loader, the game may still pick yours, and the loader then runs old code beside its new files.
+
+From 0.29.1 the loader starts on the HUD over such an object and says so in the log. It cannot help on the menus: there your `cohtml.js` is the only one the game loaded, so the UI APPS tab and menu apps of other authors are missing for as long as your file wins.
+
 ## Useful things the loader gives you
 
 | | |
@@ -121,6 +131,15 @@ From loader 0.29.0 the log says, once per HUD load, which of the loader's two fi
 ```
 
 One "no" is not a fault: the loader runs if either file arrives. A script of yours under "other scripts" means your own copy of the HUD page is the one in use, so the player has your standalone package installed beside the loader.
+
+From 0.29.1 two more lines can appear, and both mean another package is interfering:
+
+```
+[ACEUIAppLoader] another mod had put its own object under the name ACEUIAppLoader on this page (with: version, persist, scroll, input, app); the loader replaced it. ...
+[ACEUIAppLoader] two versions of the loader are installed: this page runs 0.29.0 from another js/cohtml.js, and this package is 0.29.1 (...)
+```
+
+The first: a mod's own loader took the name and its `cohtml.js` is the one in use; the loader runs in the car only. The second: some package holds an older copy of the loader's `cohtml.js` and the game picked it.
 
 ## What we promise
 

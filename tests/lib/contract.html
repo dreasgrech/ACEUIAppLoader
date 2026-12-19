@@ -504,6 +504,15 @@ document.addEventListener("DOMContentLoaded", function () {
         button.remove();
     });
 
+    t("contract: the library is told from a stand-in under its name by VERSION, loader and app (and its brand)", function () {
+        // what the copy of the library on the HUD page checks before it stays out; every release since 0.22.0 has the first three
+        eq(typeof A.VERSION, "string", "VERSION");
+        ok(Boolean(A.loader), "loader");
+        eq(typeof A.app, "function", "app");
+        eq(A.BRAND, "dreasgrech/ACEUIAppLoader", "the brand, from 0.29.1");
+        eq(window.ACEUIAppLoader, A, "and it is what window.ACEUIAppLoader holds");
+    });
+
     t("contract: ready() calls back with the app list, also for a late subscriber", function () {
         let got = null;
         A.ready(function (apps) { got = apps; });

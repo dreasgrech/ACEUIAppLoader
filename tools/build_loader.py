@@ -226,6 +226,43 @@ def copy_apps(build_dir, apps_dir=APPS_DIR):
     return index
 
 
+BRAND = "dreasgrech/ACEUIAppLoader"
+
+
+def boot_guard(version):
+    """
+    The opening of the bootstrap: leave when the library is on the page already.
+
+    "Already" is the library itself, not anything under its name: another mod can put a
+    stand-in there (Paddock 1.0.4's own menu loader defines `window.ACEUIAppLoader` with the
+    five calls its app needs, on every page), and the first guard, `if (window.ACEUIAppLoader)`,
+    took that for the library and left the HUD with no loader at all. The library is told by
+    its brand (0.29.1 on) or by the shape every release under this name has had since 0.22.0
+    (`VERSION`, `loader`, `app`); a copy of an older release in another mod's package must
+    still count, or the library would load twice and start every app twice.
+
+    When the library that is there is another version than this package's, both are logged:
+    it came from a file this package did not put there.
+    """
+    return ("/* ACEUIAppLoader %(v)s -- the library, loaded by our copy of hud.html.\n"
+            "   Does nothing when the cohtml.js override already won its tie. */\n"
+            "(function () {\n"
+            "    const there = window.ACEUIAppLoader;\n"
+            "\n"
+            "    // the library itself, of any release; not another mod's stand-in under the same name\n"
+            "    if (there && (there.BRAND === \"%(b)s\" || (typeof there.VERSION === \"string\" && Boolean(there.loader) && typeof there.app === \"function\"))) {\n"
+            "        there.pageRoute = true;\n"
+            "        there.pageCopy = \"%(v)s\";\n"
+            "\n"
+            "        if (there.VERSION !== \"%(v)s\") {\n"
+            "            console.log(\"[ACEUIAppLoader] two versions of the loader are installed: this page runs \" + there.VERSION\n"
+            "                + \" from another js/cohtml.js, and this package is %(v)s (another mod's package carries a copy of the loader's files, or an older loader package was left in mods)\");\n"
+            "        }\n"
+            "\n"
+            "        return;\n"
+            "    }\n" % {"v": version, "b": BRAND})
+
+
 def assemble_page(build_dir, base_pkg, sources, built_for=""):
     """
     Our copy of the stock HUD page plus the library at a new path.
@@ -255,9 +292,7 @@ def assemble_page(build_dir, base_pkg, sources, built_for=""):
     boot = os.path.join(build_dir, *BOOT_PATH.split("/"))
     os.makedirs(os.path.dirname(boot), exist_ok=True)
     with open(boot, "w", encoding="utf-8", newline="\n") as f:
-        f.write("/* ACEUIAppLoader %s -- the library, loaded by our copy of hud.html.\n"
-                "   Does nothing when the cohtml.js override already won its tie. */\n"
-                "(function () {\n    if (window.ACEUIAppLoader) { window.ACEUIAppLoader.pageRoute = true; return; }\n" % read_version())
+        f.write(boot_guard(read_version()))
         for name, text in sources:
             f.write(marker(name))
             f.write(text)

@@ -1949,6 +1949,23 @@ document.addEventListener("DOMContentLoaded", function () {
             if (hadPage === undefined) { delete ACEUIAppLoader.pageRoute; } else { ACEUIAppLoader.pageRoute = hadPage; }
         });
 
+        t("loader: ways() also says which version the page's copy was, and what stand-in the library replaced", function () {
+            const L = ACEUIAppLoader.loader;
+            const hadCopy = ACEUIAppLoader.pageCopy, hadStandIn = ACEUIAppLoader.standIn;
+            eq(ACEUIAppLoader.BRAND, "dreasgrech/ACEUIAppLoader", "the library carries its brand");
+            eq(hadStandIn, null, "nothing was under the name before the library on this page");
+            delete ACEUIAppLoader.pageCopy;
+            eq(L.ways().pageCopy, null, "the page's copy never met the library");
+            eq(L.ways().standIn, null);
+            ACEUIAppLoader.pageCopy = "0.29.1";
+            eq(L.ways().pageCopy, "0.29.1", "the version the page's copy said it is");
+            ACEUIAppLoader.standIn = ["version", "app"];
+            eq(L.ways().standIn.join(","), "version,app", "the stand-in's member names");
+            ok(L.ways().standIn !== ACEUIAppLoader.standIn, "a copy: a caller cannot change what the library remembers");
+            ACEUIAppLoader.standIn = hadStandIn;
+            if (hadCopy === undefined) { delete ACEUIAppLoader.pageCopy; } else { ACEUIAppLoader.pageCopy = hadCopy; }
+        });
+
         t("drawer: a developer app's show/hide key writes nothing while developer apps are off", function () {
             const drawer = ACEUIAppLoader.drawer;
             /* Each press went through show(): a log line and the switches saved again, every time.

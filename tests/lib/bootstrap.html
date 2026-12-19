@@ -56,6 +56,11 @@
             throw new Error("the stamp is gone, so the modules ran again");
         }
     });
+    t("the same version found there is not reported as two versions, and nothing was a stand-in", function () {
+        if (window.ACEUIAppLoader.pageRoute !== true) { throw new Error("the second load did not say it arrived"); }
+        if (window.ACEUIAppLoader.pageCopy !== window.ACEUIAppLoader.VERSION) { throw new Error("pageCopy is " + window.ACEUIAppLoader.pageCopy); }
+        if (window.ACEUIAppLoader.standIn !== null) { throw new Error("standIn is " + JSON.stringify(window.ACEUIAppLoader.standIn)); }
+    });
     t("the bare identifier resolves through the window property", function () {
         /* jshint evil:true */
         if (typeof ACEUIAppLoader === "undefined") { throw new Error("bare name unresolved"); }

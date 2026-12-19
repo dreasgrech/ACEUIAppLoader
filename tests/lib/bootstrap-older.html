@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>bootstrap: another version of the library is on the page already</title>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done"></div>
+<script>
+    window.__lines = [];
+    window.__pass = 0;
+    window.__total = 0;
+    window.__logged = [];
+    window.t = function (name, fn) {
+        window.__total += 1;
+        try {
+            fn();
+            window.__pass += 1;
+            window.__lines.push("PASS " + name);
+        } catch (e) {
+            window.__lines.push("FAIL " + name + "  -- " + (e && e.message ? e.message : e));
+        }
+    };
+    window.said = function (part) {
+        return window.__logged.some(function (line) { return line.indexOf(part) >= 0; });
+    };
+    (function () {
+        const real = console.log;
+
+        console.log = function () {
+            window.__logged.push(Array.prototype.join.call(arguments, " "));
+
+            return real.apply(console, arguments);
+        };
+    }());
+</script>
+
+<!-- The library is there already, in another version than the build's: what a page looks like when another mod's
+     package carries a copy of an older js/cohtml.js and that copy won. Only what every release under this name has
+     had since 0.22.0 is here (VERSION, loader, app): no brand, no via, no pageRoute. The page's copy must still take
+     it for the library and stay out -- loading a second library would start every app twice -- and must say that
+     two versions are installed. -->
+<script>
+    window.ACEUIAppLoader = {
+        VERSION: "0.22.0",
+        loader: { app: function () { return null; } },
+        app: function () { return null; },
+        apps: []
+    };
+    window.__older = window.ACEUIAppLoader;
+</script>
+<script src="loader.js"></script>
+
+<script>
+    t("an older library is the library: the page's copy stays out", function () {
+        if (window.ACEUIAppLoader !== window.__older) { throw new Error("the page's copy replaced a library that was running"); }
+        if (window.ACEUIAppLoader.VERSION !== "0.22.0") { throw new Error("VERSION changed"); }
+        if (window.ACEUIAppLoader.drawer || window.ACEUIAppLoader.persist) { throw new Error("modules of the page's copy ran"); }
+    });
+    t("it says this way in arrived, and which version its copy is", function () {
+        if (window.ACEUIAppLoader.pageRoute !== true) { throw new Error("pageRoute is " + window.ACEUIAppLoader.pageRoute); }
+        if (typeof window.ACEUIAppLoader.pageCopy !== "string" || window.ACEUIAppLoader.pageCopy === "0.22.0") { throw new Error("pageCopy is " + window.ACEUIAppLoader.pageCopy); }
+    });
+    t("two versions on one page are said in the log, both named", function () {
+        if (!said("two versions of the loader are installed: this page runs 0.22.0")) { throw new Error("not logged: " + JSON.stringify(window.__logged)); }
+        if (!said("this package is " + window.ACEUIAppLoader.pageCopy)) { throw new Error("this package's version is not in the line"); }
+    });
+    document.getElementById("results").textContent =
+        window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;
+    document.getElementById("done").textContent = "DONE";
+</script>
+</body>
+</html>

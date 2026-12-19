@@ -617,8 +617,13 @@ class SecondEntryPointTests(unittest.TestCase):
         self.assertIn("delete ACEUIAppLoader.kspkg from Saved Games", js, "and it says what to do")
 
     def test_the_bootstrap_carries_the_library_behind_a_guard(self):
-        guard = "if (window.ACEUIAppLoader) { window.ACEUIAppLoader.pageRoute = true; return; }"
+        guard = ('if (there && (there.BRAND === "dreasgrech/ACEUIAppLoader" || (typeof there.VERSION === "string" '
+                 '&& Boolean(there.loader) && typeof there.app === "function"))) {\n        there.pageRoute = true;')
         self.assertIn(guard, self.boot, "it leaves when the library is there already, having said that this way in arrived too")
+        self.assertNotIn("if (window.ACEUIAppLoader) {", self.boot,
+                         "anything under the name is not the library: another mod's stand-in must not stop it (Paddock 1.0.4)")
+        self.assertIn(f'BRAND = "{build_loader.BRAND}";', self.boot, "the brand the guard reads is the one the library carries")
+        self.assertIn(f'there.pageCopy = "{build_loader.read_version()}";', self.boot, "and it says which version this copy is")
         self.assertIn("const ACEUIAppLoader = (function () {", self.boot)
         self.assertIn('ACEUIAppLoader.via = "page";', self.boot, "and says which way in it is when it is the one that runs")
         self.assertLess(self.boot.index(guard),
@@ -633,7 +638,25 @@ class SecondEntryPointTests(unittest.TestCase):
         shutil.copyfile(os.path.join(ROOT, "tests", "lib", "bootstrap.html"), harness)
         shutil.copyfile(os.path.join(self.build, *build_loader.BOOT_PATH.split("/")),
                         os.path.join(self.tmp, "loader.js"))
-        headless.check_harness(self, harness, 6)
+        headless.check_harness(self, harness, 7)
+
+    def boot_page(self, page, cases):
+        """One of the bootstrap's pages, beside the bootstrap this build made."""
+        import headless
+        stage = os.path.join(self.tmp, os.path.splitext(page)[0])
+        os.makedirs(stage)
+        shutil.copyfile(os.path.join(ROOT, "tests", "lib", page), os.path.join(stage, page))
+        shutil.copyfile(os.path.join(self.build, *build_loader.BOOT_PATH.split("/")), os.path.join(stage, "loader.js"))
+        headless.check_harness(self, os.path.join(stage, page), cases)
+
+    def test_the_bootstrap_loads_over_another_mods_stand_in(self):
+        """Another mod's own loader under the name ACEUIAppLoader (Paddock 1.0.4) is not the library:
+        the page's copy runs, and the library says what it replaced."""
+        self.boot_page("bootstrap-standin.html", 7)
+
+    def test_the_bootstrap_stays_out_for_an_older_library_and_says_two_versions(self):
+        """The shape every release since 0.22.0 has had is still the library: no second load."""
+        self.boot_page("bootstrap-older.html", 3)
 
     def test_the_shipped_host_survives_a_game_like_timeline(self):
         """The assembled cohtml.js -- stock file plus library -- on a page called hud.html,

@@ -222,7 +222,12 @@ def main(argv):
     # which of the package's two ways in reached the HUD (loader 0.29+), and other mods' scripts on it
     for pattern, said in ((r"ways in: (cohtml\.js \w+, hud\.html \w+)", "ways in on the HUD: "),
                           (r"(running in the car only)", "note: "),
-                          (r"other scripts on this page: (.+?)\s*$", "other mods' scripts on the HUD: ")):
+                          (r"other scripts on this page: (.+?)\s*$", "other mods' scripts on the HUD: "),
+                          # loader 0.29.1+: another mod's own loader under the same name, and two versions of ours at once
+                          (r"another mod had put its own object under the name ACEUIAppLoader on this page \(with: (.*?)\); the loader replaced it",
+                           "ANOTHER MOD'S STAND-IN for the loader was replaced (the menus have no loader); it had: "),
+                          (r"two versions of the loader are installed: (this page runs [\d.]+ from another js/cohtml\.js, and this package is [\d.]+)",
+                           "TWO VERSIONS of the loader: ")):
         found = first_match(pattern, loader)
         if found:
             print("  " + said + found.group(1))

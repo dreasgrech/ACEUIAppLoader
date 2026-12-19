@@ -150,6 +150,20 @@ class CheckIngameLogTests(unittest.TestCase):
         self.assertIn("note: running in the car only", out)
         self.assertIn("other mods' scripts on the HUD: evonav/evonav.js", out)
 
+    def test_a_replaced_stand_in_and_two_versions_are_reported(self):
+        """Loader 0.29.1 says when another mod's own loader was under its name, and when the library
+        running is another version than the package's (a copy of it in another mod's package)."""
+        code, out = run(log(
+            HUD, "another mod had put its own object under the name ACEUIAppLoader on this page (with: version, persist, scroll, input, app); "
+                 "the loader replaced it. That mod's js/cohtml.js is the one the game uses, so the menus have no loader",
+            "two versions of the loader are installed: this page runs 0.29.0 from another js/cohtml.js, and this package is 0.29.1 "
+            "(another mod's package carries a copy of the loader's files, or an older loader package was left in mods)",
+            "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", "app doom loaded",
+        ))
+        self.assertEqual(code, 0, out)
+        self.assertIn("ANOTHER MOD'S STAND-IN for the loader was replaced (the menus have no loader); it had: version, persist, scroll, input, app", out)
+        self.assertIn("TWO VERSIONS of the loader: this page runs 0.29.0 from another js/cohtml.js, and this package is 0.29.1", out)
+
     def test_each_hud_load_is_judged_on_its_own_and_names_are_listed_once(self):
         """Escape and resume reloads the HUD: an app that loaded the first time and hung the second
         must fail the run, and a clean run with two loads lists each app once in the RESULT line."""

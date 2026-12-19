@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the loader starts on the HUD when another mod has put its own object under the name `ACEUIAppLoader` (Paddock 1.0.4's own menu loader); before, no HUD app loaded.
+- The log says when such an object was replaced, and when two versions of the loader are on one page (a copy of its files in another mod's package); `check_ingame_log.py` reports both.
+- New: `ACEUIAppLoader.BRAND` tells the loader from anything else under its name; `loader.ways()` also gives `pageCopy` and `standIn`.
+- Docs: `docs/existing-mods.md` asks mods with a loader of their own to use their own name for it and not to ship a copy of the loader's files.
+
 ## 0.29.0 — 2026-12-19
 
 - Switching an app off in the drawer shuts its options window too (also `me.show(false)`); hiding developer apps shuts theirs.

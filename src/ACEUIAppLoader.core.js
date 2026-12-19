@@ -30,6 +30,39 @@ const ACEUIAppLoader = (function () {
 
     const PERCENT_SCALE = 100;
 
+    /**
+     * What tells this library from anything else a mod may put under the name `ACEUIAppLoader`
+     * (a stand-in with only the calls its own app needs). The copy of the library our HUD page
+     * loads reads it to decide whether the library is on the page already.
+     */
+    const BRAND = "dreasgrech/ACEUIAppLoader";
+
+    /** How many of a stand-in's member names the log gets: enough to tell whose it is. */
+    const STAND_IN_KEYS_MAX = 12;
+
+    /**
+     * What was under our name on `window` before this library ran, when it was not this library:
+     * the names of its members (`[]` when it had none that can be listed), else null. Read
+     * here, before the namespace is assigned over it at the foot of this file; the loader says
+     * so in the log when it starts.
+     */
+    const standInBefore = function () {
+        const before = window.ACEUIAppLoader;
+
+        if (!before || (typeof before !== "object" && typeof before !== "function")) { return null; }
+
+        // the library itself, of any release (a second load, which the page's copy is guarded against): not a stand-in
+        if (before.BRAND === BRAND || (typeof before.VERSION === "string" && Boolean(before.loader) && typeof before.app === "function")) { return null; }
+
+        try {
+            return Object.keys(before).slice(0, STAND_IN_KEYS_MAX);
+        } catch (ignore) { /* something that cannot be listed: it was there all the same */ }
+
+        return [];
+    };
+
+    const standIn = standInBefore();
+
     const log = function (message) {
         console.log(LOG_PREFIX + " " + message);
     };
@@ -161,6 +194,9 @@ const ACEUIAppLoader = (function () {
 
     return {
         VERSION: VERSION,
+        BRAND: BRAND,
+        /** Member names of another mod's stand-in this library replaced on this page, else null. */
+        standIn: standIn,
         LOG_PREFIX: LOG_PREFIX,
         HUD_HIDDEN_CLASS: HUD_HIDDEN_CLASS,
         HUD_PAGE: HUD_PAGE,

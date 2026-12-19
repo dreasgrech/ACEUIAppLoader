@@ -1369,7 +1369,7 @@ ACEUIAppLoader.loader = (function () {
     const KNOWN_SCRIPTS = ["js/cohtml.js", "js/components.js", ROOT, BUILTIN_ROOT];
 
     /**
-     * Which of the package's two ways in reached this page: `{ known, cohtml, page }`.
+     * Which of the package's two ways in reached this page: `{ known, cohtml, page, pageCopy, standIn }`.
      *
      * Either is enough for the loader to run in the car. Only the cohtml.js one puts it on
      * the menus, so without it there is no UI APPS tab and no app on a menu page. Losing one
@@ -1385,7 +1385,12 @@ ACEUIAppLoader.loader = (function () {
             known: known,
             cohtml: via === VIA_HOST,
             // the page's copy runs second and only leaves a mark when the library was there already
-            page: via === VIA_PAGE || ACEUIAppLoader.pageRoute === true
+            page: via === VIA_PAGE || ACEUIAppLoader.pageRoute === true,
+            // the version of the page's copy when it found the library there (0.29.1 on), else null: another
+            // version than this one means the library running came from a file this package did not install
+            pageCopy: typeof ACEUIAppLoader.pageCopy === "string" ? ACEUIAppLoader.pageCopy : null,
+            // member names of another mod's stand-in under the loader's name that this library replaced, else null
+            standIn: Array.isArray(ACEUIAppLoader.standIn) ? ACEUIAppLoader.standIn.slice() : null
         };
     };
 
@@ -1401,6 +1406,12 @@ ACEUIAppLoader.loader = (function () {
     /** On the HUD, say which ways in arrived and what else is on the page: what a bug report needs. */
     const logWays = function () {
         const arrived = ways();
+
+        // on any page, and on one the build did not make: another mod's stand-in was under the loader's name
+        if (arrived.standIn) {
+            log("another mod had put its own object under the name ACEUIAppLoader on this page (with: " + (arrived.standIn.join(", ") || "nothing listed")
+                + "); the loader replaced it. That mod's js/cohtml.js is the one the game uses, so the menus have no loader");
+        }
 
         if (ACEUIAppLoader.page !== HUD_PAGE || !arrived.known) { return; }
 
