@@ -1400,6 +1400,172 @@ document.addEventListener("DOMContentLoaded", function () {
         pane.remove();
     });
 
+    /* ---- Cases for functions no case ran (function coverage measured 2026-12-19) ---- */
+
+    t("settings: a range's minus and plus move the value one step, a choice button cycles, and a text box sets what is typed", function () {
+        const S = ACEUIAppLoader.settings;
+        const pane = document.createElement("div");
+        const click = function (node) { node.dispatchEvent(new MouseEvent("click", { bubbles: true })); };
+        const spanWith = function (text) {
+            return ACEUIAppLoader.toArray(pane.querySelectorAll("span")).filter(function (n) { return n.textContent === text; })[0];
+        };
+
+        document.getElementById("center").appendChild(pane);
+        S.define("clicky", [
+            { key: "scale", type: "range", label: "Scale", value: 1, min: 0, max: 2, step: 0.5 },
+            { key: "theme", type: "choice", label: "Theme", value: "dark", options: ["dark", "light", "blue"] },
+            { key: "note", type: "text", label: "Note", value: "hi" }
+        ]);
+        S.render("clicky", pane);
+
+        click(spanWith("+"));
+        eq(S.get("clicky", "scale"), 1.5, "+ adds one step");
+        click(spanWith("−")); click(spanWith("−"));
+        eq(S.get("clicky", "scale"), 0.5, "minus takes one off each time");
+        click(spanWith("−")); click(spanWith("−"));
+        eq(S.get("clicky", "scale"), 0, "and stops at the minimum");
+
+        const cycle = spanWith("dark");
+        ok(cycle, "the choice button shows the current option");
+        click(cycle); eq(S.get("clicky", "theme"), "light", "a click moves to the next option");
+        click(cycle); click(cycle); eq(S.get("clicky", "theme"), "dark", "and past the last one it starts again");
+        eq(cycle.textContent, "dark", "the button says so");
+
+        const box = pane.querySelector("input");
+        ok(box, "the text setting is a text box");
+        box.value = "typed"; box.dispatchEvent(new Event("input", { bubbles: true }));
+        eq(S.get("clicky", "note"), "typed", "typing sets the value");
+
+        S.teardown("clicky"); pane.remove();
+    });
+
+    t("settings: an action button calls the app's press with the app's name; one that throws is logged, not thrown", function () {
+        const S = ACEUIAppLoader.settings;
+        const pane = document.createElement("div");
+        const pressed = [];
+        const click = function (node) { node.dispatchEvent(new MouseEvent("click", { bubbles: true })); };
+        const spanWith = function (text) {
+            return ACEUIAppLoader.toArray(pane.querySelectorAll("span")).filter(function (n) { return n.textContent === text; })[0];
+        };
+
+        document.getElementById("center").appendChild(pane);
+        S.define("acty", [
+            { key: "go", type: "action", label: "Go", button: "Do it", press: function (app) { pressed.push(app); } },
+            { key: "plain", type: "action", label: "Plain", press: function () { throw new Error("no thanks"); } },
+            { key: "empty", type: "action", label: "Empty", button: "Nothing" }
+        ]);
+        S.render("acty", pane);
+
+        click(spanWith("Do it"));
+        eq(pressed.join(","), "acty", "press got the app's name");
+        ok(spanWith("Run"), "a button with no text of its own says Run");
+        click(spanWith("Run"));
+        ok(window.__log.some(function (l) { return l.indexOf("[settings] acty action plain failed: ") >= 0 && l.indexOf("no thanks") >= 0; }), "the failure is in the log");
+        click(spanWith("Nothing"));
+        eq(pressed.length, 1, "an action with no press does nothing");
+
+        S.teardown("acty"); pane.remove();
+    });
+
+    t("settings: the Reset to defaults button puts every value back, in a plain pane and in one with its hints at the foot", function () {
+        const S = ACEUIAppLoader.settings;
+        const click = function (node) { node.dispatchEvent(new MouseEvent("click", { bubbles: true })); };
+
+        [["resetplain", undefined], ["resetfoot", { hints: "footer" }]].forEach(function (pair) {
+            const pane = document.createElement("div");
+
+            document.getElementById("center").appendChild(pane);
+            S.define(pair[0], [{ key: "on", type: "toggle", label: "On", value: false, hint: "what it does" }], pair[1]);
+            S.set(pair[0], "on", true);
+            S.render(pair[0], pane);
+            eq(S.get(pair[0], "on"), true);
+            click(ACEUIAppLoader.toArray(pane.querySelectorAll("span")).filter(function (n) { return n.textContent === "Reset to defaults"; })[0]);
+            eq(S.get(pair[0], "on"), false, pair[0] + ": the button resets");
+            S.teardown(pair[0]); pane.remove();
+        });
+    });
+
+    t("console: a failed console.assert is recorded as an error, a passing one is not, and so is a promise nobody caught", function () {
+        const C = ACEUIAppLoader.console;
+        const texts = function () { return C.entries().map(function (e) { return e.level + "|" + e.text; }); };
+        const before = C.entries().length;
+
+        console.assert(true, "fine");
+        eq(C.entries().length, before, "a passing assert leaves nothing");
+        console.assert(false, "the", "sum is wrong");
+        ok(texts().some(function (x) { return x.indexOf("error|assertion failed: the sum is wrong") === 0; }), "the failure, with its words: " + last(texts()));
+
+        const ev = new Event("unhandledrejection");
+        ev.reason = "dropped promise";
+        window.dispatchEvent(ev);
+        ok(last(texts()).indexOf("error|unhandled rejection: dropped promise") === 0, "the rejection: " + last(texts()));
+        eq(typeof C.carriedCount(), "number", "how many lines came from before the reload");
+        eq(C.carriedCount() <= C.entries().length, true);
+    });
+
+    t("core: section runs the work and hands its result back, through a profiler when one is there", function () {
+        const had = ACEUIAppLoader.profiler;
+        const seen = [];
+
+        delete ACEUIAppLoader.profiler;
+        eq(ACEUIAppLoader.section("work", function () { return 7; }), 7, "no profiler: the work runs and its result comes back");
+        ACEUIAppLoader.profiler = { section: function (name, fn) { seen.push(name); return fn() + 1; } };
+        eq(ACEUIAppLoader.section("timed", function () { return 7; }), 8, "a profiler gets the name and the work");
+        eq(seen.join(","), "timed");
+        ACEUIAppLoader.profiler = {};
+        eq(ACEUIAppLoader.section("odd", function () { return 3; }), 3, "something there that cannot take sections is passed by");
+        if (had === undefined) { delete ACEUIAppLoader.profiler; } else { ACEUIAppLoader.profiler = had; }
+    });
+
+    t("dom.on / input: a target that cannot take listeners gives back an undo that does nothing, and releases what it held", function () {
+        const I = ACEUIAppLoader.input;
+        const off = ACEUIAppLoader.dom.on(null, "click", function () {});
+
+        eq(typeof off, "function");
+        eq(off(), false, "nothing was bound, nothing to undo");
+        eq(ACEUIAppLoader.dom.on({}, "click", function () {})(), false, "an object with no addEventListener is the same");
+
+        const unbindClick = I.bindClickFocus(null, "ghostpanel");
+        I.capture("ghostpanel");
+        ok(I.holders().indexOf("ghostpanel") >= 0);
+        unbindClick();
+        eq(I.holders().indexOf("ghostpanel"), -1, "bindClickFocus with no element still hands back a release");
+
+        const unbindFocus = I.bindFocus({}, "ghostbox");
+        I.capture("ghostbox");
+        unbindFocus();
+        eq(I.holders().indexOf("ghostbox"), -1, "and so does bindFocus on something that is not an element");
+        eq(I.isCaptured(), false, "nobody is left holding the keyboard");
+    });
+
+    t("persist.writeStore: a save the engine rejects later is swallowed, not left as an unhandled rejection", function () {
+        const P = ACEUIAppLoader.persist;
+        const had = window.STORAGE;
+        const map = {};
+        let caught = null;
+
+        window.STORAGE = {
+            size: 1,
+            get: function (k) { return map[k]; },
+            set: function (k, v) { map[k] = v; },
+            save: function () { return { catch: function (fn) { caught = fn; } }; }
+        };
+        eq(P.writeStore("covkey", { a: 1 }), true);
+        eq(typeof caught, "function", "a handler was put on the promise the engine handed back");
+        eq(caught(new Error("late no")), null, "and it swallows the rejection");
+        eq(P.readStore("covkey").a, 1, "the value is in the container all the same");
+        window.STORAGE = had;
+    });
+
+    t("window: the handle a window gives back says whether it is still open", function () {
+        const W = ACEUIAppLoader.window;
+        const win = W.open("covwin", { title: "Coverage" });
+
+        eq(win.isOpen(), true);
+        win.close();
+        eq(win.isOpen(), false, "closed through its own handle");
+    });
+
     t("right-click: before the drawer declares its settings (apps attach first), the player's stored choice holds, not the default", function () {
         const S = ACEUIAppLoader.settings, d = ACEUIAppLoader.drawer, A = d.DRAWER_APP;
         const hud = window.HUD;
@@ -1867,6 +2033,62 @@ document.addEventListener("DOMContentLoaded", function () {
         window.setTimeout(function () { waitFor(cond, then, deadline); }, 10);
     };
 
+    /* The cases that need a timer to run out: played last, one after the other, then `done`. */
+    const timerCases = function (done) {
+        const d = ACEUIAppLoader.drawer, S = ACEUIAppLoader.settings, A = d.DRAWER_APP, I = ACEUIAppLoader.input;
+        const m = d.metrics();
+        const DWELL_MS = 60;
+
+        d.close();
+        S.set(A, "dwell", DWELL_MS);
+        mouse("mousemove", 100, m.H / 2);
+        glide(m.W - 1, m.H / 2);
+        const waited = d.state.open === false && d.state.dwellTimer !== 0;
+
+        waitFor(function () { return d.state.open; }, function () {
+            t("drawer: when the dwell is up and the pointer is still in the zone, the drawer opens", function () {
+                ok(waited, "closed, with the dwell running, right after the pointer arrived");
+                eq(d.state.open, true, "open once the dwell ran out");
+                eq(d.state.dwellTimer, 0, "and the timer is spent");
+            });
+
+            d.close();
+            mouse("mousemove", 100, m.H / 2);
+            glide(m.W - 1, m.H / 2);
+            const again = d.state.dwellTimer !== 0;
+            document.body.classList.add("hide-hud");
+            window.setTimeout(function () {
+                t("drawer: a dwell that ends with the HUD hidden opens nothing", function () {
+                    ok(again, "a dwell was running");
+                    eq(d.state.dwellTimer, 0, "it ran out");
+                    eq(d.state.open, false, "and the drawer stayed shut");
+                });
+                document.body.classList.remove("hide-hud");
+                d.resetSettings(); d.close();
+
+                // a keyboard the page before left held, and the game's menu state not there yet
+                const hadKs = window.ksUI;
+                const calls = [];
+                window.ksUI = undefined;
+                localStorage.setItem(I.HELD_KEY, "1");
+                I.clearOnLoad(Date.now() + 3000);
+                const early = calls.length;
+                window.setTimeout(function () {
+                    window.ksUI = { menuState: { toggleKeyboardInput: function (on) { calls.push(on); } } };
+                }, 120);
+                waitFor(function () { return calls.length > 0; }, function () {
+                    t("input: a keyboard the page before left held is given back as soon as the game's menu state turns up", function () {
+                        eq(early, 0, "nothing to tell while the menu state is missing");
+                        eq(calls.join(","), "false", "released once, when it arrived");
+                        eq(I.heldAcrossPages(), false, "and the note that it was held is gone");
+                    });
+                    window.ksUI = hadKs;
+                    done();
+                }, Date.now() + 2500);
+            }, DWELL_MS * 4);
+        }, Date.now() + 2000);
+    };
+
     // ACEUIAppLoader.ready fires once every discovered app has been processed (scripts loaded or skipped).
     // If it never does, report that as a failure instead of producing no report at all.
     let readyFired = false;
@@ -1914,7 +2136,12 @@ document.addEventListener("DOMContentLoaded", function () {
             eq(apps[1].status, "loaded", "alpha has a folder with app.json in the harness");
             eq(apps[2].status, "missing", "beta has none");
             ok(window.__log.indexOf("[ACEUIAppLoader] presets: 2 app(s)") >= 0, "discovery line: the malformed marker in the answer was dropped");
-            ok(window.__log.indexOf("[ACEUIAppLoader] app alpha 1.2.3: loading 1 script(s), 0 stylesheet(s)") >= 0, "version from app.json");
+            ok(window.__log.indexOf("[ACEUIAppLoader] app alpha 1.2.3: loading 1 script(s), 1 stylesheet(s)") >= 0, "version from app.json");
+            const sheets = ACEUIAppLoader.toArray(document.head.querySelectorAll("link[rel=stylesheet]")).filter(function (n) {
+                return (n.getAttribute("href") || "").indexOf("ACEUIAppLoader/alpha/alpha.css") >= 0;
+            });
+            eq(sheets.length, 1, "the app's stylesheet is linked in the head, once, from the app's own folder");
+            eq(sheets[0].type, "text/css");
             ok(!window.__log.some(function (l) { return l.indexOf("nothing to load") >= 0; }), "no give-up line");
         });
 
@@ -2132,6 +2359,16 @@ document.addEventListener("DOMContentLoaded", function () {
             drawer.setDeveloper(false);
             unbind();
             drawer.setVisible = real;
+        });
+
+        t("drawer: toggleDeveloper flips the developer switch and says where it now is", function () {
+            const drawer = ACEUIAppLoader.drawer;
+            const was = drawer.developerShown();
+
+            eq(drawer.toggleDeveloper(), !was, "flipped");
+            eq(drawer.developerShown(), !was);
+            eq(drawer.toggleDeveloper(), was, "and back");
+            eq(drawer.developerShown(), was);
         });
 
         t("loader: an app whose id the page already uses for something else is refused, not handed that element", function () {
@@ -5608,6 +5845,25 @@ document.addEventListener("DOMContentLoaded", function () {
             window.HUD = null; window.STORAGE = undefined;
         });
 
+        t("drawer: an app's place flipped before the storage arrived is kept; every other place comes from the record", function () {
+            const d = ACEUIAppLoader.drawer;
+            const record = {};
+            const had = d.state.modes;
+
+            record[d.GAME_STORE_KEY] = { apps: { keepme: true, other: true }, modes: { keepme: "freeroam", other: "racing" } };
+            const store = gameStore(record);
+            freshSwitches(d);
+            d.state.modes = { keepme: "racing", stale: "freeroam" };
+            d.state.touched = true; d.state.touchedNames = { keepme: true };
+            eq(d.adoptGameStore(), false, "merged and written out, which does not count as adopting the record");
+            eq(d.state.modes.keepme, "racing", "the player's own flip is newer than the record");
+            eq(d.state.modes.other, "racing", "the record's place for an app the player did not touch");
+            eq(Object.prototype.hasOwnProperty.call(d.state.modes, "stale"), false, "a place the record does not have is dropped");
+            eq(store.map[d.GAME_STORE_KEY].modes.keepme, "racing", "and the flip is written to the storage");
+            d.state.modes = had; freshSwitches(d);
+            window.STORAGE = undefined;
+        });
+
         t("drawer (in game 2026-09-27): every reader, the drawer's build included, takes the game's storage before the HUD record", function () {
             const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
             const record = {};
@@ -6403,7 +6659,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         ACEUIAppLoader.builtFor = hadBuilt;
                         delete window.ModelUIState;
                     });
-                    finish();
+                    timerCases(finish);
                 }, Date.now() + 4000);
             }, Date.now() + L.PRESET_TIMEOUT_MS + L.PRESET_RETRY_MS + 2000);
         }, Date.now() + 2000);

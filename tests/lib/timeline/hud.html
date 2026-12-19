@@ -27,7 +27,9 @@
  *     per-frame sync, and it is not the build the package was made for;
  *   - ksUI.menuState appears late and a stock pause menu then takes the input flags for
  *     itself; nothing of ours may undo that;
- *   - the HUD layout store appears late.
+ *   - the HUD layout store appears late;
+ *   - which HUD this is (racing or free roam) is said late too, and an app the player keeps
+ *     for racing only has been started by then.
  *
  * Every uncaught error and unhandled rejection is counted, because the whole point is
  * that none escapes.
@@ -39,6 +41,10 @@ window.addEventListener("unhandledrejection", function (e) { window.__errors.pus
 window.ModelUIState = {};
 </script>
 <script src="doubles.js"></script>
+<script>
+// the player set alpha to "Racing only" in an earlier session
+localStorage.setItem("acedrawer.modes", JSON.stringify({ alpha: "racing" }));
+</script>
 <script src="cohtml.js"></script>
 </head>
 <body>
@@ -54,7 +60,7 @@ window.ModelUIState = {};
     const L = ACEUIAppLoader.loader;
     // the game publishes the release alone, never the "+release.N" build
     const RUNNING = "9.9.9";
-    const game = { requests: 0, wiped: 0, levers: [], stockSeen: null };
+    const game = { requests: 0, wiped: 0, levers: [], stockSeen: null, alphaEarly: null, modeEarly: "unset" };
     const answer = {
         __Type: L.PRESET_RESPONSE,
         response: "OK",
@@ -114,6 +120,17 @@ window.ModelUIState = {};
     window.setTimeout(function () {
         engine.on(L.PRESET_RESPONSE, function (response) { game.stockSeen = response; });
     }, 1600);
+
+    // t=4000: the apps have long loaded; what the drawer says about alpha while the game has
+    // not said which HUD this is. t=4200: the game says it is free roam's
+    window.setTimeout(function () {
+        const root = document.getElementById("alpha");
+
+        game.alphaEarly = ACEUIAppLoader.drawer.isVisible("alpha");
+        game.modeEarly = ACEUIAppLoader.drawer.currentMode();
+        game.alphaShownEarly = Boolean(root) && root.style.display !== "none";
+    }, 4000);
+    window.setTimeout(function () { window.ModelUIState.gamemode = "freeroam"; }, 4200);
 
     // t=5200: everything above has had time to play out, including the second ask
     window.setTimeout(function () {
@@ -179,6 +196,20 @@ window.ModelUIState = {};
             ok(d.state.wired, "the window listeners are on");
             eq(ACEUIAppLoader.settings.specs(d.DRAWER_APP).length, d.SPECS.length, "the drawer declared its own settings");
             eq(d.isVisible("gadget"), false, "a developer app stays off until asked for");
+        });
+
+        t("an app kept for racing only ran until the game said this HUD is free roam's, and was switched off then", function () {
+            const d = ACEUIAppLoader.drawer;
+
+            eq(game.modeEarly, null, "before the game said, the HUD was not known");
+            eq(game.alphaEarly, true, "and the app counted as on, like any other");
+            eq(game.alphaShownEarly, true, "loaded and on the page by then");
+            eq(d.currentMode(), "freeroam", "the game has said since");
+            eq(d.isVisible("alpha"), false, "racing only: not on this HUD");
+            eq(d.isVisible("beta") || d.state.modes.beta === undefined, true, "an app with no place of its own is untouched");
+            const root = document.getElementById("alpha");
+            ok(root, "its root is still on the page");
+            eq(root.style.display, "none", "and hidden: every switch was applied again once the HUD was known");
         });
 
         t("the HUD store that appeared late was found by everyone waiting for it", function () {

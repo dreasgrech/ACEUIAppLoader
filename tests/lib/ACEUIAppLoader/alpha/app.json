@@ -2,5 +2,6 @@
   "version": "1.2.3",
   "title": "Alpha",
   "pages": ["*"],
+  "styles": ["alpha.css"],
   "scripts": ["alpha.js"]
 }

@@ -675,7 +675,7 @@ class SecondEntryPointTests(unittest.TestCase):
         shutil.copyfile(os.path.join(ROOT, "tests", "lib", "doubles.js"), os.path.join(stage, "doubles.js"))
         for fixture in ("ACEUIAppLoader", "ACEUIAppLoaderBuiltIn"):
             shutil.copytree(os.path.join(ROOT, "tests", "lib", fixture), os.path.join(stage, fixture))
-        headless.check_harness(self, os.path.join(stage, "hud.html"), 9)
+        headless.check_harness(self, os.path.join(stage, "hud.html"), 10)
 
     def test_the_console_buffer_survives_the_page_reload(self):
         """Escape and resume reload the HUD page, which throws away the JS context -- and
