@@ -68,6 +68,14 @@ component("ks-page-settings-gameplay-hud",
     "<div><div id=\"btnGroupModes\"><ks-btnbasic class=\"focusable selected\" data-mode=\"gameplay\"></ks-btnbasic><ks-btnbasic class=\"focusable hud\" data-mode=\"racing\"></ks-btnbasic><ks-btnbasic class=\"focusable hud\" data-mode=\"freeroam\"></ks-btnbasic><div class=\"controltip\"></div></div><div id=\"panelModes\" data-mode=\"gameplay\"><div class=\"gameplay\"></div><div class=\"hud\"></div></div></div>",
     { methods: {
         markDirty: function () { this.dirty = true; },
+        // the game's: wraps each scrollable panel's content and gives it a scrollbar; made to be run again
+        setupScrollbars: function () {
+            const page = this;
+            page.scrollbarSetups = (page.scrollbarSetups || 0) + 1;
+            page.scrollableContainers = Array.from(page.querySelectorAll(".scrollable-vertical"));
+        },
+        // the game's: to be called before a scrollable's content is removed (its note ACEVO-11268)
+        disconnectScrollable: function (scrollable) { (this.disconnected = this.disconnected || []).push(scrollable); },
         save: function () { this.saved = (this.saved || 0) + 1; return "saved"; },
         reset: function () { this.resets = (this.resets || 0) + 1; }
     } });
@@ -386,6 +394,12 @@ component("ks-page-settings-gameplay-hud",
         const panel = pageA.querySelector("#panelModes > div." + P.APPS_MODE);
         ok(panel, "with a panel of its own");
         eq(panel.querySelector(".header-label").textContent, "APP A", "the section's stock heading");
+        // in game 2026-12-19, 14 apps: the list ran off the bottom of the page with no scrollbar. The game
+        // scrolls a panel through a .scrollable-content child, and sets scrollbars up before our panel exists
+        eq(panel.children.length, 1, "the panel holds one thing");
+        eq(panel.firstElementChild.className, "scrollable-content", "the element the game's stylesheet scrolls");
+        ok(panel.firstElementChild.contains(panel.querySelector(".header-label")), "and the sections are inside it");
+        eq(pageA.scrollbarSetups, 1, "the page is asked once to set its scrollbars up again, now that the panel is there");
         eq(built.join(","), "a", "built once");
         eq(panel.style.visibility, "", "hidden until the tab is chosen");
         eq(panel.style.display, "", "and left to the stylesheet's display: none");
@@ -449,9 +463,12 @@ component("ks-page-settings-gameplay-hud",
             eq(removeA(), true);
             eq(pageA.querySelectorAll("#panelModes > div." + P.APPS_MODE + " .header-label").length, 1, "one section left");
             ok(pageA.querySelector("#" + P.APPS_TAB_ID), "the tab stays while one does");
+            const leaving = pageA.querySelector("#panelModes > div." + P.APPS_MODE);
             eq(removeB(), true);
             eq(pageA.querySelector("#" + P.APPS_TAB_ID), null, "tab gone");
             eq(pageA.querySelector("#panelModes > div." + P.APPS_MODE), null, "panel gone");
+            ok((pageA.disconnected || []).indexOf(leaving) >= 0, "the page was told to let go of the panel's scroll observers first");
+            eq((pageA.scrollableContainers || []).indexOf(leaving), -1, "and no longer lists it as one of its scrollables");
             eq(Object.prototype.hasOwnProperty.call(pageA, "save"), false, "the prototype's save is back");
             eq(removeA(), false, "removing twice does nothing");
         });

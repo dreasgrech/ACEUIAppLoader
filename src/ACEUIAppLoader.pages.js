@@ -102,6 +102,23 @@ ACEUIAppLoader.pages = (function () {
     const PANEL_CLASS = APPS_MODE + " scrollable-element scrollable-vertical is-flex-column";
     /** How the stock stylesheet displays the chosen panel (`display: flex`, 0.10.1). */
     const PANEL_DISPLAY = "flex";
+    /**
+     * The stock class of the element inside a scrollable panel that actually scrolls: the
+     * stylesheet gives it `overflow-y: auto` and the panel's height, and the page's own
+     * setupScrollbars() adds the scrollbar and the wheel to a panel that has one. Without it
+     * a long list ran off the bottom of the page over the BACK / APPLY bar (in game with 14
+     * apps installed, 2026-12-19).
+     */
+    const SCROLL_CONTENT_CLASS = "scrollable-content";
+    /**
+     * The gap the stock stylesheet leaves above a panel, as `margin-top` on a panel that is
+     * also `height: 100%`: the panel then ends that much below its frame, and a list long
+     * enough to scroll ran on under the BACK / APPLY bar (in game, 2026-12-19). Ours keeps the
+     * gap as padding inside its own height instead, so it ends where the frame does.
+     */
+    const PANEL_GAP = "3rem";
+    /** The stock scrollbar sits this far inside its panel's edge; ours starts below the gap. */
+    const SCROLLBAR_INSET_REM = 0.5;
 
     const log = function (message) {
         ACEUIAppLoader.log("[pages] " + message);
@@ -490,7 +507,12 @@ ACEUIAppLoader.pages = (function () {
             display: on ? PANEL_DISPLAY : "",
             opacity: on ? "1" : "",
             visibility: on ? "visible" : "",
-            zIndex: on ? "1" : ""
+            zIndex: on ? "1" : "",
+            boxSizing: "border-box",
+            marginTop: "0",
+            paddingTop: PANEL_GAP,
+            // the same room at the foot, so the last row does not sit on the line above BACK / APPLY
+            paddingBottom: PANEL_GAP
         });
     };
 
@@ -509,7 +531,9 @@ ACEUIAppLoader.pages = (function () {
         heading.textContent = section.title;
         box.appendChild(heading);
         box.appendChild(body);
-        inst.panel.appendChild(box);
+        // as wide as its rows and centred, as it was when the panel itself held it
+        box.style.alignSelf = "center";
+        inst.content.appendChild(box);
         section.live.push({ install: inst, box: box });
 
         const ctx = {
@@ -563,7 +587,8 @@ ACEUIAppLoader.pages = (function () {
 
         const tab = button({ label: APPS_LABEL, id: APPS_TAB_ID, owner: "pages" });
         const panel = document.createElement("div");
-        const inst = { page: page, panels: panels, panel: panel, apply: [], cancel: [] };
+        const content = document.createElement("div");
+        const inst = { page: page, panels: panels, panel: panel, content: content, apply: [], cancel: [] };
 
         tab.setAttribute("data-mode", APPS_MODE);
         tab.setAttribute("toggle-group", TOGGLE_GROUP);
@@ -575,6 +600,8 @@ ACEUIAppLoader.pages = (function () {
         row.insertBefore(tab, last.nextSibling);
 
         panel.className = PANEL_CLASS;
+        content.className = SCROLL_CONTENT_CLASS;
+        panel.appendChild(content);
         panels.appendChild(panel);
 
         const observer = new MutationObserver(function () { showPanel(inst); });
@@ -605,6 +632,16 @@ ACEUIAppLoader.pages = (function () {
             inst.gone = true;
             observer.disconnect();
             tab.remove();
+            // the page watches a scrollable panel's content with observers of its own, and says to
+            // let go of them before the content is removed (a ResizeObserver left on a removed
+            // element is a crash the game fixed in 0.10.2, its note ACEVO-11268)
+            ACEUIAppLoader.safely("pages: letting go of the " + APPS_LABEL + " tab's scrollbar", function () {
+                if (typeof page.disconnectScrollable === "function") { page.disconnectScrollable(panel); }
+
+                const held = Array.isArray(page.scrollableContainers) ? page.scrollableContainers.indexOf(panel) : -1;
+
+                if (held >= 0) { page.scrollableContainers.splice(held, 1); }
+            });
             panel.remove();
             restore(page, "save", save, ownSave);
             restore(page, "reset", reset, ownReset);
@@ -617,6 +654,20 @@ ACEUIAppLoader.pages = (function () {
         };
         installs.push(inst);
         sections.forEach(function (section) { buildSection(inst, section); });
+
+        // the page set its scrollbars up before this panel existed; it is written to be run again
+        if (typeof page.setupScrollbars === "function") {
+            ACEUIAppLoader.safely("pages: scrollbars for the " + APPS_LABEL + " tab", function () {
+                page.setupScrollbars();
+
+                const bar = panel.querySelector(".scrollbar");
+
+                if (bar) {
+                    bar.style.top = (parseFloat(PANEL_GAP) + SCROLLBAR_INSET_REM) + "rem";
+                    bar.style.bottom = (parseFloat(PANEL_GAP) + SCROLLBAR_INSET_REM) + "rem";
+                }
+            });
+        }
 
         return function () {
             if (installs.indexOf(inst) >= 0) {
