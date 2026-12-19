@@ -55,7 +55,7 @@ Some mods carry a small loader of their own, for players who do not have this on
 
 - **In your own loader:** put it under your own name (`window.MyModLoader`), and let your app pick: `const loader = window.ACEUIAppLoader || window.MyModLoader;`.
 - **To tell the real loader from anything else:** `ACEUIAppLoader.BRAND === "dreasgrech/ACEUIAppLoader"` (loader 0.29.1+), or, for any release, `typeof ACEUIAppLoader.VERSION === "string" && ACEUIAppLoader.loader && typeof ACEUIAppLoader.app === "function"`.
-- **Do not ship a copy of the loader's files in your package.** A copy of its `cohtml.js` in another package is frozen at the version you copied: after the player updates the loader, the game may still pick yours, and the loader then runs old code beside its new files.
+- **If your package carries a copy of the loader's files:** that is yours to decide, and some mods do it so the game uses the same files whichever package wins. The copy is the version you copied: rebuild your package when the player updates the loader (Vita Corsa's starter does this at every game start, from the size and time of each package in `mods`). Until then the game may pick your older copy, and the loader says so in the log: "two versions of the loader are installed".
 
 From 0.29.1 `window.ACEUIAppLoader` is also not writable once the loader is on the page: an assignment to it does nothing, and throws in a strict script. Check before you assign.
 
