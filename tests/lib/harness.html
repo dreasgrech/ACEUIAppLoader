@@ -6100,6 +6100,33 @@ document.addEventListener("DOMContentLoaded", function () {
             if (had) { d.state.openers.alpha = had; } else { delete d.state.openers.alpha; app.gear.style.display = "none"; }
         });
 
+        t("drawer: the game update warning row is the loader's own option, the same one the UI APPS tab sets", function () {
+            const d = ACEUIAppLoader.drawer, S = ACEUIAppLoader.settings, L = ACEUIAppLoader.loader;
+            const was = L.updateBarOn();
+            ok(d.SPECS.some(function (s) { return s.key === "updateBar" && s.type === "toggle" && s.value === true; }), "a switch in the drawer's settings, on by default");
+            eq(S.get(d.DRAWER_APP, "updateBar"), was, "showing what the loader's option says");
+
+            S.set(d.DRAWER_APP, "updateBar", false);
+            eq(L.updateBarOn(), false, "switched off here: off in the loader's store, where UI APPS reads it");
+            const strip = L.showMoved("0.10.2+release.122", "0.11.0+release.1");
+            ok(strip.isConnected, "(a strip on the screen)");
+            S.set(d.DRAWER_APP, "updateBar", true);
+            eq(L.updateBarOn(), true, "and on again");
+            ok(strip.isConnected, "switching it on removes nothing");
+            S.set(d.DRAWER_APP, "updateBar", false);
+            eq(strip.isConnected, false, "switching it off takes a strip that is showing away at once");
+
+            // changed from the menus (the UI APPS tab's Apply) while this page was away: the row follows on the next build
+            L.setUpdateBar(true);
+            eq(S.get(d.DRAWER_APP, "updateBar"), false, "the pane still shows the old value");
+            d.syncUpdateBar();
+            eq(S.get(d.DRAWER_APP, "updateBar"), true, "until the drawer reads the loader's value in, as it does every time it is set up");
+            eq(L.updateBarOn(), true, "and reading it in writes nothing back");
+
+            L.setUpdateBar(was);
+            d.syncUpdateBar();
+        });
+
         t("drawer: registerOptions is gone; an app opens its own window instead", function () {
             eq(typeof ACEUIAppLoader.drawer.registerOptions, "undefined", "one way in, not two");
             eq(typeof ACEUIAppLoader.input.releaseAll, "undefined", "and release() has no alias");

@@ -134,7 +134,7 @@ ACEUIAppLoader.drawer = (function () {
         toggleKey: "toggleKey", pinned: "pinned", hint: "hint",
         side: "side", triple: "triple", offset: "offset", width: "width", top: "top", bottom: "bottom",
         scale: "scale", opacity: "opacity", motion: "motion",
-        rightClick: "rightClick", highlight: "highlight"
+        rightClick: "rightClick", highlight: "highlight", updateBar: "updateBar"
     };
 
     const SIDE_RIGHT = "right";
@@ -351,7 +351,12 @@ ACEUIAppLoader.drawer = (function () {
         { key: KEY.rightClick, type: "toggle", label: "Right-click an app for its options", value: true,
             hint: "a right-click on an app, or on its row in the drawer, opens its options (beside the app, or where you last dragged them); another, on the app, its row or the options, shuts them; a right-click on this pane shuts it too. For every app that has options and does not turn it off itself" },
         { key: KEY.highlight, type: "toggle", label: "Highlight an app when pointing at it", value: true,
-            hint: "while the pointer is on an app's row here, its widgets on the HUD are tinted red with its name, so you can see which is which. Nothing shows for an app that is off or has no widget" }
+            hint: "while the pointer is on an app's row here, its widgets on the HUD are tinted red with its name, so you can see which is which. Nothing shows for an app that is off or has no widget" },
+        { key: "loader", type: "section", label: "Loader", columns: SECTION_COLUMNS },
+        // the loader's own option, kept in its own store and shown on Settings > Gameplay > UI APPS as well:
+        // this row mirrors that value (syncUpdateBar), it is not a second copy of the choice
+        { key: KEY.updateBar, type: "toggle", label: "Game update warning", value: true,
+            hint: "after a big game update, a red bar in the car says the loader needs updating; small patches never show it. Off: no red bar after any update. The same switch as in Settings > Gameplay > UI APPS" }
     ];
 
     /** Defaults by key, read from SPECS so there is one copy of each. */
@@ -366,6 +371,8 @@ ACEUIAppLoader.drawer = (function () {
         open: false,
         panel: null,
         unguardClicks: null,
+        barSynced: false,       // the game update warning row has been filled from the loader's own option
+        barSyncing: false,      // ...and is being filled right now, which is not the player changing it
         header: null,
         list: null,
         count: null,
@@ -1885,8 +1892,47 @@ ACEUIAppLoader.drawer = (function () {
         return last.known && !(last.x === 0 && last.y === 0) && (inZone(last.x, last.y, m) || inPanel(last.x, last.y, m));
     };
 
+    /**
+     * The game update warning is the loader's option, in the loader's own store, where the UI APPS
+     * tab sets it from the menus. The row in this pane shows that value and writes to it: read
+     * into the pane once the option can be read for real, and after that the pane's changes go out.
+     */
+    const syncUpdateBar = function () {
+        const settings = ACEUIAppLoader.settings;
+        const loader = ACEUIAppLoader.loader;
+
+        if (!settings || !loader || typeof loader.updateBarOn !== "function") { return; }
+
+        if (typeof loader.optionsKnown === "function" && !loader.optionsKnown()) { return; }
+
+        const on = loader.updateBarOn();
+
+        state.barSynced = true;
+
+        if (settings.get(DRAWER_APP, KEY.updateBar) !== on) {
+            state.barSyncing = true;
+            settings.set(DRAWER_APP, KEY.updateBar, on);
+            state.barSyncing = false;
+        }
+    };
+
     const onSettingChange = function (key) {
         applyLook();
+
+        // the player flipped the row (not syncUpdateBar filling it in, and not before the real value was read:
+        // a Reset to defaults in that moment must not overwrite a choice the pane has not seen yet)
+        if (key === KEY.updateBar && !state.barSyncing && state.barSynced) {
+            const loader = ACEUIAppLoader.loader;
+            const on = ACEUIAppLoader.settings.get(DRAWER_APP, KEY.updateBar) !== false;
+
+            if (loader && loader.updateBarOn() !== on) {
+                loader.setUpdateBar(on);
+                ACEUIAppLoader.log("[drawer] game update warning " + (on ? "on" : "off"));
+            }
+
+            // switched off while the bar is on the screen: it goes now, not at the next reload
+            if (loader && !on && typeof loader.hideMoved === "function") { loader.hideMoved(); }
+        }
 
         // pinned means on the screen, now and after every reload, not "stays once you open it". Unpinned
         // (or every key notified by Reset to defaults), it goes as any open drawer goes: not while its pane
@@ -1913,6 +1959,13 @@ ACEUIAppLoader.drawer = (function () {
         settings.define(DRAWER_APP, SPECS, { width: SETTINGS_WIDTH, hints: "footer", title: SETTINGS_TITLE });
 
         if (!state.unsubscribe) { state.unsubscribe = settings.onChange(DRAWER_APP, onSettingChange); }
+
+        syncUpdateBar();
+
+        // the game's storage fills a moment after the page loads; the value read before that may not be the saved one
+        if (!state.barSynced && ACEUIAppLoader.persist && typeof ACEUIAppLoader.persist.whenStoreReady === "function") {
+            ACEUIAppLoader.persist.whenStoreReady(syncUpdateBar, { onTimeout: syncUpdateBar });
+        }
 
         return true;
     };
@@ -2295,6 +2348,7 @@ ACEUIAppLoader.drawer = (function () {
         STORE_KEY: STORE_KEY,
         DRAWER_APP: DRAWER_APP,
         SPECS: SPECS,
+        syncUpdateBar: syncUpdateBar,
         DEFAULTS: DEFAULTS,
         SLIDE_MS: SLIDE_MS,
         FADE_MS: FADE_MS,

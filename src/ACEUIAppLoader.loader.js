@@ -1199,6 +1199,17 @@ ACEUIAppLoader.loader = (function () {
         return notice;
     };
 
+    /** Take the red strip off the HUD if it is showing; how many were removed. For the option being switched off in the car. */
+    const hideMoved = function () {
+        const shown = ACEUIAppLoader.toArray(document.querySelectorAll("[" + NOTICE_ATTR + "]"));
+
+        shown.forEach(function (notice) {
+            if (notice.parentNode) { notice.parentNode.removeChild(notice); }
+        });
+
+        return shown.length;
+    };
+
     /** The release a version string names: "0.9.1" of "0.9.1+release.6", or of "0.9.1". */
     const releaseOf = function (version) {
         return String(version).split(VERSION_BUILD_SEPARATOR)[0];
@@ -1506,6 +1517,8 @@ ACEUIAppLoader.loader = (function () {
         releaseOf: releaseOf,
         watchGameVersion: watchGameVersion,
         showMoved: showMoved,
+        hideMoved: hideMoved,
+        optionsKnown: optionsKnown,
         withoutMarkers: withoutMarkers,
         isFileName: isFileName,
         merge: merge,
