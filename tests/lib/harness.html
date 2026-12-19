@@ -1855,8 +1855,20 @@ document.addEventListener("DOMContentLoaded", function () {
         t("loader: became ready", function () { throw new Error("ACEUIAppLoader.ready never fired; apps: " + ACEUIAppLoader.loader.apps.map(function (m) { return m.name + "=" + m.status; }).join(" ")); });
         finish();
     }, 5000);
+    // registered before the harness's own: an app whose ready callback throws. Every case below runs from the
+    // callback after it, so a loader that lets one throw stop the rest fails here as "never fired"
+    window.__readyOrder = [];
+    ACEUIAppLoader.ready(function () {
+        window.__readyOrder.push("the one that throws");
+        throw new Error("an app's ready callback broke");
+    });
     ACEUIAppLoader.ready(function () {
         readyFired = true;
+        window.__readyOrder.push("the next");
+        t("loader: one ready callback that throws does not cost the others theirs", function () {
+            eq(window.__readyOrder.join(" > "), "the one that throws > the next", "both ran, in the order they were given");
+            ok(window.__log.some(function (l) { return l.indexOf("a ready callback failed") >= 0 && l.indexOf("an app's ready callback broke") >= 0; }), "and the throw is in the log");
+        });
         t("loader: discovered the apps from the game's answer, not a manifest", function () {
             const apps = ACEUIAppLoader.loader.apps;
             eq(ACEUIAppLoader.loader.source(), "presets");
@@ -1964,6 +1976,55 @@ document.addEventListener("DOMContentLoaded", function () {
             ok(L.ways().standIn !== ACEUIAppLoader.standIn, "a copy: a caller cannot change what the library remembers");
             ACEUIAppLoader.standIn = hadStandIn;
             if (hadCopy === undefined) { delete ACEUIAppLoader.pageCopy; } else { ACEUIAppLoader.pageCopy = hadCopy; }
+        });
+
+        t("loader: the name on window stays the loader's when another script assigns over it", function () {
+            const mine = ACEUIAppLoader;
+            const d = Object.getOwnPropertyDescriptor(window, "ACEUIAppLoader");
+            eq(d.writable, false, "not writable"); eq(d.configurable, true, "still configurable"); eq(d.enumerable, true, "listed as before");
+            // a mod's own loader with no check of its own; in a strict script the same line throws, which is that script's to hear
+            try { window.ACEUIAppLoader = { app: function () { return null; } }; } catch (ignore) { /* strict: refused aloud */ }
+            ok(window.ACEUIAppLoader === mine, "apps that look the loader up through window still get it");
+            eq(ACEUIAppLoader.loader.nameStillOurs(), true, "and the loader's own check agrees");
+            const before = window.__log.length;
+            Object.defineProperty(window, "ACEUIAppLoader", { value: { other: true }, writable: false, enumerable: true, configurable: true });
+            eq(mine.loader.nameStillOurs(), false, "a script that redefines it on purpose is seen");
+            ok(window.__log.slice(before).some(function (l) { return l.indexOf("window.ACEUIAppLoader no longer holds the loader") >= 0; }), "and said in the log");
+            Object.defineProperty(window, "ACEUIAppLoader", { value: mine, writable: false, enumerable: true, configurable: true });
+            ok(window.ACEUIAppLoader === mine, "put back");
+        });
+
+        t("loader: a script that never answers is given up on, so the apps after it and the drawer are not held up", function () {
+            const L = ACEUIAppLoader.loader;
+            const realTimeout = window.setTimeout, realClear = window.clearTimeout;
+            const realAppend = document.body.appendChild;
+            let later = null, delay = -1, cleared = 0, answers = [];
+            ok(L.LOAD_TIMEOUT_MS >= 10000, "far beyond any real load: it only ever ends a hang");
+            try {
+                window.setTimeout = function (fn, ms) { later = fn; delay = ms; return 77; };
+                window.clearTimeout = function (id) { if (id === 77) { cleared += 1; } };
+                // the request is never made: neither a load nor an error will come
+                document.body.appendChild = function (node) { return node; };
+                const before = window.__log.length;
+                L.addScript("ACEUIAppLoader/hang/hang.js", function (ok) { answers.push(ok); });
+                eq(delay, L.LOAD_TIMEOUT_MS, "the watchdog is set for the whole wait");
+                eq(answers.length, 0, "nothing said yet");
+                later();
+                eq(answers.join(","), "false", "no answer in time: failed, once");
+                ok(window.__log.slice(before).some(function (l) { return l.indexOf("no answer for ACEUIAppLoader/hang/hang.js after 15 s") >= 0; }), "said in the log, with the file");
+                later();
+                eq(answers.length, 1, "and never twice");
+
+                // one that answers: the watchdog is called off and its answer is the script's
+                let made = null; answers = []; cleared = 0;
+                document.body.appendChild = function (node) { made = node; return node; };
+                L.addScript("ACEUIAppLoader/fine/fine.js", function (ok) { answers.push(ok); }, 250);
+                eq(delay, 250, "a caller may give its own wait");
+                made.onload();
+                eq(answers.join(","), "true"); eq(cleared, 1, "the watchdog was called off");
+                later(); made.onerror();
+                eq(answers.length, 1, "a late watchdog or a second event says nothing more");
+            } finally { window.setTimeout = realTimeout; window.clearTimeout = realClear; document.body.appendChild = realAppend; }
         });
 
         t("drawer: a developer app's show/hide key writes nothing while developer apps are off", function () {

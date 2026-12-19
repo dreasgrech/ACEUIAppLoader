@@ -210,17 +210,54 @@ ACEUIAppLoader.loader = (function () {
         return engine.on === wrapped;
     };
 
-    /** GET a text resource relative to the page; onDone(text|null). Missing => null. */
-    const fetchText = function (url, onDone) {
+    /**
+     * How long one file of an app (its app.json, a script) may take to answer. Apps load one
+     * after another, and `ready` -- which the app drawer is built on -- fires after the last:
+     * a request that neither loads nor fails would hold up every app after it and the drawer
+     * with them, for the life of the page. Files come from the game's own packages and answer
+     * in milliseconds; this is far beyond any real load, so it only ever ends a hang.
+     */
+    const LOAD_TIMEOUT_MS = 15000;
+    const MS_PER_S = 1000;
+
+    /**
+     * `onDone(answer)` once: with what the request gave, or with `late` when it has not answered
+     * within `timeoutMs` (logged; an answer that still comes is then ignored). Returns the
+     * function the request's own events call.
+     */
+    const answerOnce = function (url, timeoutMs, late, onDone) {
+        let settled = false;
+        let timer = 0;
+        const finish = function (answer) {
+            if (settled) { return; }
+
+            settled = true;
+            window.clearTimeout(timer);
+            onDone(answer);
+        };
+
+        timer = window.setTimeout(function () {
+            if (settled) { return; }
+
+            log("no answer for " + url + " after " + Math.round(timeoutMs / MS_PER_S) + " s: going on without it");
+            finish(late);
+        }, timeoutMs);
+
+        return finish;
+    };
+
+    /** GET a text resource relative to the page; onDone(text|null). Missing, or no answer in time => null. */
+    const fetchText = function (url, onDone, timeoutMs) {
         const xhr = new XMLHttpRequest();
+        const finish = answerOnce(url, timeoutMs > 0 ? timeoutMs : LOAD_TIMEOUT_MS, null, onDone);
 
         xhr.open("GET", url);
         xhr.onload = function () {
             const ok = xhr.status === HTTP_OK || (xhr.status === 0 && xhr.responseText);
 
-            onDone(ok ? xhr.responseText : null);
+            finish(ok ? xhr.responseText : null);
         };
-        xhr.onerror = function () { onDone(null); };
+        xhr.onerror = function () { finish(null); };
         xhr.send();
     };
 
@@ -337,16 +374,14 @@ ACEUIAppLoader.loader = (function () {
         document.head.appendChild(link);
     };
 
-    /** Append a classic script and wait for it, so an app's files run in app.json order. */
-    const addScript = function (url, onDone) {
+    /**
+     * Append a classic script and wait for it, so an app's files run in app.json order.
+     * `onDone(false)` when it fails, or has not answered within `timeoutMs` (LOAD_TIMEOUT_MS
+     * when not given): the apps after it are not held up by it.
+     */
+    const addScript = function (url, onDone, timeoutMs) {
         const script = document.createElement("script");
-        let settled = false;
-        const finish = function (ok) {
-            if (settled) { return; }
-
-            settled = true;
-            onDone(ok);
-        };
+        const finish = answerOnce(url, timeoutMs > 0 ? timeoutMs : LOAD_TIMEOUT_MS, false, onDone);
 
         script.src = url;
         script.onload = function () { finish(true); };
@@ -1142,12 +1177,33 @@ ACEUIAppLoader.loader = (function () {
         });
     };
 
+    /**
+     * Whether `window.ACEUIAppLoader` is still this library once every app has loaded; said in
+     * the log when it is not. The library keeps the name from being assigned over (core), so
+     * this is for an engine that refused that, or a script that went out of its way.
+     */
+    const nameStillOurs = function () {
+        const ours = window.ACEUIAppLoader === ACEUIAppLoader;
+
+        if (!ours) {
+            log("window.ACEUIAppLoader no longer holds the loader: another script replaced it, and apps that reach the loader through window get that object instead");
+        }
+
+        return ours;
+    };
+
     /** `wanted` is [{ name, root }]: bundled apps first, then the installed apps. */
     const loadApps = function (wanted, index) {
         if (index >= wanted.length) {
+            const waiting = state.readyCallbacks;
+
             state.done = true;
-            state.readyCallbacks.forEach(function (cb) { cb(state.apps); });
             state.readyCallbacks = [];
+            // each on its own: one app's callback that throws must not cost the others theirs, nor the page its app drawer
+            waiting.forEach(function (cb) {
+                ACEUIAppLoader.safely("a ready callback", function () { cb(state.apps); });
+            });
+            ACEUIAppLoader.safely("name check", nameStillOurs);
 
             return;
         }
@@ -1565,6 +1621,8 @@ ACEUIAppLoader.loader = (function () {
         askWidgets: askWidgets,
         HUD_ID_PREFIX: HUD_ID_PREFIX,
         ways: ways,
+        nameStillOurs: nameStillOurs,
+        LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS,
         otherScripts: otherScripts,
         addStylesheet: addStylesheet,
         addScript: addScript

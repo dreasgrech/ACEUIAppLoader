@@ -226,3 +226,14 @@ const ACEUIAppLoader = (function () {
 }());
 
 window.ACEUIAppLoader = ACEUIAppLoader;
+
+/*
+ * And kept there: a mod's own small loader that assigns `window.ACEUIAppLoader` after this
+ * library would hand every app that looks the loader up through `window` its own object
+ * (Paddock 1.0.4 carries such a loader; it checks first, another may not). Not writable, so a
+ * plain assignment does nothing (it throws in a strict script, which is that script's to hear
+ * about); still configurable, so nothing is taken from a page that has a real reason to redefine it.
+ */
+try {
+    Object.defineProperty(window, "ACEUIAppLoader", { value: ACEUIAppLoader, writable: false, enumerable: true, configurable: true });
+} catch (ignore) { /* an engine that refuses: the assignment above stands */ }
