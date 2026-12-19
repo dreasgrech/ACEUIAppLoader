@@ -374,18 +374,28 @@ ACEUIAppLoader.loader = (function () {
         document.head.appendChild(link);
     };
 
+    /** What became of a script: its load event came, its error event came, or neither did in time. */
+    const SCRIPT_LOADED = "loaded";
+    const SCRIPT_FAILED = "failed";
+    const SCRIPT_SILENT = "silent";
+
     /**
      * Append a classic script and wait for it, so an app's files run in app.json order.
      * `onDone(false)` when it fails, or has not answered within `timeoutMs` (LOAD_TIMEOUT_MS
      * when not given): the apps after it are not held up by it.
      */
     const addScript = function (url, onDone, timeoutMs) {
+        watchScript(url, function (answer) { onDone(answer === SCRIPT_LOADED); }, timeoutMs);
+    };
+
+    /** addScript, saying which of the three it was: `onAnswer(SCRIPT_LOADED | SCRIPT_FAILED | SCRIPT_SILENT)`. */
+    const watchScript = function (url, onAnswer, timeoutMs) {
         const script = document.createElement("script");
-        const finish = answerOnce(url, timeoutMs > 0 ? timeoutMs : LOAD_TIMEOUT_MS, false, onDone);
+        const finish = answerOnce(url, timeoutMs > 0 ? timeoutMs : LOAD_TIMEOUT_MS, SCRIPT_SILENT, onAnswer);
 
         script.src = url;
-        script.onload = function () { finish(true); };
-        script.onerror = function () { finish(false); };
+        script.onload = function () { finish(SCRIPT_LOADED); };
+        script.onerror = function () { finish(SCRIPT_FAILED); };
         document.body.appendChild(script);
     };
 
@@ -400,14 +410,37 @@ ACEUIAppLoader.loader = (function () {
             && file !== "." && file !== ".." && file.indexOf(".") > 0 && file.lastIndexOf(".") < file.length - 1;
     };
 
-    const loadScripts = function (base, files, index, onDone) {
-        if (index >= files.length) { onDone(true); return; }
+    /**
+     * An app's scripts, one after another in the order given: `onDone(ok, silent)`.
+     *
+     * A script whose file is missing or broken ends the app there, `ok` false, as it always
+     * did. One that gives neither a load nor an error event in time is another matter: its
+     * script may have run all the same (another mod's author reports load events going missing
+     * in this engine; none did in 516 app loads here, 2026-12-19), so the scripts after it are
+     * still loaded and `silent` says it happened. Whether the app then counts as loaded is
+     * for the caller, who can see whether it registered (statusAfter).
+     */
+    const loadScripts = function (base, files, index, onDone, timeoutMs, wasSilent) {
+        if (index >= files.length) { onDone(true, wasSilent === true); return; }
 
-        addScript(base + files[index], function (ok) {
-            if (!ok) { log("failed to load " + base + files[index]); onDone(false); return; }
+        watchScript(base + files[index], function (answer) {
+            if (answer === SCRIPT_FAILED) { log("failed to load " + base + files[index]); onDone(false, wasSilent === true); return; }
 
-            loadScripts(base, files, index + 1, onDone);
-        });
+            loadScripts(base, files, index + 1, onDone, timeoutMs, wasSilent === true || answer === SCRIPT_SILENT);
+        }, timeoutMs);
+    };
+
+    /**
+     * What an app's entry reads once its scripts have been through: "loaded" or "failed". With a
+     * script that never answered, the app is loaded only when it has registered its start
+     * through `mount` (its code ran); without that there is nothing to show it did.
+     */
+    const statusAfter = function (entry, ok, silent) {
+        if (!ok) { return "failed"; }
+
+        if (silent && typeof entry.attach !== "function") { return "failed"; }
+
+        return "loaded";
     };
 
     const wantsPage = function (info) {
@@ -1210,10 +1243,17 @@ ACEUIAppLoader.loader = (function () {
             styles.forEach(function (file) { addStylesheet(base + file); });
             mountRoot(name, info);
             state.current = entry;
-            loadScripts(base, scripts, 0, function (ok) {
+            loadScripts(base, scripts, 0, function (ok, silent) {
                 state.current = null;
-                entry.status = ok ? "loaded" : "failed";
-                log("app " + name + (ok ? " loaded" : " FAILED"));
+                entry.status = statusAfter(entry, ok, silent);
+
+                if (silent) {
+                    log("app " + name + ": a script gave no answer in time; " + (entry.status === "loaded"
+                        ? "the app registered its start all the same, so it counts as loaded"
+                        : "the app never registered a start, so it counts as failed"));
+                }
+
+                log("app " + name + (entry.status === "loaded" ? " loaded" : " FAILED"));
                 onDone();
             });
         });
@@ -1667,6 +1707,8 @@ ACEUIAppLoader.loader = (function () {
         HUD_ID_PREFIX: HUD_ID_PREFIX,
         ways: ways,
         nameStillOurs: nameStillOurs,
+        loadScripts: loadScripts,
+        statusAfter: statusAfter,
         LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS,
         otherScripts: otherScripts,
         addStylesheet: addStylesheet,

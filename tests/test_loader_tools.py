@@ -178,7 +178,8 @@ class LibrarySourceTests(unittest.TestCase):
         for line in ('"loader " + ACEUIAppLoader.VERSION + " on /"', 'source + ": " + names.length + " app(s)"', '" loaded"',
                      '" FAILED"', '"; no installed apps"', '"nothing to load"', '"no engine on this page"', '"could not wrap engine.on'):
             self.assertIn(line, js, line)
-        self.assertIn("loadScripts(base, files, index + 1, onDone)", js, "scripts load sequentially")
+        self.assertIn("loadScripts(base, files, index + 1, onDone, timeoutMs, wasSilent === true || answer === SCRIPT_SILENT);", js,
+                      "scripts load sequentially: the next is asked for from the answer to the one before")
         self.assertIn("styles.concat(scripts).every(isFileName)", js, "never request anything that could be a folder")
         for name in ("PRESET_REQUEST", "PRESET_RESPONSE", "MARKER_PREFIX", "MARKER_EXT", "PRESET_TIMEOUT_MS", "source",
                      "filtering", "isMarker", "markerNames", "withoutMarkers", "isFileName", "CONTAINER_SELECTOR",

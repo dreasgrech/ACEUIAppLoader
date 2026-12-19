@@ -6,9 +6,9 @@
 - The log says when such an object was replaced, and when two versions of the loader are on one page (a copy of its files in another mod's package); `check_ingame_log.py` reports both.
 - New: `ACEUIAppLoader.BRAND` tells the loader from anything else under its name; `loader.ways()` also gives `pageCopy` and `standIn`.
 - Fixed: an app's `ready` callback that throws no longer stops the callbacks after it (the app drawer is built from one of them).
-- An app file that never answers is given up on after 15 s, so the apps after it and the drawer still load.
+- An app file that never answers is given up on after 15 s, so the apps after it and the drawer still load; the app's other scripts are still loaded, and it counts as loaded if it registered its start.
 - `window.ACEUIAppLoader` can no longer be assigned over by another script; the log says if it was replaced all the same.
-- Faster page loads: every app's `app.json` is asked for at once instead of one per app in turn (about 1.2 s of a 2.9 s HUD load with 17 apps); apps still start one after another, in the same order.
+- Faster page loads: every app's `app.json` is asked for at once instead of one per app in turn (measured with 17 apps: HUD 2.9 s to 2.4 s, main menu 0.86 s to 0.51 s); apps still start one after another, in the same order.
 - Docs: `docs/existing-mods.md` asks mods with a loader of their own to use their own name for it and not to ship a copy of the loader's files.
 
 ## 0.29.0 — 2026-12-19

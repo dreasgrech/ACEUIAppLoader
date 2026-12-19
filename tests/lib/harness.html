@@ -2063,6 +2063,36 @@ document.addEventListener("DOMContentLoaded", function () {
             } finally { window.setTimeout = realTimeout; window.clearTimeout = realClear; document.body.appendChild = realAppend; }
         });
 
+        t("loader: a script that gives no answer does not end its app: the scripts after it load, and the app counts by whether it registered", function () {
+            const L = ACEUIAppLoader.loader;
+            const realTimeout = window.setTimeout, realAppend = document.body.appendChild;
+            const timers = [], made = [];
+            let result = null;
+            try {
+                window.setTimeout = function (fn) { timers.push(fn); return timers.length; };
+                document.body.appendChild = function (node) { made.push(node); return node; };
+                L.loadScripts("ACEUIAppLoader/quiet/", ["one.js", "two.js"], 0, function (ok, silent) { result = [ok, silent]; });
+                eq(made.length, 1, "one at a time, as ever");
+                timers[0]();
+                eq(made.length, 2, "no answer from the first: the second is still asked for");
+                eq(result, null, "and nothing is decided yet");
+                made[1].onload();
+                eq(result.join(","), "true,true", "done, and it says a script was silent");
+
+                // a missing file still ends the app there
+                made.length = 0; timers.length = 0; result = null;
+                L.loadScripts("ACEUIAppLoader/broken/", ["one.js", "two.js"], 0, function (ok, silent) { result = [ok, silent]; });
+                made[0].onerror();
+                eq(result.join(","), "false,false", "failed, as before");
+                eq(made.length, 1, "the script after a broken one is not loaded");
+            } finally { window.setTimeout = realTimeout; document.body.appendChild = realAppend; }
+
+            eq(L.statusAfter({ attach: function () { return null; } }, true, true), "loaded", "silent but registered: its code ran");
+            eq(L.statusAfter({}, true, true), "failed", "silent and never registered: nothing shows it ran");
+            eq(L.statusAfter({}, true, false), "loaded", "every script answered: loaded whether or not it uses mount, as before");
+            eq(L.statusAfter({ attach: function () { return null; } }, false, false), "failed", "a broken script: failed, as before");
+        });
+
         t("drawer: a developer app's show/hide key writes nothing while developer apps are off", function () {
             const drawer = ACEUIAppLoader.drawer;
             /* Each press went through show(): a log line and the switches saved again, every time.
