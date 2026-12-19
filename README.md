@@ -51,7 +51,7 @@ The alternate zip contains the **same loader**, packed a different way, so that 
 2. If the drawer never appears **and** the newest log in `Saved Games\ACE\Logs` has no `ACEUIAppLoader` lines, delete `mods\ACEUIAppLoader.kspkg` and install the alternate zip the same way.
 3. If the drawer disappears again after you install another mod, swap back.
 
-The loader's first log line tells you which one you have: `loader 0.29.0 on /hud.html (96 records)` is the normal zip, `(32 records)` the alternate. Nothing else differs; apps, settings and everything on this page work the same with either.
+The loader's first log line tells you which one you have: `loader 0.29.1 on /hud.html (96 records)` is the normal zip, `(32 records)` the alternate. Nothing else differs; apps, settings and everything on this page work the same with either.
 </details>
 
 </td></tr>
