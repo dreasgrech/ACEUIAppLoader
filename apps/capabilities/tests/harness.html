@@ -109,7 +109,7 @@
         eq(result("getter and setter on window").status, "yes", "and back");
     });
 
-    /* Four checks are asynchronous and slow on purpose, so a re-run leaves the previous
+    /* Some checks are asynchronous, four of them slow on purpose, so a re-run leaves the previous
        run's probes in flight; their callbacks would write an old answer into a fresh row
        and decrement a pending count that is no longer theirs. */
     t("a re-run starts a new generation, so probes still in flight cannot write into it", function () {
@@ -460,6 +460,424 @@
         const moves = CapabilitiesProbe.pointer.moves;
         window.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5 }));
         eq(CapabilitiesProbe.pointer.moves, moves, "and nothing is listening any more");
+    });
+
+    /* ---- controls, requests and menu actions (loader survey of other authors' apps, 2026-12-20) ----
+       Outside the game there is no engine and no stock button, so each check is given a stand-in that behaves
+       as the game's own script does (read from its components.js) and, for the failing answers, one that does not.
+
+       A row is read by running its own check, not the whole battery: a full run starts the slow probes too,
+       and this page is finished long before they are. Whatever a case puts on window it takes off in a
+       finally, so one failed assertion cannot change what the cases after it see. */
+    const captured = [];
+    const withTimers = function (run) {
+        const real = window.setTimeout;
+
+        captured.length = 0;
+        window.setTimeout = function (fn, ms) { captured.push({ fn: fn, ms: ms }); return captured.length; };
+        try { return run(); } finally { window.setTimeout = real; }
+    };
+    const settle = function (probe) {
+        const said = [];
+
+        withTimers(function () { probe(function (status, detail) { said.push({ status: status, detail: detail }); }); });
+
+        return said;
+    };
+    const fireTimers = function () { captured.splice(0).forEach(function (timer) { timer.fn(); }); };
+    const check = function (name) { return CapabilitiesProbe.CHECKS[rowIndex(name)].run(); };
+    /** Run `body` with `values` on window, and put back what was there whatever happens. */
+    const withGlobals = function (values, body) {
+        const had = {};
+
+        Object.keys(values).forEach(function (name) { had[name] = window[name]; window[name] = values[name]; });
+        try { return body(); } finally { Object.keys(had).forEach(function (name) { window[name] = had[name]; }); }
+    };
+
+    t("pressing from code: the two rows a browser can answer", function () {
+        eq(check("element click()").status, "yes");
+        eq(check("MouseEvent constructor").status, "yes");
+        eq(check("MouseEvent constructor").detail, "new MouseEvent(\"click\", { bubbles: true }) makes a bubbling click");
+    });
+
+    const stockButton = { click: true, enter: true, sounds: 0, made: 0 };
+    t("press a stock button: without one on the page it says so and waits for nothing", function () {
+        const said = settle(CapabilitiesProbe.stockPressProbe);
+
+        eq(said.length, 1, "answered at once");
+        eq(said[0].status, "warn"); eq(said[0].detail, "no ks-btnbasic on this page: not one of the game's pages");
+        eq(captured.length, 0, "no timer left running");
+        eq(CapabilitiesProbe.pressing.length, 0);
+    });
+
+    // as the game's button: it listens for "click" and "sn:enter-down", plays its sound, then calls onPressed
+    customElements.define("ks-btnbasic", class extends HTMLElement {
+        connectedCallback() {
+            const button = this;
+            const press = function (e) {
+                if ((e.type === "click" && !stockButton.click) || (e.type === "sn:enter-down" && !stockButton.enter)) { return; }
+
+                window.ksUI.Audio("select");
+                button.onPressed(button, e);
+            };
+
+            stockButton.made += 1;
+            this.addEventListener("click", press);
+            this.addEventListener("sn:enter-down", press);
+        }
+    });
+    const audio = function () { stockButton.sounds += 1; };
+
+    t("press a stock button: a click event, the pad's confirm event and click() each press it, in silence, and it is taken away", function () {
+        withGlobals({ ksUI: { Audio: audio } }, function () {
+            const said = settle(CapabilitiesProbe.stockPressProbe);
+
+            eq(said.length, 0, "nothing said until the button has had its moment to wire itself up");
+            eq(captured.length, 1); eq(captured[0].ms, 400);
+            eq(stockButton.made, 1, "one button made");
+            eq(document.querySelectorAll("ks-btnbasic").length, 1, "and on the page meanwhile");
+            ok(document.querySelector("ks-btnbasic").style.left.indexOf("-") === 0, "off screen");
+            eq(CapabilitiesProbe.pressing.length, 1, "known to the probe, so a detach can take it away");
+            fireTimers();
+            eq(said.length, 1); eq(said[0].status, "yes");
+            eq(said[0].detail, "click event: pressed; sn:enter-down event: pressed; click(): pressed");
+            eq(stockButton.sounds, 0, "the button's sound was kept quiet");
+            eq(window.ksUI.Audio, audio, "and the game's sound call is back in its place");
+            eq(document.querySelectorAll("ks-btnbasic").length, 0, "the button is gone");
+            eq(CapabilitiesProbe.pressing.length, 0);
+        });
+    });
+
+    t("press a stock button: which ways press it decides the answer, and none at all is inconclusive, not a no", function () {
+        withGlobals({ ksUI: { Audio: audio } }, function () {
+            let said = null;
+
+            try {
+                // a button that takes the pad's confirm but not a click: partial, and it says which
+                stockButton.click = false;
+                said = settle(CapabilitiesProbe.stockPressProbe); fireTimers();
+                eq(said[0].status, "partial"); eq(said[0].detail, "click event: nothing; sn:enter-down event: pressed; click(): nothing");
+                // one that takes neither: it may only not have been ready yet
+                stockButton.enter = false;
+                said = settle(CapabilitiesProbe.stockPressProbe); fireTimers();
+                eq(said[0].status, "warn");
+                eq(said[0].detail, "click event: nothing; sn:enter-down event: nothing; click(): nothing (inconclusive: it may not have been ready 400 ms after it was made; re-run)");
+                eq(document.querySelectorAll("ks-btnbasic").length, 0);
+            } finally { stockButton.click = true; stockButton.enter = true; }
+
+            // an engine with no MouseEvent to make: the click event cannot be sent, which is said, and the other two ways are still tried
+            const RealMouseEvent = window.MouseEvent;
+            window.MouseEvent = function () { throw new Error("no MouseEvent here"); };
+            try { said = settle(CapabilitiesProbe.stockPressProbe); fireTimers(); } finally { window.MouseEvent = RealMouseEvent; }
+            eq(said[0].status, "partial");
+            eq(said[0].detail, "click event: threw no MouseEvent here; sn:enter-down event: pressed; click(): pressed");
+            eq(window.ksUI.Audio, audio, "the sound call is back after a press that threw");
+            eq(document.querySelectorAll("ks-btnbasic").length, 0);
+            eq(stockButton.sounds, 0, "still not a sound");
+        });
+    });
+
+    t("press a stock button: a sound call that cannot be replaced means the button is not pressed at all", function () {
+        const fixed = {};
+
+        // the game's sound call, but not one this page may replace: an assignment to it does nothing
+        Object.defineProperty(fixed, "Audio", { get: function () { return audio; }, set: function () { return undefined; } });
+        withGlobals({ ksUI: fixed }, function () {
+            const said = settle(CapabilitiesProbe.stockPressProbe);
+
+            fireTimers();
+            eq(said[0].status, "warn");
+            eq(said[0].detail, "the button's sound could not be kept quiet, so it was not pressed (click event: not pressed; sn:enter-down event: not pressed; click(): not pressed)");
+            eq(stockButton.sounds, 0, "and it was not heard");
+            eq(document.querySelectorAll("ks-btnbasic").length, 0);
+        });
+    });
+
+    t("press a stock button: a button whose removal throws is reported and still answered; a detach during the wait takes it away", function () {
+        withGlobals({ ksUI: { Audio: audio } }, function () {
+            // detach while the button waits for its moment: the timer is called off and the button removed
+            let said = settle(CapabilitiesProbe.stockPressProbe);
+            const waiting = CapabilitiesProbe.pressing[0];
+            const realClear = window.clearTimeout;
+            const cleared = [];
+            const root4 = document.createElement("div");
+
+            root4.id = "capabilities4"; document.getElementById("center").appendChild(root4);
+            const state4 = withGlobals({ engine: undefined }, function () { return CapabilitiesProbe.attach(root4); });
+            window.clearTimeout = function (id) { cleared.push(id); return realClear.call(window, id); };
+            try { CapabilitiesProbe.detach(state4); } finally { window.clearTimeout = realClear; root4.remove(); }
+            ok(cleared.indexOf(waiting.timer) >= 0, "the press that was waiting is called off");
+            eq(document.querySelectorAll("ks-btnbasic").length, 0, "and its button is off the page");
+            eq(CapabilitiesProbe.pressing.length, 0);
+            eq(said.length, 0, "with nothing said: the run it belonged to is over");
+
+            // a component whose own tidying throws when it is taken off the page
+            const realRemove = Node.prototype.removeChild;
+            Node.prototype.removeChild = function (node) {
+                if (node && node.tagName === "KS-BTNBASIC") { realRemove.call(this, node); throw new Error("tidying failed"); }
+
+                return realRemove.call(this, node);
+            };
+            try { said = settle(CapabilitiesProbe.stockPressProbe); fireTimers(); } finally { Node.prototype.removeChild = realRemove; }
+            eq(said.length, 1, "answered all the same");
+            eq(said[0].status, "yes");
+            ok(window.__log.some(function (l) { return l.indexOf("removing a probe's element threw: tidying failed") >= 0; }), "and the failure is in the log");
+        });
+    });
+
+    t("menu actions: counted by name from the engine's event, with their payloads, and each kind logged once", function () {
+        const A = CapabilitiesProbe.actions;
+        const handlers = {}, cleared = [];
+        const fake = {
+            on: function (name, fn) { handlers[name] = fn; return { clear: function () { cleared.push(name); } }; },
+            trigger: function () { return undefined; }
+        };
+        const root3 = document.createElement("div");
+
+        withGlobals({ engine: undefined }, function () {
+            eq(check("menu actions").status, "no", "with no engine there is nothing to hear them from");
+        });
+        withGlobals({ engine: fake }, function () {
+            eq(check("menu actions").status, "warn", "an engine, but the probe attached without one");
+            eq(check("menu actions").detail, "not listening: the engine was not there when the probe attached, or refused the listener");
+
+            root3.id = "capabilities3"; document.getElementById("center").appendChild(root3);
+            const state3 = CapabilitiesProbe.attach(root3);
+
+            try {
+                eq(typeof handlers.UIExInputsAction, "function", "listening on the engine's event from attach");
+                eq(A.listening, true);
+                eq(check("menu actions").status, "warn"); ok(check("menu actions").detail.indexOf("none yet on ") === 0, check("menu actions").detail);
+                eq(check("menu action repeat").status, "warn");
+                eq(check("ui.action window event").status, "warn");
+
+                const logged = function () { return window.__log.filter(function (l) { return l.indexOf("menu action ") >= 0; }).length; };
+                const before = logged();
+                const realNow = Date.now;
+                let now = 1000;
+
+                // a held arrow: the same kind of event every 100 ms; its release, if the game sends one, is another kind
+                Date.now = function () { return now; };
+                try {
+                    handlers.UIExInputsAction({ action: "InputAction_UI_Up", action_payload: 0, action_number: 3, guid: "" });
+                    now += 20; handlers.UIExInputsAction({ action: "InputAction_UI_Up", action_payload: 1, action_number: 3, guid: "" });
+                    now += 80; handlers.UIExInputsAction({ action: "InputAction_UI_Up", action_payload: 0, action_number: 3, guid: "" });
+                    now += 100; handlers.UIExInputsAction({ action: "InputAction_UI_Up", action_payload: 0, action_number: 3, guid: "" });
+                    now += 140; handlers.UIExInputsAction({ action: "InputAction_UI_Up", action_payload: 0, action_number: 3, guid: "" });
+                    handlers.UIExInputsAction({ action: "InputAction_UI_Confirm", action_payload: 1, action_number: 3, guid: "" });
+                    handlers.UIExInputsAction({ action: "SomethingElse" });
+                } finally { Date.now = realNow; }
+                eq(A.total, 7); eq(A.names.Up, 5); eq(A.names.Confirm, 1); eq(A.names.SomethingElse, 1, "a name without the usual prefix is kept whole");
+                eq(logged(), before + 4, "each kind of action once in the log, not every press");
+                ok(window.__log.some(function (l) { return l.indexOf("menu action Up (payload 0, number 3) on ") >= 0; }), "with its payload and number");
+
+                const row = check("menu actions");
+                eq(row.status, "yes");
+                ok(row.detail.indexOf("7 on ") === 0 && row.detail.indexOf(": Up 5, Confirm 1, SomethingElse 1; payload values 0, 1, undefined; number values 3, undefined; fields action/action_payload/action_number/guid") > 0, row.detail);
+                eq(check("menu action repeat").status, "yes");
+                eq(check("menu action repeat").detail, "Up/0/3 (action/payload/number) seen 4 times: 3 gap(s), shortest 100 ms, middle 100 ms",
+                    "the gaps of one kind of event: the 20 ms to its release is not a repeat");
+
+                window.dispatchEvent(new CustomEvent("ui.action", { detail: "up" }));
+                window.dispatchEvent(new CustomEvent("ui.action", { detail: "up" }));
+                window.dispatchEvent(new CustomEvent("ui.action", { detail: "confirm" }));
+                eq(check("ui.action window event").detail, "3: up 2, confirm 1");
+
+                // a value that is new every time (a counter) cannot fill the log or the row
+                let i;
+                for (i = 0; i < 100; i += 1) { handlers.UIExInputsAction({ action: "InputAction_UI_Down", action_payload: 0, action_number: 1000 + i }); }
+                eq(A.total, 107, "every event is counted");
+                eq(A.kindCount, 40, "only so many kinds are followed");
+                eq(logged(), before + 40, "and logged");
+                eq(A.numbers.length, 12, "only so many different values are kept");
+                ok(check("menu actions").detail.indexOf(" (and more: not all are kept)") > 0, check("menu actions").detail);
+            } finally {
+                CapabilitiesProbe.detach(state3);
+                root3.remove();
+            }
+            eq(cleared.filter(function (name) { return name === "UIExInputsAction"; }).length, 1, "detach takes the engine listener off, once");
+            eq(state3.actionsHandle, null); eq(A.listening, false);
+            CapabilitiesProbe.detach(state3);
+            eq(cleared.filter(function (name) { return name === "UIExInputsAction"; }).length, 1, "and a second detach has nothing left to take off");
+            window.dispatchEvent(new CustomEvent("ui.action", { detail: "up" }));
+            eq(A.uiTotal, 3, "and the window listener is off");
+
+            // attached again on the same page: the counters start from nothing
+            const root5 = document.createElement("div");
+            root5.id = "capabilities5"; document.getElementById("center").appendChild(root5);
+            const state5 = CapabilitiesProbe.attach(root5);
+            try {
+                eq(A.total, 0, "a new attach counts from nothing"); eq(A.kindCount, 0); eq(A.uiTotal, 0); eq(A.more, false);
+            } finally { CapabilitiesProbe.detach(state5); root5.remove(); }
+        });
+    });
+
+    t("the stock navigation's switch, and the game's dialog and notifications: there or not on this page", function () {
+        withGlobals({ ksUI: undefined, SpatialNavigation: undefined }, function () {
+            eq(check("stock navigation switch").status, "no"); eq(check("stock navigation switch").detail, "no ksUI on this page");
+        });
+        withGlobals({ ksUI: { spatialNavigationActive: true },
+            SpatialNavigation: { pause: function () { return undefined; }, resume: function () { return undefined; }, move: function () { return undefined; } } }, function () {
+            eq(check("stock navigation switch").status, "yes");
+            eq(check("stock navigation switch").detail, "ksUI.spatialNavigationActive is true; body class spatialnav off; SpatialNavigation pause function, resume function, move function");
+        });
+        withGlobals({ ksUI: { }, SpatialNavigation: undefined }, function () {
+            document.body.classList.add("spatialnav");
+            try {
+                eq(check("stock navigation switch").status, "partial", "a ksUI without the switch");
+                eq(check("stock navigation switch").detail, "ksUI.spatialNavigationActive is undefined; body class spatialnav on; SpatialNavigation not on window");
+            } finally { document.body.classList.remove("spatialnav"); }
+        });
+
+        eq(check("stock dialog on this page").status, "no"); ok(check("stock dialog on this page").detail.indexOf("no <ks-modaldialog> on ") === 0);
+        eq(check("stock notifications on this page").status, "no");
+        const dialog = document.createElement("ks-modaldialog"), panel = document.createElement("ks-notificationpanel");
+        document.body.appendChild(dialog);
+        try {
+            eq(check("stock dialog on this page").status, "yes"); ok(check("stock dialog on this page").detail.indexOf("the game's dialog is on ") === 0);
+            eq(check("stock notifications on this page").status, "no", "each looks for its own element");
+            document.body.appendChild(panel);
+            eq(check("stock notifications on this page").status, "yes");
+        } finally { dialog.remove(); panel.remove(); }
+    });
+
+    /** An engine as the game's: a listener is taken off by its handle, and every listener of a name hears every answer. */
+    const makeEngine = function () {
+        const made = { listeners: [], cleared: [], offs: [], sent: [], answering: true, handles: true };
+
+        made.engine = {
+            whenReady: Promise.resolve(),
+            on: function (name, fn) {
+                const entry = { name: name, fn: fn };
+
+                made.listeners.push(entry);
+
+                return made.handles ? { clear: function () { made.cleared.push(name); made.listeners.splice(made.listeners.indexOf(entry), 1); } } : undefined;
+            },
+            off: function (name, fn) {
+                made.offs.push(name);
+                made.listeners = made.listeners.filter(function (l) { return !(l.name === name && l.fn === fn); });
+            },
+            trigger: function (channel, name, payload) {
+                made.sent.push([channel, name, JSON.stringify(payload)]);
+
+                if (!made.answering) { return; }
+
+                made.listeners.filter(function (l) { return l.name === "SettingsResponseVideoPresetList"; }).forEach(function (l) { l.fn({ response: "OK", filenames: [] }); });
+            }
+        };
+
+        return made;
+    };
+
+    t("the handle a listener is taken off with: the row leaves no listener behind, with a handle or without", function () {
+        const game = makeEngine();
+
+        withGlobals({ engine: undefined }, function () { eq(check("engine.on handle").status, "no", "no engine"); });
+        withGlobals({ engine: game.engine }, function () {
+            const row = check("engine.on handle");
+
+            eq(row.status, "yes");
+            eq(row.detail, "engine.on gives back a handle with clear(); engine.whenReady is a promise");
+            eq(game.cleared.join(","), "CapabilitiesProbeNoSuchEvent", "taken off by its handle");
+            eq(game.listeners.length, 0);
+
+            // an engine that hands nothing back: said, and the listener is taken off by name and function
+            game.handles = false;
+            eq(check("engine.on handle").status, "partial");
+            eq(check("engine.on handle").detail, "engine.on gave back nothing, with no clear()");
+            eq(game.offs.length, 2, "once for each of the two looks"); eq(game.offs[0], "CapabilitiesProbeNoSuchEvent");
+            eq(game.listeners.length, 0, "nothing left listening");
+        });
+    });
+
+    t("asking the game twice: every listener hears every answer of the name, and the listeners and timers are taken away", function () {
+        const game = makeEngine();
+        const A = CapabilitiesProbe.asking;
+
+        withGlobals({ engine: undefined }, function () {
+            const said = settle(CapabilitiesProbe.requestProbe);
+
+            eq(said[0].status, "no"); eq(said[0].detail, "no engine to ask");
+        });
+        withGlobals({ engine: game.engine }, function () {
+            const realClear = window.clearTimeout;
+            const clearedTimers = [];
+            let said = null;
+
+            window.clearTimeout = function (id) { clearedTimers.push(id); };
+            try {
+                said = settle(CapabilitiesProbe.requestProbe);
+                eq(game.sent.length, 2, "asked twice");
+                eq(game.sent[0].join(" "), "OnUICommand SettingsRequestVideoPresetList {\"__Type\":\"SettingsRequestVideoPresetList\",\"version\":0}", "as the stock script sends a request");
+                eq(said.length, 0, "nothing said until the second answer has had time to come");
+                eq(captured.map(function (timer) { return timer.ms; }).join(","), "3000,500", "the whole wait, set before asking, and the short wait for the second answer");
+                eq(A.busy, true, "known to be out");
+                // only the short one runs out: the answer is given then, and the long wait is called off
+                captured[1].fn();
+                eq(said.length, 1); eq(said[0].status, "yes");
+                ok(/^first answer after \d+ ms; asked twice, the two listeners heard 2 and 2: every listener hears every answer of the name$/.test(said[0].detail), said[0].detail);
+                eq(clearedTimers.join(","), "1,2", "both timers called off");
+                eq(game.cleared.join(","), "SettingsResponseVideoPresetList,SettingsResponseVideoPresetList", "both listeners taken off");
+                eq(game.listeners.length, 0); eq(A.busy, false);
+                captured[0].fn();
+                eq(said.length, 1, "and the long wait, were it to run out all the same, says nothing more");
+
+                // an engine in which a question's answer goes only to one listener: said, as partial
+                const realTrigger = game.engine.trigger;
+                game.engine.trigger = function () {
+                    const first = game.listeners.filter(function (l) { return l.name === "SettingsResponseVideoPresetList"; })[0];
+
+                    if (first) { first.fn({ response: "OK" }); }
+                };
+                said = settle(CapabilitiesProbe.requestProbe); fireTimers();
+                eq(said[0].status, "partial");
+                ok(said[0].detail.indexOf("the two listeners heard 2 and 0: not the two each") > 0, said[0].detail);
+                game.engine.trigger = realTrigger;
+
+                // a game that does not answer: inconclusive after the wait, and the listeners still come off
+                game.answering = false; game.cleared.length = 0;
+                said = settle(CapabilitiesProbe.requestProbe);
+                eq(captured.length, 1); eq(captured[0].ms, 3000, "one wait, for the whole question");
+                // asked again while that one is out: refused, so the first one's answers are not counted twice
+                const again = settle(CapabilitiesProbe.requestProbe);
+                eq(again.length, 1); eq(again[0].status, "warn"); eq(again[0].detail, "the question from the run before is still out: re-run in a moment");
+                eq(game.listeners.length, 2, "and no listeners were added for it");
+                captured.length = 0;
+            } finally { window.clearTimeout = realClear; }
+        });
+        // (the unanswered question is still out here, on purpose: the next case detaches with it out)
+        eq(A.busy, true);
+        eq(game.listeners.length, 2);
+
+        // a detach with a question out takes its listeners off and says nothing
+        const root6 = document.createElement("div");
+        root6.id = "capabilities6"; document.getElementById("center").appendChild(root6);
+        const state6 = withGlobals({ engine: undefined }, function () { return CapabilitiesProbe.attach(root6); });
+        try { CapabilitiesProbe.detach(state6); } finally { root6.remove(); }
+        eq(A.busy, false, "no longer out"); eq(game.listeners.length, 0, "its listeners are off");
+        eq(game.cleared.length, 2);
+
+        // a game that never answers, left to run out its wait: inconclusive, said once, and tidied up
+        withGlobals({ engine: game.engine }, function () {
+            const said = settle(CapabilitiesProbe.requestProbe);
+
+            eq(said.length, 0, "waiting");
+            fireTimers();
+            eq(said.length, 1); eq(said[0].status, "warn"); eq(said[0].detail, "no SettingsResponseVideoPresetList in 3000 ms (inconclusive)");
+            eq(game.listeners.length, 0); eq(A.busy, false);
+        });
+
+        // an engine whose trigger throws: a no, said once, with the listeners taken off and nothing left out
+        withGlobals({ engine: game.engine }, function () {
+            game.engine.trigger = function () { throw new Error("not bound yet"); };
+            const said = settle(CapabilitiesProbe.requestProbe);
+
+            fireTimers();
+            eq(said.length, 1); eq(said[0].status, "no"); eq(said[0].detail, "threw: not bound yet");
+            eq(game.listeners.length, 0, "the two listeners it had registered are off again");
+            eq(A.busy, false);
+        });
     });
 
     H.finish();

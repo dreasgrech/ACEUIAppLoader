@@ -16,11 +16,13 @@
  * the panel is for reading it live. The list is long, so the body scrolls (wheel or
  * the scrollbar; drag the panel by its header).
  *
- * Four probes are *active* rather than presence-only: a fetch of a `data:` URI, a
- * Blob-URL Worker round-trip, and a WebSocket connection and an XMLHttpRequest to a
- * loopback port. All are local (no external service, no file lookup), each runs behind a
- * timeout, and the worker, the socket and the request are always closed -- so nothing
- * here can hang. The summary is
+ * Six probes are *active* rather than presence-only: a fetch of a `data:` URI, a
+ * Blob-URL Worker round-trip, a WebSocket connection and an XMLHttpRequest to a
+ * loopback port, a press of one of the game's own buttons made off screen for the purpose,
+ * and a question to the game that changes nothing (its list of video presets). All are
+ * local (no external service, no file lookup), each runs behind a timeout, and the worker,
+ * the socket, the request, the button and the listeners are always taken away again -- so
+ * nothing here can hang. The summary is
  * recomputed once those settle, so its counts are accurate.
  *
  * Cohtml rules: the panel is built once at attach and never rebuilt per frame; the
@@ -1148,6 +1150,477 @@ const CapabilitiesProbe = (function () {
         }
     };
 
+    // ---- controls, requests and menu actions ---------------------------------------
+
+    /**
+     * What an app needs to know before it presses one of the game's own controls from code,
+     * asks the game a question, or lets a pad drive its panel (loader survey of other
+     * authors' apps, 2026-12-20: thirteen request helpers, four ways to press, three ways to
+     * take menu actions, each built by hand).
+     */
+    const STOCK_BUTTON_TAG = "ks-btnbasic";
+    const PRESS_SETTLE_MS = 400;
+    const ENTER_EVENT = "sn:enter-down";
+    const ACTION_EVENT = "UIExInputsAction";
+    const UI_ACTION_EVENT = "ui.action";
+    const ACTION_PREFIX = "InputAction_UI_";
+    const REQUEST_NAME = "SettingsRequestVideoPresetList";
+    const RESPONSE_NAME = "SettingsResponseVideoPresetList";
+    const REQUEST_WAIT_MS = 3000;
+    const REQUEST_SECOND_MS = 500;
+    const NO_SUCH_EVENT = "CapabilitiesProbeNoSuchEvent";
+
+    const clickMethodCheck = function () {
+        const proto = window.HTMLElement && window.HTMLElement.prototype;
+
+        if (!proto) { return { status: NO, detail: "no HTMLElement" }; }
+
+        return typeof proto.click === "function"
+            ? { status: YES, detail: "elements have click()" }
+            : { status: NO, detail: "elements have no click(): send a click event instead" };
+    };
+
+    const mouseEventCheck = function () {
+        try {
+            const made = new MouseEvent("click", { bubbles: true, cancelable: true });
+
+            return made.type === "click" && made.bubbles === true
+                ? { status: YES, detail: "new MouseEvent(\"click\", { bubbles: true }) makes a bubbling click" }
+                : { status: PARTIAL, detail: "made, but type " + made.type + ", bubbles " + made.bubbles };
+        } catch (e) {
+            return { status: NO, detail: "threw: " + (e && e.message || e) };
+        }
+    };
+
+    /** Take a node off the page; a component whose own tidying throws is reported, not passed on. */
+    const removeNode = function (node) {
+        try {
+            if (node && node.parentNode) { node.parentNode.removeChild(node); }
+        } catch (e) {
+            log("removing a probe's element threw: " + (e && e.message || e));
+        }
+    };
+
+    /** Stock buttons a press probe has on the page, each with the timer that will press it: detach takes them away. */
+    const pressing = [];
+
+    const stopPressing = function () {
+        pressing.splice(0).forEach(function (fixture) {
+            window.clearTimeout(fixture.timer);
+            removeNode(fixture.button);
+        });
+    };
+
+    /**
+     * Does a press sent from code reach a stock button? One of the game's own buttons is made,
+     * left off screen, pressed three ways -- a click event, the event the game's pad confirm
+     * sends, and click() -- and taken away again.
+     *
+     * The game's button plays a sound when pressed (`ksUI.Audio`; the object the stock script
+     * calls it on is `window.ksUI`), and this runs at every HUD load while developer apps are
+     * on, so that call is replaced for the moment of each press. If it cannot be replaced the
+     * button is not pressed at all: a probe must not be heard.
+     *
+     * No way pressing it is "inconclusive", not "no": the button may not have wired itself up
+     * in the time it was given, which a busy page load can do.
+     */
+    const stockPressProbe = function (setResult) {
+        const made = window.customElements && typeof window.customElements.get === "function" ? window.customElements.get(STOCK_BUTTON_TAG) : null;
+
+        if (!made) { setResult(WARN, "no " + STOCK_BUTTON_TAG + " on this page: not one of the game's pages"); return; }
+
+        const fixture = { button: null, timer: 0 };
+        let presses = 0;
+        let unheard = true;
+        const quietly = function (press) {
+            const ui = window.ksUI;
+            const sound = ui && typeof ui.Audio === "function" ? ui.Audio : null;
+            const quiet = function () { return undefined; };
+            const before = presses;
+
+            if (sound) {
+                ui.Audio = quiet;
+
+                if (ui.Audio !== quiet) { unheard = false; return "not pressed"; }
+            }
+
+            try {
+                press();
+            } catch (e) {
+                return "threw " + (e && e.message || e);
+            } finally {
+                if (sound) { ui.Audio = sound; }
+            }
+
+            return presses > before ? "pressed" : "nothing";
+        };
+
+        try {
+            fixture.button = document.createElement(STOCK_BUTTON_TAG);
+            fixture.button.style.position = "absolute";
+            fixture.button.style.left = "-999rem";
+            fixture.button.onPressed = function () { presses += 1; };
+            document.body.appendChild(fixture.button);
+        } catch (e) {
+            removeNode(fixture.button);
+            setResult(NO, "could not make a " + STOCK_BUTTON_TAG + ": " + (e && e.message || e));
+
+            return;
+        }
+
+        pressing.push(fixture);
+        // the game's components wire themselves up a moment after they are put on the page
+        fixture.timer = window.setTimeout(function () {
+            const button = fixture.button;
+            let status = NO;
+            let detail = "";
+
+            if (pressing.indexOf(fixture) >= 0) { pressing.splice(pressing.indexOf(fixture), 1); }
+
+            try {
+                const byClickEvent = quietly(function () { button.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+                const byEnter = quietly(function () { button.dispatchEvent(new CustomEvent(ENTER_EVENT, { bubbles: true })); });
+                const byMethod = typeof button.click === "function" ? quietly(function () { button.click(); }) : "no click()";
+                const some = byEnter === "pressed" || byMethod === "pressed";
+
+                detail = "click event: " + byClickEvent + "; " + ENTER_EVENT + " event: " + byEnter + "; click(): " + byMethod;
+
+                if (!unheard) {
+                    status = WARN;
+                    detail = "the button's sound could not be kept quiet, so it was not pressed (" + detail + ")";
+                } else if (byClickEvent === "pressed") {
+                    status = YES;
+                } else if (some) {
+                    status = PARTIAL;
+                } else {
+                    status = WARN;
+                    detail += " (inconclusive: it may not have been ready " + PRESS_SETTLE_MS + " ms after it was made; re-run)";
+                }
+            } catch (e) {
+                status = NO;
+                detail = "threw: " + (e && e.message || e);
+            }
+
+            removeNode(button);
+            setResult(status, detail);
+        }, PRESS_SETTLE_MS);
+    };
+
+    /**
+     * Menu actions: what the game sends a page when the player uses the menu controls of a
+     * pad, a wheel or the keyboard. Counters, like the pointer rows: they fill from the moment
+     * the probe attaches and are read on Re-run. Press the arrows, confirm and back, hold one
+     * of them down for a second, then re-run. The first time each combination of action,
+     * payload and number is seen it goes to the log.
+     */
+    const ACTION_VALUES_KEPT = 12;
+    const ACTION_KINDS_LOGGED = 40;
+    const ACTION_GAPS_KEPT = 50;
+
+    const actions = {
+        listening: false,   // whether the engine's event is being heard at all
+        total: 0,
+        names: {},          // short name -> count
+        payloads: [],       // the first action_payload values seen, as text, in the order first seen
+        numbers: [],        // the first action_number values seen, as text
+        more: false,        // more different values came than are kept
+        fields: [],         // the event object's own field names, from the first event
+        kinds: {},          // "name/payload/number" -> { count, lastAt, gaps: [ms, ...] }: one kind of event
+        kindCount: 0,
+        uiTotal: 0,
+        uiNames: {}         // the stock page's own "ui.action" window event: detail -> count
+    };
+
+    const resetActions = function () {
+        actions.listening = false;
+        actions.total = 0;
+        actions.names = {};
+        actions.payloads = [];
+        actions.numbers = [];
+        actions.more = false;
+        actions.fields = [];
+        actions.kinds = {};
+        actions.kindCount = 0;
+        actions.uiTotal = 0;
+        actions.uiNames = {};
+    };
+
+    const shortAction = function (name) {
+        const text = String(name);
+
+        return text.indexOf(ACTION_PREFIX) === 0 ? text.slice(ACTION_PREFIX.length) : text;
+    };
+
+    /** Note a value among the first few different ones seen; past that, only that there were more. */
+    const noteValue = function (list, value) {
+        const text = String(value);
+
+        if (list.indexOf(text) >= 0) { return; }
+
+        if (list.length >= ACTION_VALUES_KEPT) { actions.more = true; return; }
+
+        list.push(text);
+    };
+
+    const onAction = function (e) {
+        const name = shortAction(e && e.action);
+        const payload = e ? e.action_payload : undefined;
+        const number = e ? e.action_number : undefined;
+        const at = Date.now();
+        const key = name + "/" + String(payload) + "/" + String(number);
+
+        actions.total += 1;
+        actions.names[name] = (actions.names[name] || 0) + 1;
+        noteValue(actions.payloads, payload);
+        noteValue(actions.numbers, number);
+
+        if (!actions.fields.length && e && typeof e === "object") { actions.fields = Object.keys(e); }
+
+        let kind = actions.kinds[key];
+
+        if (!kind) {
+            // a value that is different every time (a counter) would make every event a new kind: only so many are followed
+            if (actions.kindCount >= ACTION_KINDS_LOGGED) { actions.more = true; return; }
+
+            kind = actions.kinds[key] = { count: 0, lastAt: 0, gaps: [] };
+            actions.kindCount += 1;
+            log("menu action " + name + " (payload " + String(payload) + ", number " + String(number) + ") on " + ACEUIAppLoader.page);
+        }
+
+        // the gap to the one before of the very same kind: a press and its release, if the game sends both, are two kinds
+        if (kind.count > 0 && kind.gaps.length < ACTION_GAPS_KEPT) { kind.gaps.push(at - kind.lastAt); }
+
+        kind.count += 1;
+        kind.lastAt = at;
+    };
+
+    const onUiAction = function (e) {
+        const name = String(e && e.detail);
+
+        actions.uiTotal += 1;
+        actions.uiNames[name] = (actions.uiNames[name] || 0) + 1;
+    };
+
+    const counted = function (counts) {
+        return Object.keys(counts).map(function (name) { return name + " " + counts[name]; }).join(", ");
+    };
+
+    /**
+     * Listen for the game's menu actions: the engine's event, and the window event the stock
+     * page makes of it. The window listener goes in the panel's bag with the rest; the engine's
+     * is not a DOM listener, so its handle is kept on the panel's state for detach.
+     */
+    const watchActions = function (state) {
+        const bridge = window.engine;
+
+        resetActions();
+        state.bag.on(window, UI_ACTION_EVENT, onUiAction);
+        state.actionsHandle = null;
+
+        if (!bridge || typeof bridge.on !== "function") { return; }
+
+        try {
+            state.actionsHandle = bridge.on(ACTION_EVENT, onAction);
+            actions.listening = true;
+        } catch (e) {
+            log("cannot listen for " + ACTION_EVENT + ": " + (e && e.message || e));
+        }
+    };
+
+    const unwatchActions = function (state) {
+        const handle = state.actionsHandle;
+
+        state.actionsHandle = null;
+        actions.listening = false;
+
+        if (handle && typeof handle.clear === "function") {
+            try { handle.clear(); } catch (e) { log("clearing the " + ACTION_EVENT + " listener threw: " + (e && e.message || e)); }
+        }
+    };
+
+    const actionsCheck = function () {
+        if (!window.engine || typeof window.engine.on !== "function") { return { status: NO, detail: "no engine to hear them from" }; }
+
+        if (!actions.listening) { return { status: WARN, detail: "not listening: the engine was not there when the probe attached, or refused the listener" }; }
+
+        if (!actions.total) {
+            return { status: WARN, detail: "none yet on " + ACEUIAppLoader.page + ": use the pad's or the keyboard's menu controls (arrows, confirm, back), then re-run" };
+        }
+
+        return { status: YES, detail: actions.total + " on " + ACEUIAppLoader.page + ": " + counted(actions.names)
+            + "; payload values " + actions.payloads.join(", ")
+            + "; number values " + actions.numbers.join(", ")
+            + (actions.more ? " (and more: not all are kept)" : "")
+            + "; fields " + actions.fields.join("/") };
+    };
+
+    /**
+     * How one kind of event repeats: the same action with the same payload and number, so a
+     * press and its release (if the game sends both) are not taken for a repeat. The kind seen
+     * most often is the one reported, with how many gaps were measured, the shortest and the
+     * middle one: a held control that repeats shows as many gaps close to one another.
+     */
+    const repeatCheck = function () {
+        let busiest = "";
+
+        Object.keys(actions.kinds).forEach(function (key) {
+            if (!busiest || actions.kinds[key].count > actions.kinds[busiest].count) { busiest = key; }
+        });
+
+        if (!busiest || !actions.kinds[busiest].gaps.length) {
+            return { status: WARN, detail: "no action seen twice yet: hold an arrow down for a second, then re-run" };
+        }
+
+        const gaps = actions.kinds[busiest].gaps.slice().sort(function (a, b) { return a - b; });
+
+        return { status: YES, detail: busiest + " (action/payload/number) seen " + actions.kinds[busiest].count + " times: "
+            + gaps.length + " gap(s), shortest " + gaps[0] + " ms, middle " + gaps[Math.floor(gaps.length / 2)] + " ms" };
+    };
+
+    const uiActionCheck = function () {
+        if (!actions.uiTotal) {
+            return { status: WARN, detail: "no \"" + UI_ACTION_EVENT + "\" window event yet: the stock page sends one per menu action while its navigation is on" };
+        }
+
+        return { status: YES, detail: actions.uiTotal + ": " + counted(actions.uiNames) };
+    };
+
+    /** The switch the stock navigation looks at before it moves, and its pause and resume. */
+    const stockNavigationCheck = function () {
+        const ui = window.ksUI;
+        const nav = window.SpatialNavigation;
+
+        if (!ui) { return { status: NO, detail: "no ksUI on this page" }; }
+
+        return { status: typeof ui.spatialNavigationActive === "boolean" ? YES : PARTIAL,
+            detail: "ksUI.spatialNavigationActive is " + String(ui.spatialNavigationActive)
+                + "; body class spatialnav " + (document.body && document.body.classList.contains("spatialnav") ? "on" : "off")
+                + "; SpatialNavigation " + (nav ? "pause " + typeof nav.pause + ", resume " + typeof nav.resume + ", move " + typeof nav.move : "not on window") };
+    };
+
+    /** A stock element by its tag: there or not on this page. */
+    const onThisPage = function (tag, what) {
+        return function () {
+            let found = null;
+
+            try { found = document.querySelector(tag); } catch (e) { return { status: NO, detail: "looking threw: " + (e && e.message || e) }; }
+
+            return found
+                ? { status: YES, detail: what + " is on " + ACEUIAppLoader.page }
+                : { status: NO, detail: "no <" + tag + "> on " + ACEUIAppLoader.page };
+        };
+    };
+
+    /** What `engine.on` hands back: the handle a listener is taken off with. */
+    const listenerHandleCheck = function () {
+        const bridge = window.engine;
+
+        if (!bridge || typeof bridge.on !== "function") { return { status: NO, detail: "no engine.on" }; }
+
+        const nothing = function () { return undefined; };
+        let handle = null;
+
+        try {
+            handle = bridge.on(NO_SUCH_EVENT, nothing);
+
+            if (!handle || typeof handle.clear !== "function") {
+                // no handle to take it off with: by name and function, where the engine has that
+                if (typeof bridge.off === "function") { bridge.off(NO_SUCH_EVENT, nothing); }
+
+                return { status: PARTIAL, detail: "engine.on gave back " + (handle === undefined ? "nothing" : typeof handle) + ", with no clear()" };
+            }
+
+            handle.clear();
+
+            return { status: YES, detail: "engine.on gives back a handle with clear(); engine.whenReady is " + (bridge.whenReady && typeof bridge.whenReady.then === "function" ? "a promise" : typeof bridge.whenReady) };
+        } catch (e) {
+            return { status: NO, detail: "threw: " + (e && e.message || e) };
+        }
+    };
+
+    /**
+     * A question to the game and its answer, with one that changes nothing (the list of video
+     * presets, which the loader itself asks at every page load). Two listeners, and the
+     * question asked twice: an answer carries no mark of which question it belongs to, so each
+     * listener hears both answers. That is why only one request of a name can be out at a time.
+     */
+    const asking = { busy: false, stop: null };
+
+    /** Take the question's listeners and timers away now, without an answer: detach does this. */
+    const stopAsking = function () {
+        if (asking.stop) { asking.stop(); }
+    };
+
+    const requestProbe = function (setResult) {
+        const bridge = window.engine;
+
+        if (!bridge || typeof bridge.on !== "function" || typeof bridge.trigger !== "function") { setResult(NO, "no engine to ask"); return; }
+
+        // an answer cannot be told from another of the same name, so a second question while one is out would count the first one's answers
+        if (asking.busy) { setResult(WARN, "the question from the run before is still out: re-run in a moment"); return; }
+
+        const heard = [0, 0];
+        const handles = [];
+        const timers = [];
+        const asked = Date.now();
+        let firstMs = -1;
+        let settled = false;
+        const ask = function () { bridge.trigger("OnUICommand", REQUEST_NAME, { __Type: REQUEST_NAME, version: 0 }); };
+        const tidy = function () {
+            asking.busy = false;
+            asking.stop = null;
+            timers.splice(0).forEach(function (timer) { window.clearTimeout(timer); });
+            handles.splice(0).forEach(function (handle) {
+                if (handle && typeof handle.clear === "function") {
+                    try { handle.clear(); } catch (e) { log("clearing a " + RESPONSE_NAME + " listener threw: " + (e && e.message || e)); }
+                }
+            });
+        };
+        const finishProbe = function () {
+            if (settled) { return; }
+
+            settled = true;
+            tidy();
+
+            if (firstMs < 0) { setResult(WARN, "no " + RESPONSE_NAME + " in " + REQUEST_WAIT_MS + " ms (inconclusive)"); return; }
+
+            const counts = "first answer after " + firstMs + " ms; asked twice, the two listeners heard " + heard[0] + " and " + heard[1];
+
+            if (heard[0] === 2 && heard[1] === 2) { setResult(YES, counts + ": every listener hears every answer of the name"); return; }
+
+            setResult(PARTIAL, counts + ": not the two each that an answer without a mark of its question would give");
+        };
+
+        asking.busy = true;
+        asking.stop = function () {
+            if (settled) { return; }
+
+            settled = true;
+            tidy();
+        };
+
+        try {
+            [0, 1].forEach(function (i) {
+                handles.push(bridge.on(RESPONSE_NAME, function () {
+                    heard[i] += 1;
+
+                    if (firstMs < 0) {
+                        firstMs = Date.now() - asked;
+                        // the second answer is a frame or two behind the first
+                        timers.push(window.setTimeout(finishProbe, REQUEST_SECOND_MS));
+                    }
+                }));
+            });
+            timers.push(window.setTimeout(finishProbe, REQUEST_WAIT_MS));
+            ask();
+            ask();
+        } catch (e) {
+            settled = true;
+            tidy();
+            setResult(NO, "threw: " + (e && e.message || e));
+        }
+    };
+
     // ---- the battery ---------------------------------------------------------------
 
     const CATEGORIES = [
@@ -1291,6 +1764,19 @@ const CapabilitiesProbe = (function () {
             p("HUD (layout store)", "HUD"),
             p("ModelCurrentCar", "ModelCurrentCar"),
             f("Model* globals", modelGlobals)
+        ] },
+        { cat: "Controls, requests & menu actions", checks: [
+            f("element click()", clickMethodCheck),
+            f("MouseEvent constructor", mouseEventCheck),
+            active("press a stock button", "pressing one of the game's own buttons, off screen...", stockPressProbe),
+            f("menu actions", actionsCheck),
+            f("menu action repeat", repeatCheck),
+            f("ui.action window event", uiActionCheck),
+            f("stock navigation switch", stockNavigationCheck),
+            f("stock dialog on this page", onThisPage("ks-modaldialog", "the game's dialog")),
+            f("stock notifications on this page", onThisPage("ks-notificationpanel", "the game's notification panel")),
+            f("engine.on handle", listenerHandleCheck),
+            active("request and answer", "asking the game for its video preset list, twice...", requestProbe)
         ] },
         { cat: "Pointer & screen", checks: [
             f("viewport", viewportCheck),
@@ -2237,7 +2723,7 @@ const CapabilitiesProbe = (function () {
 
     const runAll = function (state) {
         /**
-         * Each run is numbered. Four of these checks are asynchronous and slow on purpose
+         * Each run is numbered. Six of these checks are asynchronous, four of them slow on purpose
          * -- the socket probe waits up to three seconds for a refusal -- so clicking
          * Re-run leaves the previous run's probes in flight. Their callbacks close over
          * this state and would write their old answer into a fresh row, and decrement a
@@ -2442,6 +2928,7 @@ const CapabilitiesProbe = (function () {
         state.bag = ACEUIAppLoader.dom.listeners();
         resetPointer();
         watchPointer(state.bag);
+        watchActions(state);
         buildPointerFixture();
         state.bag.on(root, "click", function (e) { onClick(state, e); });
         state.bag.on(state.search, "input", function () { onSearchChange(state); });
@@ -2493,6 +2980,9 @@ const CapabilitiesProbe = (function () {
         }
 
         removePointerFixture();
+        unwatchActions(state);
+        stopPressing();
+        stopAsking();
 
         // last, and guarded: the final summary walks the models, and a throw there must not leave the
         // listeners and the fixture behind (second review, 2026-09-24)
@@ -2511,6 +3001,11 @@ const CapabilitiesProbe = (function () {
         SETTING_RECORD: SETTING_RECORD,
         SCRATCH_GLOBAL: SCRATCH_GLOBAL,
         pointer: pointer,
+        actions: actions,
+        stockPressProbe: stockPressProbe,
+        requestProbe: requestProbe,
+        pressing: pressing,
+        asking: asking,
         describe: describe,
         recCreate: recCreate,
         recFrame: recFrame

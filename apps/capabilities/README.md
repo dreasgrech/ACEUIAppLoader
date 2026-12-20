@@ -8,7 +8,7 @@ The findings themselves belong in the [`ACEGameInternals`](https://github.com/dr
 
 ## What it probes
 
-Twelve categories, 141 checks:
+Thirteen categories, 152 checks:
 
 - **Language & engine** — WebAssembly (expected absent), `new Function`/eval, async
   functions, Promise, BigInt, Proxy, typed arrays, TextEncoder, `structuredClone`, Intl. Also how a library can keep a global: whether the engine takes a getter and setter on `window` (reads by the bare name included, and assignments that do not throw), and that a strict write to a read-only global does throw. The loader keeps its own name the first way because of the second.
@@ -33,6 +33,7 @@ Twelve categories, 141 checks:
   `customElements`, `getComputedStyle`, `matchMedia`. Also `document.currentScript` as the probe's own file runs: whether a script the loader added can be told while it runs.
 - **Input & events** — `PointerEvent`, `KeyboardEvent`, `WheelEvent`, `TouchEvent`,
   `EventTarget`, `navigator.getGamepads` and `Gamepad`.
+- **Controls, requests & menu actions** — what an app needs before it presses one of the game's own controls from code, asks the game a question, or lets a pad drive its panel. Whether elements have `click()` and a `MouseEvent` can be made; an active check that makes one of the game's own buttons off screen and presses it three ways (a `click` event, the `sn:enter-down` event the pad's confirm sends, and `click()`), silently; counters for the game's menu actions (`UIExInputsAction`: which arrive on this page, with what payloads, and how fast a held control repeats) and for the stock page's own `ui.action` event; the switch the stock navigation looks at; whether the game's dialog and notification panel are on this page; what `engine.on` hands back; and an active request for the video preset list, asked twice with two listeners, which shows whether every listener hears every answer of a name (the game's protocol has no mark tying an answer to its question). Use the menu controls, then Re-run, to fill the counters.
 - **Pointer & screen** — the viewport in css px, px per rem (`window.FontSize`, written by the stock `resize()`), `window.screen` and `devicePixelRatio`, whether the HUD has hidden the cursor right now, and counters the probe fills from the moment it attaches: mousemove (last and highest x), the pointer at the right edge, window `blur`/`focus`, `mouseleave` and `mouseout` on the document, `e.buttons` on a press, the right button and `contextmenu`, and a hit test of an inline `pointer-events: none`. See below for how to read them.
 - **Gameface bridge & telemetry** — `window.engine` and its `on`/`off`/`trigger`/
   `call`/`BindingsReady`, `cohtml`, and a scan of the `Model*` telemetry globals the
@@ -86,13 +87,15 @@ live once they are known.
 
 ### Safety of the active probes
 
-Four checks do more than test for a global's presence: they exercise it. All are
+Six checks do more than test for a global's presence: they exercise it. Four are
 deliberately harmless — a `fetch` of a local `data:` URI (no network, no loose-file
 lookup — which would crash the game — just an in-memory string), a `Worker` loaded
 from a `Blob` URL that doubles a number and is terminated immediately, and a WebSocket
 and an XMLHttpRequest aimed at the loopback address, which nothing answers. Each runs
 behind a timeout and reports `warn` rather than hanging if the engine never answers,
 so the probe can never wedge the HUD.
+
+The other two talk to the game itself, and change nothing in it. One makes a stock button off screen, presses it and removes it, with the button's sound kept quiet; if the sound cannot be kept quiet the button is not pressed, and the row says so. The other asks for the list of video presets, a question the loader itself asks at every page load, and takes its listeners off again whether or not an answer comes.
 
 ## Recording the HUD models
 
