@@ -540,11 +540,26 @@
             eq(CapabilitiesProbe.pressing.length, 1, "known to the probe, so a detach can take it away");
             fireTimers();
             eq(said.length, 1); eq(said[0].status, "yes");
-            eq(said[0].detail, "click event: pressed; sn:enter-down event: pressed; click(): pressed");
+            eq(said[0].detail, "click event: pressed; sn:enter-down event: pressed; click(): pressed; dom.press: pressed");
             eq(stockButton.sounds, 0, "the button's sound was kept quiet");
             eq(window.ksUI.Audio, audio, "and the game's sound call is back in its place");
             eq(document.querySelectorAll("ks-btnbasic").length, 0, "the button is gone");
             eq(CapabilitiesProbe.pressing.length, 0);
+
+            // the loader's own press call saying it pressed where nothing was: said, as partial
+            const realPress = ACEUIAppLoader.dom.press;
+            let again = null;
+
+            ACEUIAppLoader.dom.press = function () { return true; };
+            try { again = settle(CapabilitiesProbe.stockPressProbe); fireTimers(); } finally { ACEUIAppLoader.dom.press = realPress; }
+            eq(again[0].status, "partial");
+            eq(again[0].detail, "click event: pressed; sn:enter-down event: pressed; click(): pressed; dom.press: nothing");
+
+            // a loader without the call: the row is as it was before the call existed
+            ACEUIAppLoader.dom.press = undefined;
+            try { again = settle(CapabilitiesProbe.stockPressProbe); fireTimers(); } finally { ACEUIAppLoader.dom.press = realPress; }
+            eq(again[0].status, "yes");
+            eq(again[0].detail, "click event: pressed; sn:enter-down event: pressed; click(): pressed; dom.press: not in this loader");
         });
     });
 
@@ -556,12 +571,12 @@
                 // a button that takes the pad's confirm but not a click: partial, and it says which
                 stockButton.click = false;
                 said = settle(CapabilitiesProbe.stockPressProbe); fireTimers();
-                eq(said[0].status, "partial"); eq(said[0].detail, "click event: nothing; sn:enter-down event: pressed; click(): nothing");
+                eq(said[0].status, "partial"); eq(said[0].detail, "click event: nothing; sn:enter-down event: pressed; click(): nothing; dom.press: nothing");
                 // one that takes neither: it may only not have been ready yet
                 stockButton.enter = false;
                 said = settle(CapabilitiesProbe.stockPressProbe); fireTimers();
                 eq(said[0].status, "warn");
-                eq(said[0].detail, "click event: nothing; sn:enter-down event: nothing; click(): nothing (inconclusive: it may not have been ready 400 ms after it was made; re-run)");
+                eq(said[0].detail, "click event: nothing; sn:enter-down event: nothing; click(): nothing; dom.press: nothing (inconclusive: it may not have been ready 400 ms after it was made; re-run)");
                 eq(document.querySelectorAll("ks-btnbasic").length, 0);
             } finally { stockButton.click = true; stockButton.enter = true; }
 
@@ -570,7 +585,7 @@
             window.MouseEvent = function () { throw new Error("no MouseEvent here"); };
             try { said = settle(CapabilitiesProbe.stockPressProbe); fireTimers(); } finally { window.MouseEvent = RealMouseEvent; }
             eq(said[0].status, "partial");
-            eq(said[0].detail, "click event: threw no MouseEvent here; sn:enter-down event: pressed; click(): pressed");
+            eq(said[0].detail, "click event: threw no MouseEvent here; sn:enter-down event: pressed; click(): pressed; dom.press: threw it answered false");
             eq(window.ksUI.Audio, audio, "the sound call is back after a press that threw");
             eq(document.querySelectorAll("ks-btnbasic").length, 0);
             eq(stockButton.sounds, 0, "still not a sound");
@@ -587,7 +602,7 @@
 
             fireTimers();
             eq(said[0].status, "warn");
-            eq(said[0].detail, "the button's sound could not be kept quiet, so it was not pressed (click event: not pressed; sn:enter-down event: not pressed; click(): not pressed)");
+            eq(said[0].detail, "the button's sound could not be kept quiet, so it was not pressed (click event: not pressed; sn:enter-down event: not pressed; click(): not pressed; dom.press: not pressed)");
             eq(stockButton.sounds, 0, "and it was not heard");
             eq(document.querySelectorAll("ks-btnbasic").length, 0);
         });
@@ -880,7 +895,258 @@
         });
     });
 
-    H.finish();
+    /** Run `run` with timers captured, keeping the ones already captured. */
+    const capturing = function (run) {
+        const real = window.setTimeout;
+
+        window.setTimeout = function (fn, ms) { captured.push({ fn: fn, ms: ms }); return captured.length; };
+        try { return run(); } finally { window.setTimeout = real; }
+    };
+    /** An engine that hands an answer round as the game's script does: through the list as it stands and as it changes. */
+    const makeLiveEngine = function () {
+        const made = makeEngine();
+
+        made.engine.trigger = function (channel, name, payload) {
+            made.sent.push([channel, name, JSON.stringify(payload)]);
+
+            if (!made.answering) { return; }
+
+            made.listeners.forEach(function (l) {
+                if (l.name === "SettingsResponseVideoPresetList") { l.fn({ response: "OK", filenames: [] }); }
+            });
+        };
+
+        return made;
+    };
+
+    t("taking a listener off: what the counts say, with an engine that is disturbed by it and one that is not", function () {
+        const A = CapabilitiesProbe.asking;
+        const play = function (game) {
+            let said = null;
+
+            withGlobals({ engine: game.engine }, function () {
+                said = settle(CapabilitiesProbe.listenerClearProbe);
+                eq(game.sent.length, 1, "asked once so far");
+                eq(said.length, 0);
+                eq(captured.map(function (timer) { return timer.ms; }).join(","), "3000,500", "the whole wait, and the short one before the second question");
+                eq(A.busy, true);
+                capturing(function () { captured[1].fn(); });
+                eq(game.sent.length, 2, "asked a second time once the first answer was in");
+                eq(captured.length, 3); eq(captured[2].ms, 500);
+                capturing(function () { captured[2].fn(); });
+            });
+            eq(A.busy, false);
+
+            if (game.handles) { eq(game.listeners.length, 0, "every listener is off again"); }
+
+            captured.length = 0;
+
+            return said;
+        };
+
+        withGlobals({ engine: undefined }, function () {
+            const said = settle(CapabilitiesProbe.listenerClearProbe);
+
+            eq(said[0].status, "no"); eq(said[0].detail, "no engine to ask");
+        });
+
+        // an engine that goes through a copy of its list: nobody is disturbed
+        let said = play(makeEngine());
+        eq(said.length, 1); eq(said[0].status, "yes");
+        eq(said[0].detail, "asked twice. Taken off beforehand: heard 0; takes itself off at the first answer: heard 1; the listener after it: 2; the last: 2. "
+            + "clear() takes off that listener only, and one taken off during an answer disturbs no other");
+
+        // the game's script, as read: the listener after the leaver misses the answer the leaver left in
+        said = play(makeLiveEngine());
+        eq(said[0].status, "partial");
+        eq(said[0].detail, "asked twice. Taken off beforehand: heard 0; takes itself off at the first answer: heard 1; the listener after it: 1; the last: 2. "
+            + "clear() takes off that listener only, but the listener after one that leaves during an answer misses that answer");
+
+        // an engine whose handle takes nothing off: a no
+        const deaf = makeEngine();
+        deaf.handles = false;
+        said = play(deaf);
+        eq(said[0].status, "no");
+        ok(said[0].detail.indexOf("Taken off beforehand: heard 2; takes itself off at the first answer: heard 2;") > 0, said[0].detail);
+        ok(/clear\(\) did not take a listener off$/.test(said[0].detail), said[0].detail);
+        deaf.listeners.length = 0;
+
+        // a game that does not answer: inconclusive after the whole wait, and tidied up
+        const silent = makeEngine();
+        silent.answering = false;
+        withGlobals({ engine: silent.engine }, function () {
+            const none = settle(CapabilitiesProbe.listenerClearProbe);
+
+            eq(captured.length, 1); eq(captured[0].ms, 3000);
+            fireTimers();
+            eq(none.length, 1); eq(none[0].status, "warn"); eq(none[0].detail, "no SettingsResponseVideoPresetList in 3000 ms (inconclusive)");
+            eq(silent.listeners.length, 0); eq(A.busy, false);
+        });
+
+        // an engine that throws when asked: a no, with nothing left behind
+        const broken = makeEngine();
+        broken.engine.trigger = function () { throw new Error("not bound yet"); };
+        withGlobals({ engine: broken.engine }, function () {
+            const none = settle(CapabilitiesProbe.listenerClearProbe);
+
+            eq(none.length, 1); eq(none[0].status, "no"); eq(none[0].detail, "threw: not bound yet");
+            eq(broken.listeners.length, 0); eq(A.busy, false);
+            eq(captured.length, 1, "the one timer it set");
+            captured.length = 0;
+        });
+    });
+
+    t("the rows that ask the same question take turns, give up after a while, and stop waiting at detach", function () {
+        const A = CapabilitiesProbe.asking;
+        const game = makeEngine();
+
+        withGlobals({ engine: game.engine }, function () {
+            A.busy = true;
+            try {
+                const said = settle(CapabilitiesProbe.listenerClearProbe);
+
+                eq(game.sent.length, 0, "nothing asked while another row's question is out");
+                eq(game.listeners.length, 0);
+                eq(captured.length, 1); eq(captured[0].ms, 200, "it looks again shortly");
+                eq(A.waiting.length, 1);
+                // still out, look after look: it gives up and says so
+                let looks = 0;
+                while (said.length === 0 && looks < 100) {
+                    const timer = captured.shift();
+
+                    looks += 1;
+                    capturing(timer.fn);
+                }
+                eq(looks, 40, "8000 ms of looks, 200 ms apart");
+                eq(said[0].status, "warn"); eq(said[0].detail, "another row's question was still out after 8000 ms: re-run in a moment");
+                eq(A.waiting.length, 0); eq(captured.length, 0);
+
+                // the other one finishes: the next look goes ahead
+                const second = settle(CapabilitiesProbe.listenerClearProbe);
+                A.busy = false;
+                capturing(captured.shift().fn);
+                eq(game.sent.length, 1, "asked");
+                eq(A.busy, true, "and now it is the one that is out");
+                eq(second.length, 0);
+                capturing(function () { captured[1].fn(); });
+                capturing(function () { captured[2].fn(); });
+                eq(second.length, 1); eq(second[0].status, "yes");
+                captured.length = 0;
+
+                // waiting its turn when the app is detached: the look is called off
+                A.busy = true;
+                const realClear = window.clearTimeout;
+                const clearedTimers = [];
+                const third = settle(CapabilitiesProbe.listenerClearProbe);
+                const rootT = document.createElement("div");
+
+                rootT.id = "capabilitiesT"; document.getElementById("center").appendChild(rootT);
+                const stateT = withGlobals({ engine: undefined }, function () { return CapabilitiesProbe.attach(rootT); });
+                window.clearTimeout = function (id) { clearedTimers.push(id); };
+                try { CapabilitiesProbe.detach(stateT); } finally { window.clearTimeout = realClear; rootT.remove(); }
+                eq(A.waiting.length, 0);
+                ok(clearedTimers.indexOf(1) >= 0, "its timer was called off: " + clearedTimers.join(","));
+                eq(third.length, 0, "and it said nothing");
+                captured.length = 0;
+            } finally { A.busy = false; }
+        });
+    });
+
+    t("game.request row: without the call, without an engine", function () {
+        const had = ACEUIAppLoader.game;
+
+        ACEUIAppLoader.game = undefined;
+        try {
+            const said = settle(CapabilitiesProbe.loaderRequestProbe);
+
+            eq(said[0].status, "warn"); eq(said[0].detail, "this loader has no game.request");
+        } finally { ACEUIAppLoader.game = had; }
+        withGlobals({ engine: undefined }, function () {
+            const said = settle(CapabilitiesProbe.loaderRequestProbe);
+
+            eq(said[0].status, "no"); eq(said[0].detail, "no engine to ask");
+        });
+    });
+
+    t("game.request row: what the two answers say", function () {
+        const V = CapabilitiesProbe.loaderRequestVerdict;
+
+        eq(V([1, 2], [4, 9], 2, [true, true]).status, "yes");
+        eq(V([1, 2], [4, 9], 2, [true, true]).detail, "asked twice at once: answered after 4 and 9 ms, in the order asked; another listener for the answer heard 2; game.ok says true and true");
+        eq(V([2, 1], [4, 9], 2, [true, true]).status, "partial", "answered the wrong way round");
+        ok(V([2, 1], [4, 9], 2, [true, true]).detail.indexOf("NOT in the order asked") > 0);
+        eq(V([1, 2], [4, 9], 1, [true, true]).status, "partial", "the other listener missed an answer");
+        eq(V([1, 2], [4, 9], 3, [true, true]).status, "partial", "or heard one too many");
+    });
+
+    /** The game.request row answers through promises: these cases wait for it, with the page's real timers. */
+    const waitFor = function (said) {
+        return new Promise(function (resolve) {
+            const began = Date.now();
+            const look = function () {
+                if (said.length || Date.now() - began > 4000) { resolve(); return; }
+
+                window.setTimeout(look, 10);
+            };
+
+            look();
+        });
+    };
+    const askThroughLoader = async function () {
+        const A = CapabilitiesProbe.asking;
+        const results = {};
+        const play = async function (game) {
+            const hadEngine = window.engine;
+            const said = [];
+
+            window.engine = game.engine;
+            try {
+                // whether the question is still marked as out is read at the moment the row answers: a probe this page
+                // attached earlier may run its battery again on a real timer while these cases wait, and mark it anew
+                CapabilitiesProbe.loaderRequestProbe(function (status, detail) { said.push({ status: status, detail: detail, busy: A.busy }); });
+                await waitFor(said);
+                // the second request leaves its line a turn after its answer
+                await new Promise(function (resolve) { window.setTimeout(resolve, 20); });
+            } finally { window.engine = hadEngine; }
+
+            return said;
+        };
+        const fine = makeEngine();
+        const broken = makeEngine();
+
+        // The probes this page attached at its start run on the page's real timers and take their turns with the
+        // same question: until here the page was over before they mattered. Stop them, as a detach would.
+        A.waiting.splice(0).forEach(function (slot) { window.clearTimeout(slot.timer); });
+
+        if (A.stop) { A.stop(); }
+
+        results.fine = await play(fine);
+        results.fineSent = fine.sent.length;
+        results.fineLeft = fine.cleared.filter(function (name) { return name === "SettingsResponseVideoPresetList"; }).length;
+        broken.engine.trigger = function () { throw new Error("not bound yet"); };
+        results.broken = await play(broken);
+        results.brokenLeft = broken.cleared.filter(function (name) { return name === "SettingsResponseVideoPresetList"; }).length;
+        results.pending = ACEUIAppLoader.game.pending();
+
+        return results;
+    };
+
+    askThroughLoader().then(function (r) {
+        t("game.request row: two requests at once are answered in order while another listener hears both; a failure is a no with its code", function () {
+            eq(r.fine.length, 1, "said once");
+            eq(r.fine[0].status, "yes");
+            ok(/^asked twice at once: answered after \d+ and \d+ ms, in the order asked; another listener for the answer heard 2; game\.ok says true and true$/.test(r.fine[0].detail), r.fine[0].detail);
+            ok(r.fineSent >= 2, "both requests went out (a battery run by a probe attached earlier on this page may add its own): " + r.fineSent);
+            ok(r.fineLeft >= 3, "the two requests' listeners and the row's own were taken off (a battery run by a probe attached earlier may add to the count): " + r.fineLeft);
+            eq(r.fine[0].busy, false, "the row's question is no longer out when it answers");
+            eq(r.broken.length, 1); eq(r.broken[0].status, "no");
+            eq(r.broken[0].detail, "game.request failed (engine): Error: not bound yet");
+            ok(r.brokenLeft >= 2, "the failed request's listener and the row's own were taken off: " + r.brokenLeft); eq(r.broken[0].busy, false, "nor is the failed one");
+            eq(r.pending, 0, "and nothing is left in the loader's lines");
+        });
+    }, function (e) {
+        t("game.request row: the cases ran to their end", function () { throw e; });
+    }).then(function () { H.finish(); });
 }());
 </script>
 </body>

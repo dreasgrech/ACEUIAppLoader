@@ -1168,6 +1168,8 @@ const CapabilitiesProbe = (function () {
     const RESPONSE_NAME = "SettingsResponseVideoPresetList";
     const REQUEST_WAIT_MS = 3000;
     const REQUEST_SECOND_MS = 500;
+    const TURN_POLL_MS = 200;
+    const TURN_WAIT_MS = 8000;
     const NO_SUCH_EVENT = "CapabilitiesProbeNoSuchEvent";
 
     const clickMethodCheck = function () {
@@ -1281,15 +1283,21 @@ const CapabilitiesProbe = (function () {
                 const byClickEvent = quietly(function () { button.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
                 const byEnter = quietly(function () { button.dispatchEvent(new CustomEvent(ENTER_EVENT, { bubbles: true })); });
                 const byMethod = typeof button.click === "function" ? quietly(function () { button.click(); }) : "no click()";
+                // the loader's own call for this, where the loader has it
+                const loaderPress = ACEUIAppLoader.dom && typeof ACEUIAppLoader.dom.press === "function" ? ACEUIAppLoader.dom.press : null;
+                const byLoader = loaderPress ? quietly(function () {
+                    if (loaderPress(button) !== true) { throw new Error("it answered false"); }
+                }) : "not in this loader";
                 const some = byEnter === "pressed" || byMethod === "pressed";
 
-                detail = "click event: " + byClickEvent + "; " + ENTER_EVENT + " event: " + byEnter + "; click(): " + byMethod;
+                detail = "click event: " + byClickEvent + "; " + ENTER_EVENT + " event: " + byEnter + "; click(): " + byMethod + "; dom.press: " + byLoader;
 
                 if (!unheard) {
                     status = WARN;
                     detail = "the button's sound could not be kept quiet, so it was not pressed (" + detail + ")";
                 } else if (byClickEvent === "pressed") {
-                    status = YES;
+                    // the loader's call sends that same event: one that pressed nothing where the event did is worth a look
+                    status = loaderPress && byLoader !== "pressed" ? PARTIAL : YES;
                 } else if (some) {
                     status = PARTIAL;
                 } else {
@@ -1544,11 +1552,37 @@ const CapabilitiesProbe = (function () {
      * question asked twice: an answer carries no mark of which question it belongs to, so each
      * listener hears both answers. That is why only one request of a name can be out at a time.
      */
-    const asking = { busy: false, stop: null };
+    const asking = { busy: false, stop: null, waiting: [] };
 
     /** Take the question's listeners and timers away now, without an answer: detach does this. */
     const stopAsking = function () {
+        asking.waiting.splice(0).forEach(function (slot) { window.clearTimeout(slot.timer); });
+
         if (asking.stop) { asking.stop(); }
+    };
+
+    /**
+     * Run `go` once no other row's question is out. The rows below ask the same question as the
+     * one above, and an answer cannot be told from another of its name, so they take turns.
+     */
+    const inTurn = function (setResult, go) {
+        const slot = { timer: 0 };
+        let waited = 0;
+        const look = function () {
+            const at = asking.waiting.indexOf(slot);
+
+            if (at >= 0) { asking.waiting.splice(at, 1); }
+
+            if (!asking.busy) { go(); return; }
+
+            if (waited >= TURN_WAIT_MS) { setResult(WARN, "another row's question was still out after " + TURN_WAIT_MS + " ms: re-run in a moment"); return; }
+
+            waited += TURN_POLL_MS;
+            slot.timer = window.setTimeout(look, TURN_POLL_MS);
+            asking.waiting.push(slot);
+        };
+
+        look();
     };
 
     const requestProbe = function (setResult) {
@@ -1619,6 +1653,199 @@ const CapabilitiesProbe = (function () {
             tidy();
             setResult(NO, "threw: " + (e && e.message || e));
         }
+    };
+
+    /**
+     * Taking a listener off. Four listeners for the answer, in this order: one taken off before
+     * anything is asked, one that takes itself off the moment it hears the first answer, and two
+     * that only count. The question is asked twice, the second time once the first answer is in.
+     *
+     * Two things are read from the counts. Whether `clear()` on one listener of several takes
+     * off that one and no other. And what taking a listener off does to an answer that is being
+     * handed round at that moment: the engine's script goes through the listeners as a list, so
+     * the one after the leaver may miss that answer. The loader's `game.request` is built not
+     * to do that; this row says whether it would have mattered.
+     */
+    const listenerClearProbe = function (setResult) {
+        const bridge = window.engine;
+
+        if (!bridge || typeof bridge.on !== "function" || typeof bridge.trigger !== "function") { setResult(NO, "no engine to ask"); return; }
+
+        inTurn(setResult, function () {
+            const heard = { cleared: 0, leaver: 0, next: 0, last: 0 };
+            const handles = [];
+            const timers = [];
+            let rounds = 0;         // answers seen to begin: 0, 1 or 2
+            let roundOpen = false;  // an answer of the current question has been heard
+            let settled = false;
+            const ask = function () {
+                roundOpen = false;
+                bridge.trigger("OnUICommand", REQUEST_NAME, { __Type: REQUEST_NAME, version: 0 });
+            };
+            const clearHandle = function (handle) {
+                if (handle && typeof handle.clear === "function") {
+                    try { handle.clear(); } catch (e) { log("clearing a " + RESPONSE_NAME + " listener threw: " + (e && e.message || e)); }
+                }
+            };
+            const tidy = function () {
+                asking.busy = false;
+                asking.stop = null;
+                timers.splice(0).forEach(function (timer) { window.clearTimeout(timer); });
+                handles.splice(0).forEach(clearHandle);
+            };
+            const finishProbe = function () {
+                if (settled) { return; }
+
+                settled = true;
+                tidy();
+
+                if (rounds === 0) { setResult(WARN, "no " + RESPONSE_NAME + " in " + REQUEST_WAIT_MS + " ms (inconclusive)"); return; }
+
+                const counts = "asked " + (rounds > 1 ? "twice" : "twice, answered once") + ". Taken off beforehand: heard " + heard.cleared
+                    + "; takes itself off at the first answer: heard " + heard.leaver + "; the listener after it: " + heard.next + "; the last: " + heard.last;
+
+                if (heard.cleared !== 0 || heard.leaver > 1) { setResult(NO, counts + ". clear() did not take a listener off"); return; }
+
+                if (rounds < 2) { setResult(WARN, counts + " (inconclusive: re-run)"); return; }
+
+                if (heard.leaver === 1 && heard.next === 2 && heard.last === 2) { setResult(YES, counts + ". clear() takes off that listener only, and one taken off during an answer disturbs no other"); return; }
+
+                if (heard.leaver === 1 && heard.next === 1 && heard.last === 2) { setResult(PARTIAL, counts + ". clear() takes off that listener only, but the listener after one that leaves during an answer misses that answer"); return; }
+
+                setResult(PARTIAL, counts + ". Not a pattern this row knows");
+            };
+            /** The first hearing of each question's answer moves things on: the second question, then the end. */
+            const answerBegan = function () {
+                if (roundOpen) { return; }
+
+                roundOpen = true;
+                rounds += 1;
+                timers.push(window.setTimeout(rounds === 1 ? function () {
+                    try { ask(); } catch (e) { log("asking a second time threw: " + (e && e.message || e)); finishProbe(); }
+                } : finishProbe, REQUEST_SECOND_MS));
+            };
+            const counting = function (who) {
+                return function () {
+                    heard[who] += 1;
+                    answerBegan();
+                };
+            };
+
+            asking.busy = true;
+            asking.stop = function () {
+                if (settled) { return; }
+
+                settled = true;
+                tidy();
+            };
+
+            try {
+                const cleared = bridge.on(RESPONSE_NAME, counting("cleared"));
+                let leaver = null;
+
+                handles.push(cleared);
+                leaver = bridge.on(RESPONSE_NAME, function () {
+                    heard.leaver += 1;
+                    clearHandle(leaver);
+                    answerBegan();
+                });
+                handles.push(leaver);
+                handles.push(bridge.on(RESPONSE_NAME, counting("next")));
+                handles.push(bridge.on(RESPONSE_NAME, counting("last")));
+                clearHandle(cleared);
+                timers.push(window.setTimeout(finishProbe, REQUEST_WAIT_MS));
+                ask();
+            } catch (e) {
+                settled = true;
+                tidy();
+                setResult(NO, "threw: " + (e && e.message || e));
+            }
+        });
+    };
+
+    /**
+     * The loader's own `game.request`, with the same harmless question, asked twice in the same
+     * breath while a listener of this row's own listens for the answer as well -- as the game's
+     * page or another app might. Both requests should be answered, in the order asked, and the
+     * other listener should hear both answers.
+     */
+    /** What the two answers say: yes when they came in the order asked and the other listener heard both. */
+    const loaderRequestVerdict = function (order, times, others, oks) {
+        const inOrder = order.join(",") === "1,2";
+        const detail = "asked twice at once: answered after " + times[0] + " and " + times[1] + " ms, " + (inOrder ? "in the order asked" : "NOT in the order asked")
+            + "; another listener for the answer heard " + others + "; game.ok says " + oks.join(" and ");
+
+        return { status: inOrder && others === 2 ? YES : PARTIAL, detail: detail };
+    };
+
+    const loaderRequestProbe = function (setResult) {
+        const game = ACEUIAppLoader.game;
+
+        if (!game || typeof game.request !== "function") { setResult(WARN, "this loader has no game.request"); return; }
+
+        if (!game.available()) { setResult(NO, "no engine to ask"); return; }
+
+        inTurn(setResult, function () {
+            const began = Date.now();
+            const order = [];
+            const times = [];
+            let others = 0;
+            let handle = null;
+            let settled = false;
+            const tidy = function () {
+                asking.busy = false;
+                asking.stop = null;
+
+                if (handle && typeof handle.clear === "function") {
+                    try { handle.clear(); } catch (e) { log("clearing a " + RESPONSE_NAME + " listener threw: " + (e && e.message || e)); }
+                }
+
+                handle = null;
+            };
+            const one = function (which) {
+                return game.request(REQUEST_NAME, { version: 0 }, { timeoutMs: REQUEST_WAIT_MS }).then(function (answer) {
+                    order.push(which);
+                    times.push(Date.now() - began);
+
+                    return game.ok(answer);
+                });
+            };
+
+            asking.busy = true;
+            asking.stop = function () {
+                if (settled) { return; }
+
+                settled = true;
+                tidy();
+            };
+
+            try {
+                handle = window.engine.on(RESPONSE_NAME, function () { others += 1; });
+            } catch (e) {
+                settled = true;
+                tidy();
+                setResult(NO, "threw: " + (e && e.message || e));
+
+                return;
+            }
+
+            Promise.all([one(1), one(2)]).then(function (oks) {
+                if (settled) { return; }
+
+                settled = true;
+                tidy();
+
+                const verdict = loaderRequestVerdict(order, times, others, oks);
+
+                setResult(verdict.status, verdict.detail);
+            }, function (error) {
+                if (settled) { return; }
+
+                settled = true;
+                tidy();
+                setResult(NO, "game.request failed (" + (error && error.code) + "): " + (error && error.message || error));
+            });
+        });
     };
 
     // ---- the battery ---------------------------------------------------------------
@@ -1776,7 +2003,9 @@ const CapabilitiesProbe = (function () {
             f("stock dialog on this page", onThisPage("ks-modaldialog", "the game's dialog")),
             f("stock notifications on this page", onThisPage("ks-notificationpanel", "the game's notification panel")),
             f("engine.on handle", listenerHandleCheck),
-            active("request and answer", "asking the game for its video preset list, twice...", requestProbe)
+            active("request and answer", "asking the game for its video preset list, twice...", requestProbe),
+            active("taking a listener off", "four listeners, one taken off beforehand and one during the answer...", listenerClearProbe),
+            active("game.request", "asking twice at once through the loader...", loaderRequestProbe)
         ] },
         { cat: "Pointer & screen", checks: [
             f("viewport", viewportCheck),
@@ -3004,6 +3233,9 @@ const CapabilitiesProbe = (function () {
         actions: actions,
         stockPressProbe: stockPressProbe,
         requestProbe: requestProbe,
+        listenerClearProbe: listenerClearProbe,
+        loaderRequestProbe: loaderRequestProbe,
+        loaderRequestVerdict: loaderRequestVerdict,
         pressing: pressing,
         asking: asking,
         describe: describe,
