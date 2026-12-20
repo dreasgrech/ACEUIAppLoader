@@ -25,6 +25,7 @@ import check_ingame_log  # noqa: E402
 import check_with as cw  # noqa: E402
 import headless  # noqa: E402
 import install_app  # noqa: E402
+import loader_version  # noqa: E402
 import pack_kspkg as pk  # noqa: E402
 import post_update  # noqa: E402
 import release  # noqa: E402
@@ -553,6 +554,78 @@ class RepadMainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([r[0] for r in rebuilt], ["A.kspkg", "B.kspkg"], "each pass rebuilds what lost in the one before")
         self.assertIn("Still losing after 2 pass(es): A.kspkg", printed)
+
+
+class LoaderVersionTests(unittest.TestCase):
+    BOOT = ("/* ACEUIAppLoader 0.29.1 -- the library, loaded by our copy of hud.html.\n   Does nothing ... */\n(function () {\n"
+            "    const there = window.ACEUIAppLoader;\n\n"
+            'ACEUIAppLoader.builtFor = "0.10.2+release.122";\n\n/* which way in this copy is */\nACEUIAppLoader.via = "page";\n\n'
+            "ACEUIAppLoader.records = 96;\n}());\n")
+
+    def test_the_bootstrap_text_gives_the_version_the_game_build_and_the_record_count(self):
+        self.assertEqual(loader_version.identify_text(self.BOOT), {"version": "0.29.1", "game": "0.10.2+release.122", "records": 96})
+        self.assertEqual(loader_version.identify_text("/* ACEUIAppLoader 0.24.0 -- the library\n(function () {\n}());\n"),
+                         {"version": "0.24.0", "game": None, "records": None}, "a build with no stamps still says its version")
+        self.assertEqual(loader_version.identify_text(self.BOOT.replace("0.29.1", "10.2.31"))["version"], "10.2.31")
+        twice = self.BOOT + 'ACEUIAppLoader.builtFor = "0.11.0+release.9";\nACEUIAppLoader.records = 32;\n'
+        self.assertEqual(loader_version.identify_text(twice)["game"], "0.11.0+release.9", "the last stamp is the one in force")
+        self.assertEqual(loader_version.identify_text(twice)["records"], 32)
+        text = 'const x = "ACEUIAppLoader.records = 5;";  ACEUIAppLoader.builtFor = "nope";\n'
+        self.assertEqual(loader_version.identify_text("/* ACEUIAppLoader 1.0.0 -- x\n" + text), {"version": "1.0.0", "game": None, "records": None},
+                         "only a stamp on a line of its own counts")
+
+    def test_anything_else_is_not_a_loader(self):
+        for text in ("", " " + self.BOOT, "\ufeff" + self.BOOT, "// ACEUIAppLoader 0.29.1 -- x", "/* ACEUIAppLoader 0.29 -- x",
+                     "/* ACEUIAppLoader v0.29.1 -- x", "/* Paddock EVO: caricatore delle app\nwindow.ACEUIAppLoader = L;",
+                     "(function () {\n/* ACEUIAppLoader 0.29.1 -- later in the file */"):
+            self.assertIsNone(loader_version.identify_text(text), repr(text[:40]))
+
+    def test_a_package_or_a_release_zip_is_read_through_its_bootstrap_file(self):
+        asked = []
+
+        def extract(package, path):
+            asked.append((os.path.basename(package), path))
+            if os.path.basename(package) == "Other.kspkg":
+                raise FileNotFoundError(path)
+            if os.path.basename(package) == "Empty.kspkg":
+                return b""
+            return self.BOOT.encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(loader_version.kspkg, "extract", extract):
+            package = write(os.path.join(tmp, "ACEUIAppLoader.kspkg"), b"x")
+            self.assertEqual(loader_version.identify(package)["version"], "0.29.1")
+            self.assertEqual(asked[-1], ("ACEUIAppLoader.kspkg", bl.BOOT_PATH), "the one file, by the path the build writes it to")
+            archive = os.path.join(tmp, "ACEUIAppLoader-0.29.1-game.zip")
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr(cw.ZIP_MEMBER, b"package bytes")
+            self.assertEqual(loader_version.identify(archive), {"version": "0.29.1", "game": "0.10.2+release.122", "records": 96})
+            self.assertEqual(asked[-1][0], cw.LOADER_NAME, "the package inside the zip")
+            self.assertIsNone(loader_version.identify(write(os.path.join(tmp, "Other.kspkg"))), "a package without the file")
+            self.assertIsNone(loader_version.identify(write(os.path.join(tmp, "Empty.kspkg"))), "or with nothing in it")
+
+    def test_the_command_says_which_loader_or_why_not(self):
+        found = {"version": "0.29.1", "game": "0.10.2+release.122", "records": 96}
+        self.assertEqual(loader_version.describe(found), "ACE UI App Loader 0.29.1, for game 0.10.2+release.122, 96 table record(s) per replaced file")
+        self.assertEqual(loader_version.describe({"version": "0.24.0", "game": None, "records": None}),
+                         "ACE UI App Loader 0.24.0, for game (not stamped), an unstated number of table record(s) per replaced file")
+
+        for argv in (["a", "b"], ["--help"]):
+            code, printed = quiet(loader_version.main, argv)
+            self.assertEqual(code, 1)
+            self.assertIn("Usage:", printed)
+        with tempfile.TemporaryDirectory() as tmp:
+            code, printed = quiet(loader_version.main, [os.path.join(tmp, "none.kspkg")])
+            self.assertEqual((code, printed.split(":")[0]), (1, "not found"))
+            package = write(os.path.join(tmp, "ACEUIAppLoader.kspkg"), b"x")
+            with mock.patch.object(loader_version, "identify", return_value=None):
+                code, printed = quiet(loader_version.main, [package])
+            self.assertEqual(code, 1)
+            self.assertIn("is not a loader package", printed)
+            with mock.patch.object(loader_version, "identify", return_value=found) as identify, \
+                    mock.patch.dict(os.environ, {"ACE_MODS_DIR": tmp}):
+                code, printed = quiet(loader_version.main, [])
+            self.assertEqual((code, printed.strip()), (0, loader_version.describe(found)))
+            identify.assert_called_once_with(package)
 
 
 class RunTestsTests(unittest.TestCase):

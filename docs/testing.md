@@ -41,7 +41,7 @@ Nothing here proves Cohtml compatibility. It exercises logic deterministically; 
 | `tests/test_check_with.py` | `check_with.py`: who ends up with each file when another mod's package sits beside the loader, with synthetic packages |
 | `tests/test_check_ingame_log.py` | the in-game smoke test's verdicts, against synthetic game logs |
 | `tests/test_appkit.py` | that `new_app.py` output passes the kit, and that the kit catches legacy boilerplate |
-| `tests/test_tool_functions.py` | the edges of the tools: command lines, the git and build commands they run (faked), the mods folder (a temporary one), the installed-folder survey and `repad.py`'s passes, with packages answered from tables |
+| `tests/test_tool_functions.py` | `loader_version.py` (which loader a package is), and the edges of the tools: command lines, the git and build commands they run (faked), the mods folder (a temporary one), the installed-folder survey and `repad.py`'s passes, with packages answered from tables |
 | `tests/test_tool_measurements.py` | `tune_dups.py`, `validate_override.py` and `absorb_app.py` without the game or git: seeded populations, scoring, a resumed validation run giving the rows of an unbroken one, the summary's figures, the absorb plan and its checks |
 | `apps/<name>/tests/` | each bundled app's own suite, through the same kit |
 

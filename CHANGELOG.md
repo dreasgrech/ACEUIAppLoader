@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `tools/loader_version.py` says which loader a package or release zip is; the lines it reads are now a promise, and the guide has a section for mods that install the loader or carry a copy of it.
 - When the game runs another version of the loader than the one installed (a copy in another mod's package, or an older package left in `mods`), a strip at the foot of the HUD says so and what to do; before, only the log did.
 - Each release zip now gives the package a file time of its own; before, a mod that watches the mods folder by size and time (Vita Corsa) could not see a loader update and kept running its older copy.
 

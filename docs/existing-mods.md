@@ -55,11 +55,37 @@ Some mods carry a small loader of their own, for players who do not have this on
 
 - **In your own loader:** put it under your own name (`window.MyModLoader`), and let your app pick: `const loader = window.ACEUIAppLoader || window.MyModLoader;`.
 - **To tell the real loader from anything else:** `ACEUIAppLoader.BRAND === "dreasgrech/ACEUIAppLoader"` (loader 0.29.1+), or, for any release, `typeof ACEUIAppLoader.VERSION === "string" && ACEUIAppLoader.loader && typeof ACEUIAppLoader.app === "function"`.
-- **If your package carries a copy of the loader's files:** that is yours to decide, and some mods do it so the game uses the same files whichever package wins. The copy is the version you copied: rebuild your package when the player updates the loader (Vita Corsa's starter does this at every game start, from the size and time of each package in `mods`). Until then the game may pick your older copy, and the loader says so in the log ("two versions of the loader are installed") and, in releases after 0.29.1, to the player on the HUD.
+- **If your package carries a copy of the loader's files, or your program installs the loader:** see the next section.
 
 From 0.29.1 `window.ACEUIAppLoader` is also not writable once the loader is on the page: an assignment to it does nothing, and throws in a strict script. Check before you assign.
 
 From 0.29.1 the loader starts on the HUD over such an object and says so in the log. It cannot help on the menus: there your `cohtml.js` is the only one the game loaded, so the UI APPS tab and menu apps of other authors are missing for as long as your file wins.
+
+## If your mod installs the loader, or carries a copy of it
+
+Both are yours to decide. Some programs put the loader in `mods` for the player so there is nothing to download, and some packages carry a copy of the loader's `cohtml.js` so the game uses the same file whichever package wins. Either way your program now decides which loader the player runs, for every other author's apps too. Four things keep that from going wrong; each one has gone wrong in a released mod.
+
+**Read which loader is there before you touch it.** The package says what it is, in a file of its own that no other mod replaces: `uiresources\ACEUIAppLoaderBuiltIn\loader.js`. Every release since 0.24.0 has these lines, and a test holds the build to them:
+
+```
+/* ACEUIAppLoader 0.29.1 -- the library, loaded by our copy of hud.html.      <- the first line of the file: the version
+ACEUIAppLoader.builtFor = "0.10.2+release.122";                              <- near the end: the game build it was made for
+ACEUIAppLoader.records = 96;                                                 <- near the end: table records per replaced file
+```
+
+`python tools/loader_version.py <package or release zip>` prints the three, and the tool is short enough to copy the reading from.
+
+- **Never put an older loader over a newer one.** Compare versions and install yours only when the one in `mods` is missing or older. "Not the exact package I ship" is the wrong test: it takes away an update the player installed themselves, and with it whatever a newer app needs.
+- **The loader is built for one game build.** `builtFor` says which. Do not install one made for another build; the two stock files inside it would be the wrong game's.
+- **The normal and the alternate download are the same version.** They differ only in `records`. A player who switched to the alternate did it because the normal one lost the game's lookup on their folder; do not switch them back.
+
+**Notice a changed loader by what is in it, not by its size and file time.** The package is the same size in every release made for one game build. Up to 0.29.1 it also came out of every release zip with the same file time (1980-01-01), so a program watching name, size and time saw no change when the player updated or swapped zips, and went on using its older copy. Later releases give each zip a file time of its own, but the version line above, or a hash of the package, is the dependable test.
+
+**If you carry a copy of the loader's files, build your package again when the loader changes.** Your copy is the version you copied. If the game picks it after the player updated, the old loader runs: the log says "two versions of the loader are installed", and in releases after 0.29.1 a red strip on the HUD tells the player to run your setup again. If you plan your package's records against the other packages in `mods`, plan again as well: the alternate download has a different record count.
+
+**Leave other packages alone.** Only the exact name `ACEUIAppLoader.kspkg` is the loader. A name that merely starts with it is another mod's package: `ACEUIAppLoader-doom.kspkg` is DOOM's sound pack, and deleting it as a "stray copy" removes that mod's sound. A real duplicate (`ACEUIAppLoader (1).kspkg`) is worth telling the player about; whether to delete it is their call.
+
+Do all of it with the game closed, as you would for your own files.
 
 ## Useful things the loader gives you
 

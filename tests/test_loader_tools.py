@@ -588,6 +588,23 @@ class SecondEntryPointTests(unittest.TestCase):
         self.assertLess(self.boot.index("builtFor"), self.boot.rindex("}());"),
                         "the stamp must be inside the guard, or a second load would reset it")
 
+    def test_the_package_says_which_loader_it_is_where_installers_are_told_to_look(self):
+        """docs/existing-mods.md tells programs that install or carry the loader to read the version,
+        the game build and the record count from the bootstrap file. Those lines are a promise:
+        every release since 0.24.0 has them, and tools/loader_version.py reads them the same way."""
+        import loader_version
+        version = build_loader.read_version()
+        self.assertEqual(build_loader.BOOT_PATH, "uiresources/ACEUIAppLoaderBuiltIn/loader.js", "the file they are told to open")
+        self.assertTrue(self.boot.startswith("/* ACEUIAppLoader %s -- " % version), "the version, at the very first byte: " + self.boot[:40])
+        build_loader.stamp_records(self.build, 48)
+        boot = read(os.path.join(self.build, *build_loader.BOOT_PATH.split("/")))
+        self.assertEqual(loader_version.identify_text(boot),
+                         {"version": version, "game": build_loader.game_version(), "records": 48})
+        self.assertRegex(boot, r'(?m)^ACEUIAppLoader\.builtFor = "[^"]+";$', "on a line of its own, as documented")
+        self.assertRegex(boot, r"(?m)^ACEUIAppLoader\.records = 48;$")
+        self.assertTrue(boot.endswith("ACEUIAppLoader.records = 48;\n}());\n"), "the last thing in the file but the guard's closing line")
+        self.assertEqual(loader_version.identify_text(self.boot)["records"], None, "before the count is decided there is none to read")
+
     def test_the_record_count_is_stamped_into_both_artefacts_and_the_boot_line_says_it(self):
         build_loader.stamp_records(self.build, 32)
         host = read(os.path.join(self.build, *build_loader.HOST_PATH.split("/")))
