@@ -152,6 +152,48 @@ ACEUIAppLoader.dom = (function () {
         };
     };
 
+    /** How a control says it cannot be used: the attribute, the property and the class the stock controls use are all this word. */
+    const DISABLED = "disabled";
+
+    /**
+     * Press one of the game's own controls (or any element) from code: `dom.press(button)`.
+     *
+     * What it sends is a `click` event that bubbles, which is what the game's controls listen
+     * for. Elements in this engine have no `click()` to call (measured with the Capabilities
+     * Probe, 2026-12-20: no `click` on the element prototype, and a stock button pressed by a
+     * click event); four apps by other authors each found their own way round that.
+     *
+     * A control that is disabled -- by the attribute, the property or the class the stock
+     * controls use -- is not pressed; the attribute counts whatever its value, as it does for
+     * the game (which never writes "false" into it). A control that is only inside something
+     * disabled is pressed: say no yourself where that matters.
+     *
+     * Returns whether the press was sent, not what it did. It cannot know that: check for
+     * yourself (the page changed, the model moved), as the careful apps do. An element that
+     * is not on the page still gets the event, but nothing listening further up the page
+     * hears it. And where a control only sends the game a command, sending the command
+     * (`ACEUIAppLoader.game`) is the more direct way.
+     */
+    const press = function (element) {
+        if (!element || typeof element.dispatchEvent !== "function") { return false; }
+
+        try {
+            if (element.disabled === true
+                    || (typeof element.hasAttribute === "function" && element.hasAttribute(DISABLED))
+                    || (element.classList && element.classList.contains(DISABLED))) {
+                return false;
+            }
+
+            element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        } catch (e) {
+            ACEUIAppLoader.log("[dom] press failed: " + ACEUIAppLoader.errorText(e));
+
+            return false;
+        }
+
+        return true;
+    };
+
     /**
      * A bag of listeners that can be dropped in one call. `off()` is safe to call twice
      * and returns how many it removed, which is what a detach test can assert on.
@@ -188,6 +230,7 @@ ACEUIAppLoader.dom = (function () {
         snapToPixels: snapToPixels,
         clear: clear,
         on: on,
+        press: press,
         listeners: listeners
     };
 }());

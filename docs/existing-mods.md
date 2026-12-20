@@ -97,9 +97,11 @@ Do all of it with the game closed, as you would for your own files.
 | `me.running()` | is this app up right now. For another app: `ACEUIAppLoader.app("other").running()`. Loader 0.29.0+ |
 | `ACEUIAppLoader.ready(fn)` | calls `fn` once every app has had its turn to load: the moment to ask about another app |
 | `ACEUIAppLoader.persist.storeLoaded()`, `readStore(key)`, `writeStore(key, value)` | the game's own storage file, which survives restarts. Never write before it has been filled from disk, through `writeStore` or `window.STORAGE` directly: the save then holds only your keys. Check `storeLoaded()` first, or wait with `persist.whenStoreReady(fn)` (loader 0.28.0+) |
+| `ACEUIAppLoader.game.request(name, payload)` | asks the game something and hands back a promise of its answer, with a time limit counted from the call, an `error.code` that says why it failed, and without two of its requests of one name getting each other's answers (a question asked some other way is outside that). `game.send` for commands with no answer, `game.ok(answer)` for the verdict. See [`library.md`](library.md#asking-the-game), and read its warning about payloads first. Releases after 0.29.1 |
+| `ACEUIAppLoader.dom.press(element)` | presses one of the game's own controls from code. Elements in this engine have no `click()`; this sends the click event the controls listen for. Releases after 0.29.1 |
 | `ACEUIAppLoader.pages` | hooks into the game's menu pages (`pages.after`, `pages.button`), see [`pages.md`](pages.md). Loader 0.28.0+ |
 
-Ask for a feature, not a version: `if (typeof me.running === "function")`, `if (ACEUIAppLoader.pages)`. `ACEUIAppLoader.VERSION` is there when you need the number.
+Ask for a feature, not a version: `if (typeof me.running === "function")`, `if (ACEUIAppLoader.pages)`, `if (ACEUIAppLoader.game)`. `ACEUIAppLoader.VERSION` is there when you need the number.
 
 ## Two mods that depend on each other
 

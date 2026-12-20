@@ -32,7 +32,11 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 37
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 30
+CONTRACT_MIN_CASES = 31
+# ACEUIAppLoader.game (asking the game and waiting for its answer) and dom.press: the request answers with a
+# promise, so its cases need a page that can wait between steps, with time in the page's own hands
+GAME = os.path.join(ROOT, "tests", "lib", "game.html")
+GAME_MIN_CASES = 33
 # whole apps going wrong, from the game's list to ready: statuses, the log lines the checker reads, and what
 # the loader does when ready callbacks throw or a script takes its name
 APP_FAILURES = os.path.join(ROOT, "tests", "lib", "app-failures.html")
@@ -67,6 +71,9 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_the_library_tells_a_stand_in_under_its_name_from_itself(self):
         headless.check_harness(self, STANDIN_CORE, 8)
+
+    def test_asking_the_game_and_pressing_its_controls(self):
+        headless.check_harness(self, GAME, GAME_MIN_CASES)
 
     def test_the_contract_with_app_authors_holds(self):
         """A failure here means an app someone else released stops working with this loader."""

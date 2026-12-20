@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACEUIAppLoader.game and dom.press: asking the game, and pressing its controls</title>
+<!-- ACEUIAppLoader.game.request answers with a promise, so its cases cannot be played inside the big harness, whose
+     cases are synchronous: this page waits between steps. Time is in the page's own hands: window.setTimeout and
+     clearTimeout are stand-ins while a case runs, and a case says how much time passes.
+
+     The engine here behaves as the game's does, as measured there with the Capabilities Probe (2026-12-20) and read
+     from the game's cohtml.js:
+       - a listener is taken off by the handle `engine.on` gives back;
+       - an answer goes to EVERY listener of its name (it carries no mark of which question it belongs to);
+       - the listeners of a name are one list, gone through with forEach while it can change under it: a listener that
+         takes itself off and one that is added during the delivery shift what is heard, exactly as there;
+       - elements have no click().
+
+     Every case uses command names of its own: the module's lines are the page's, and a case that broke would
+     otherwise leave a request standing in the way of the cases after it. -->
+<style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } </style>
+<script src="doubles.js"></script>
+<script src="lib.js"></script>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const G = ACEUIAppLoader.game;
+    const realSetTimeout = window.setTimeout, realClearTimeout = window.clearTimeout;
+    // the module's own timing, which is not part of what it promises apps: a step of a wait, the short look
+    // after the last step, and how long a name is kept quiet
+    const STEP = 1000, LOOK = 100, DRAIN = 1000;
+    const LIMIT = G.DEFAULT_TIMEOUT_MS;
+    const FIRST_FAKE_ID = 1000000;
+
+    /** Let every promise callback that is due run. */
+    const settle = function () {
+        return new Promise(function (resolve) { realSetTimeout(resolve, 0); });
+    };
+
+    /** Time in the case's hands: timers fire only when `pass(ms)` says that much time went by. */
+    const makeClock = function () {
+        const clock = { now: 0, timers: [], nextId: FIRST_FAKE_ID };
+
+        clock.install = function () {
+            window.setTimeout = function (fn, ms) {
+                // Whose timer it is, by who called: the rest of the library sets timers of its own on this page (it
+                // polls for the game's storage; its console saves its lines a moment after any log line), and only
+                // the ones the module under test set itself are this page's to count. The caller is the third line
+                // of the stack: "Error", this function, then whoever called setTimeout.
+                const caller = String(new Error().stack).split("\n")[2] || "";
+                const timer = { id: clock.nextId, at: clock.now + (ms > 0 ? ms : 0), fn: fn, mine: caller.indexOf("ACEUIAppLoader.game.js") >= 0 };
+
+                clock.nextId += 1;
+                clock.timers.push(timer);
+
+                return timer.id;
+            };
+            window.clearTimeout = function (id) {
+                // an id this clock did not hand out belongs to a real timer, set before the case began
+                if (!(id >= FIRST_FAKE_ID)) { realClearTimeout(id); return; }
+
+                clock.timers = clock.timers.filter(function (timer) { return timer.id !== id; });
+            };
+        };
+        clock.remove = function () { window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout; };
+        /** How many timers the game module has running. */
+        clock.running = function () { return clock.timers.filter(function (timer) { return timer.mine; }).length; };
+        /** `ms` go by: every timer due in that time fires, in order, those set meanwhile included. */
+        clock.pass = function (ms) {
+            const until = clock.now + ms;
+            let due = null;
+            const first = function () {
+                const waiting = clock.timers.filter(function (timer) { return timer.at <= until; }).sort(function (a, b) { return a.at - b.at || a.id - b.id; });
+
+                return waiting.length ? waiting[0] : null;
+            };
+
+            due = first();
+            while (due) {
+                clock.timers.splice(clock.timers.indexOf(due), 1);
+                clock.now = due.at;
+                due.fn();
+                due = first();
+            }
+            clock.now = until;
+        };
+        /** A page that stood still: the timers that were due BEFORE it moved again fire, once each, all at the same moment. */
+        clock.standstill = function (ms) {
+            const until = clock.now + ms;
+            const due = clock.timers.filter(function (timer) { return timer.at <= until; });
+
+            clock.now = until;
+            due.forEach(function (timer) {
+                const at = clock.timers.indexOf(timer);
+
+                // one that a timer before it called off does not fire
+                if (at < 0) { return; }
+
+                clock.timers.splice(at, 1);
+                timer.fn();
+            });
+        };
+
+        return clock;
+    };
+
+    /** An engine as the game's. `answers` decides what a command gets back: a function of (name, body) giving the answer, or nothing for silence. */
+    const makeEngine = function (options) {
+        const opts = options || {};
+        const game = { lists: {}, cleared: [], offs: [], sent: [], answers: opts.answers || null, handles: opts.handles !== false };
+        const listOf = function (name) {
+            if (!game.lists[name]) { game.lists[name] = []; }
+
+            return game.lists[name];
+        };
+        const takeOff = function (name, fn) {
+            const list = listOf(name);
+            const at = list.indexOf(fn);
+
+            if (at >= 0) { list.splice(at, 1); }
+        };
+
+        /** An answer arrives: the list of the name's listeners is gone through as it stands and as it changes, as cohtml.js does. */
+        game.say = function (eventName, answer) {
+            listOf(eventName).forEach(function (fn) { fn(answer); });
+        };
+        game.listening = function (eventName) { return listOf(eventName).length; };
+        game.listeners = function () {
+            return Object.keys(game.lists).reduce(function (sum, name) { return sum + game.lists[name].length; }, 0);
+        };
+        game.engine = {
+            on: function (name, fn) {
+                listOf(name).push(fn);
+
+                return game.handles ? { clear: function () { game.cleared.push(name); takeOff(name, fn); } } : undefined;
+            },
+            off: function (name, fn) {
+                game.offs.push(name);
+                takeOff(name, fn);
+            },
+            trigger: function (channel, name, body) {
+                game.sent.push({ channel: channel, name: name, body: body });
+
+                if (game.answers) {
+                    const answer = game.answers(name, body);
+
+                    if (answer !== undefined) { game.say(G.responseName(name), answer); }
+                }
+            }
+        };
+
+        if (opts.ready !== "none") { game.engine.whenReady = opts.ready || Promise.resolve(); }
+
+        return game;
+    };
+
+    /** What became of a promise, without waiting for it: { state: "waiting" | "answered" | "failed", value }. */
+    const watch = function (promise) {
+        const seen = { state: "waiting", value: undefined };
+
+        promise.then(function (value) { seen.state = "answered"; seen.value = value; }, function (error) { seen.state = "failed"; seen.value = error; });
+
+        return seen;
+    };
+
+    let sceneCount = 0;
+
+    /**
+     * One case with its own engine, clock and command names; the page's engine and timers are put back whatever
+     * happens. `body(game, clock, ask, answer)`: `ask` is a command name no other case uses, `answer` its answer's.
+     */
+    const scene = async function (name, options, body) {
+        const hadEngine = window.engine;
+        const clock = makeClock();
+        const game = makeEngine(options);
+        let failure = null;
+        let running = -1;
+        let pending = -1;
+
+        sceneCount += 1;
+        const askName = "Scene" + sceneCount + "ClientRequestList";
+        const answerName = "Scene" + sceneCount + "ClientResponseList";
+
+        window.engine = options && options.noEngine ? undefined : game.engine;
+        clock.install();
+        try {
+            await body(game, clock, askName, answerName);
+            running = clock.running();
+            pending = G.pending();
+        } catch (e) {
+            failure = e;
+        } finally {
+            clock.remove();
+            window.engine = hadEngine;
+        }
+        t(name, function () {
+            if (failure) { throw failure; }
+
+            eq(pending, 0, "no request is left in a line when the case ends");
+            eq(running, 0, "and no timer of the module's is still running");
+        });
+    };
+
+    /** A request that was answered in the ordinary way has left its line a turn later: let that turn come. */
+    const turn = async function (clock) {
+        await settle();
+        clock.pass(0);
+        await settle();
+    };
+
+    const run = async function () {
+        t("game: the module, and the names of answers", function () {
+            eq(G.DEFAULT_TIMEOUT_MS, 4000); eq(G.MAX_TIMEOUT_MS, 60000);
+            eq(G.responseName("GameModeSelectionClientRequestTrackList"), "GameModeSelectionClientResponseTrackList");
+            eq(G.responseName("UIStorageRequestRequestLog"), "UIStorageResponseRequestLog", "the first Request only");
+            eq(G.responseName("NoSuchWord"), "NoSuchWord", "a name without the word comes back as it went in");
+            eq(Object.keys(G).sort().join(","), "DEFAULT_TIMEOUT_MS,MAX_TIMEOUT_MS,available,ok,pending,request,responseName,send",
+                "what the module offers, and nothing of its own timing: every name here is one apps may come to lean on");
+        });
+
+        t("game.ok: every way the game says it worked, and nothing else", function () {
+            // every verdict in the game's protocol (0.10.2) that ends in OK
+            ["OK", "RESPONSEOK", "GameModePauseOK", "ClientCommandsResponse_OK", "UIStorageCommandsResponse_OK", "GameModeCommandsResponse_OK",
+                "GameEconomyClientCommandsResponse_OK", "FreeRoamNetResponseCode_OK", "JoinErrorMessage_OK", "CarCustomizationCommandsResponse_OK"].forEach(function (word) {
+                eq(G.ok({ response: word }), true, word + " in an answer");
+                eq(G.ok(word), true, word + " alone");
+            });
+            eq(G.ok({ response: 0 }), true, "the number every one of them is underneath");
+            eq(G.ok(0), true); eq(G.ok(BigInt(0)), true, "as a big number too");
+            ["ClientCommandsResponse_ERROR", "ClientCommandsResponse_NO_AVAILABLE_CARS", "NOUSER", "BACKENDDISCONNECTED", "GameModeSelectionWeatherType_BROKEN_CLOUDS",
+                "AssistPresetListType_ROOKIE", "ok", "Ok", "", "OK_BUT", "OKAY"].forEach(function (word) {
+                eq(G.ok({ response: word }), false, JSON.stringify(word) + " is not OK");
+            });
+            eq(G.ok({ response: 1 }), false); eq(G.ok({ response: null }), false); eq(G.ok({ response: true }), false); eq(G.ok(BigInt(1)), false);
+
+            // only `response` is read: the answers that keep a verdict elsewhere spell success another way, and 0 there is not it
+            eq(G.ok({ result: "ConnectToServerResult_ConnectionTimeout" }), true, "an answer with no response field is not judged");
+            eq(G.ok({ result: 0 }), true);
+            eq(G.ok({ response: "ClientCommandsResponse_ERROR", result: "RequestServerResult_Success" }), false);
+            eq(G.ok({ response: "OK", result: "RequestServerResult_Error" }), true);
+            eq(G.ok("ConnectToServerResult_Success"), false, "nor does it know any word but OK");
+
+            eq(G.ok({ tracks: [] }), true, "an answer with no verdict in it came, and counts");
+            eq(G.ok({}), true);
+            eq(G.ok(null), false); eq(G.ok(undefined), false, "no answer at all does not");
+        });
+
+        t("game: without an engine there is nothing to ask and nothing to send to", function () {
+            const had = window.engine;
+
+            window.engine = undefined;
+            try {
+                eq(G.available(), false);
+                eq(G.send("SomeClientRequestThing", {}), false);
+            } finally { window.engine = had; }
+        });
+
+        await scene("game.request: goes out once the engine is ready, as the stock script sends it; the payload is copied at the call", { ready: "set below" }, async function (game, clock, ask, answer) {
+            let becomeReady = null;
+            const mine = { mode: "ClientCommandsMode_SINGLEPLAYER", nested: { kept: true } };
+
+            game.engine.whenReady = new Promise(function (resolve) { becomeReady = resolve; });
+            eq(G.available(), true);
+            const seen = watch(G.request(ask, mine));
+
+            ok(clock.running() > 0, "the time limit runs from the call (and this page can see the module's timers)");
+            eq(G.pending(), 1);
+            mine.mode = "changed after the call";
+            mine.added = true;
+            await settle();
+            eq(game.sent.length, 0, "nothing is sent before the engine is ready");
+            eq(game.listening(answer), 0);
+            becomeReady();
+            await settle();
+            eq(game.sent.length, 1, "sent once it is");
+            eq(game.sent[0].channel, "OnUICommand"); eq(game.sent[0].name, ask);
+            eq(JSON.stringify(game.sent[0].body), JSON.stringify({ mode: "ClientCommandsMode_SINGLEPLAYER", nested: { kept: true }, __Type: ask }),
+                "the payload as it was at the call, with __Type set to the command's name");
+            eq(Object.prototype.hasOwnProperty.call(mine, "__Type"), false, "the caller's object is not touched");
+            ok(game.sent[0].body.nested === mine.nested, "copied one level deep: what is inside is the caller's own");
+            eq(game.listening(answer), 1, "one listener, for the answer's name");
+            eq(seen.state, "waiting");
+
+            const reply = { response: "ClientCommandsResponse_OK", tracks: [1, 2] };
+            game.say(answer, reply);
+            await settle();
+            eq(seen.state, "answered"); ok(seen.value === reply, "the game's own answer object, as it came");
+            eq(game.listening(answer), 1, "its listener is still on in the turn the answer came in: the engine is not disturbed while it hands the answer round");
+            eq(clock.running(), 1, "the time limit is called off; what runs is the turn after which it leaves its line");
+            eq(G.pending(), 1, "in which it still stands");
+            clock.pass(0);
+            eq(game.listening(answer), 0, "then the listener is off");
+            eq(game.cleared.join(","), answer, "taken off by its handle, once");
+            eq(G.pending(), 0, "and the request is gone from its line");
+        });
+
+        await scene("game.request: what it refuses before anything is sent, each with its code", {}, async function (game, clock) {
+            const failed = async function (promise) { const seen = watch(promise); await settle(); return seen; };
+            let seen = await failed(G.request("", {}));
+
+            eq(seen.state, "failed"); eq(seen.value.code, "bad-name"); eq(seen.value.message, "a request needs the command's name");
+            ok(seen.value instanceof Error, "an Error");
+            seen = await failed(G.request(undefined));
+            eq(seen.value.code, "bad-name");
+            seen = await failed(G.request(12));
+            eq(seen.value.code, "bad-name");
+            seen = await failed(G.request("ShowroomSomething", {}));
+            eq(seen.state, "failed"); eq(seen.value.code, "bad-name");
+            ok(seen.value.message.indexOf("the answer to \"ShowroomSomething\" would come under the command's own name") === 0, seen.value.message);
+            seen = await failed(G.request("AClientRequestB", {}, { response: "AClientRequestB" }));
+            eq(seen.value.code, "bad-name", "an answer name that is the command's own is refused however it came about");
+            eq(game.sent.length, 0, "and nothing went out for any of them");
+            eq(game.listeners(), 0); eq(clock.running(), 0, "nor was a timer set");
+
+            // with the answer's name given, such a command is asked (the game has commands whose answer breaks the rule)
+            const odd = watch(G.request("CarCustomizationRequestGoToGarage", {}, { response: "CarCustomizationResponseToGarage" }));
+            await settle();
+            eq(game.sent.length, 1);
+            eq(game.listening("CarCustomizationResponseToGarage"), 1, "listening under the name it was told");
+            eq(game.listening("CarCustomizationResponseGoToGarage"), 0);
+            game.say("CarCustomizationResponseToGarage", { response: "OK" });
+            await turn(clock);
+            eq(odd.state, "answered");
+        });
+
+        await scene("game.request: whatever it is handed, it hands back a promise and does not throw", {}, async function (game, clock, ask, answer) {
+            const odd = [null, 7, "x", true, [], { timeoutMs: BigInt(5) }, { timeoutMs: Symbol("s") }, { timeoutMs: {} }, { response: 5 }, { resend: {} }];
+            let i;
+
+            for (i = 0; i < odd.length; i += 1) {
+                let promise = null;
+                let thrown = null;
+
+                try { promise = G.request(ask, {}, odd[i]); } catch (e) { thrown = e; }
+                eq(thrown, null, "options " + String(i) + " did not throw");
+                eq(typeof promise.then, "function");
+                const seen = watch(promise);
+                await settle();
+                eq(game.sent.length, i + 1, "and the request went out");
+                game.say(answer, { response: "OK" });
+                await turn(clock);
+                eq(seen.state, "answered");
+            }
+            // a payload that is not an object is an empty one
+            const seen = watch(G.request(ask, "not an object"));
+            await settle();
+            eq(JSON.stringify(game.sent[game.sent.length - 1].body), JSON.stringify({ __Type: ask }));
+            game.say(answer, {});
+            await turn(clock);
+            eq(seen.state, "answered");
+        });
+
+        await scene("game.request: no engine on the page is a failed promise, not a throw", { noEngine: true }, async function () {
+            const seen = watch(G.request("NoEngineClientRequestX", {}));
+
+            await settle();
+            eq(seen.state, "failed"); eq(seen.value.code, "no-engine"); eq(seen.value.message, "no engine on this page");
+        });
+
+        await scene("game.request: an answer that never comes fails after the whole limit and one short look more, and not before", {}, async function (game, clock, ask, answer) {
+            const seen = watch(G.request(ask, {}));
+
+            await settle();
+            eq(game.sent.length, 1);
+            clock.pass(LIMIT - 1);
+            await settle();
+            eq(seen.state, "waiting", "not before the limit is up");
+            clock.pass(1);
+            await settle();
+            eq(seen.state, "waiting", "the limit is up: one short look more");
+            clock.pass(LOOK - 1);
+            await settle();
+            eq(seen.state, "waiting");
+            clock.pass(1);
+            await settle();
+            eq(seen.state, "failed");
+            ok(seen.value instanceof Error, "an Error");
+            eq(seen.value.code, "timeout");
+            eq(seen.value.message, "no " + answer + " within 4000 ms");
+            eq(game.listening(answer), 1, "its listener stays on for a while, deaf, to throw a late answer away");
+            eq(game.cleared.length, 0);
+            eq(G.pending(), 1, "it keeps its place in the line meanwhile");
+            clock.pass(DRAIN + LOOK - 1);
+            eq(game.listening(answer), 1);
+            clock.pass(1);
+            eq(game.listening(answer), 0, "then nothing listens any more");
+            eq(game.cleared.length, 1);
+        });
+
+        await scene("game.request: the caller's own limit is that limit; one that is not a length of time is the default; the longest is a minute", {}, async function (game, clock) {
+            const quick = watch(G.request("QuickClientRequestA", {}, { timeoutMs: 250 }));
+
+            await settle();
+            clock.pass(250 + LOOK - 1);
+            await settle();
+            eq(quick.state, "waiting");
+            clock.pass(1);
+            await settle();
+            eq(quick.state, "failed"); eq(quick.value.message, "no QuickClientResponseA within 250 ms");
+            clock.pass(DRAIN + LOOK);
+
+            const odd = [0, -5, NaN, Infinity, "500", null, true];
+            let i;
+            for (i = 0; i < odd.length; i += 1) {
+                const seen = watch(G.request("Odd" + i + "ClientRequestA", {}, { timeoutMs: odd[i] }));
+
+                await settle();
+                clock.pass(LIMIT + LOOK - 1);
+                await settle();
+                eq(seen.state, "waiting", "a limit of " + String(odd[i]) + " is still waiting just before the default runs out");
+                clock.pass(1);
+                await settle();
+                eq(seen.state, "failed", "and fails when it does");
+                clock.pass(DRAIN + LOOK);
+            }
+
+            const greedy = watch(G.request("GreedyClientRequestA", {}, { timeoutMs: 3600000 }));
+            await settle();
+            clock.pass(60000 + LOOK - 1);
+            await settle();
+            eq(greedy.state, "waiting");
+            clock.pass(1);
+            await settle();
+            eq(greedy.state, "failed", "an hour asked for is a minute given");
+            eq(greedy.value.message, "no GreedyClientResponseA within 60000 ms");
+            clock.pass(DRAIN + LOOK);
+        });
+
+        await scene("game.request: a page that stood still for longer than the limit has used up one step of it, and the answer that was waiting counts", {}, async function (game, clock, ask, answer) {
+            const seen = watch(G.request(ask, {}));
+
+            await settle();
+            clock.standstill(60000);
+            await settle();
+            eq(seen.state, "waiting", "a minute with no frame, and the request is not given up on");
+            game.say(answer, { response: "OK" });
+            await turn(clock);
+            eq(seen.state, "answered", "the answer that was waiting is taken");
+
+            // and the game need not answer in the first instant after the standstill: the rest of the limit is still there
+            const slow = watch(G.request(ask, {}));
+            await settle();
+            clock.standstill(60000);
+            clock.pass(500);
+            await settle();
+            eq(slow.state, "waiting", "half a second after the page moved again, with three seconds of the limit unused");
+            game.say(answer, { response: "OK" });
+            await turn(clock);
+            eq(slow.state, "answered");
+
+            // the same in the last step of the limit: the last look covers it
+            const late = watch(G.request(ask, {}));
+            await settle();
+            clock.pass(LIMIT - STEP / 2);
+            clock.standstill(60000);
+            await settle();
+            eq(late.state, "waiting", "the last step fired late, and one short look more is still given");
+            game.say(answer, { response: "OK" });
+            await turn(clock);
+            eq(late.state, "answered");
+        });
+
+        await scene("game.request: two requests with one answer name go out one after the other, and each gets its own answer", {}, async function (game, clock, ask, answer) {
+            const first = watch(G.request(ask, { which: 1 }));
+            const second = watch(G.request(ask, { which: 2 }));
+            const other = watch(G.request("OtherClientRequestModels", {}));
+
+            await settle();
+            eq(game.sent.map(function (s) { return s.name; }).join(","), ask + ",OtherClientRequestModels", "the second with the same answer name waits; another name goes at once");
+            eq(game.sent[0].body.which, 1);
+            eq(game.listening(answer), 1, "one listener for the name, not two");
+            eq(G.pending(), 3);
+
+            game.say(answer, { for: 1 });
+            await settle();
+            eq(first.state, "answered"); eq(first.value.for, 1);
+            eq(second.state, "waiting", "the first one's answer is not the second one's");
+            eq(game.sent.length, 2, "and the second is not sent in the turn the answer came in");
+            clock.pass(0);
+            await settle();
+            eq(game.sent.length, 3, "but in the next");
+            eq(game.sent[2].body.which, 2);
+
+            game.say(answer, { for: 2 });
+            game.say("OtherClientResponseModels", { models: [] });
+            await turn(clock);
+            eq(second.state, "answered"); eq(second.value.for, 2, "each its own");
+            eq(other.state, "answered");
+        });
+
+        await scene("game.request: the next in line is not started while the engine is still handing the answer round", {}, async function (game, clock, ask, answer) {
+            // Another listener for the same answer, registered after ours, as the stock page or another app may have.
+            // The engine goes through the list as it changes: ours takes itself off, and a listener added right then
+            // would stand where the engine looks next, and be handed this answer.
+            const first = watch(G.request(ask, { which: 1 }));
+            let others = 0;
+
+            await settle();
+            game.engine.on(answer, function () { others += 1; });
+            const second = watch(G.request(ask, { which: 2 }));
+
+            await settle();
+            game.say(answer, { for: 1 });
+            await settle();
+            eq(first.state, "answered"); eq(first.value.for, 1);
+            eq(second.state, "waiting", "the second did not take the first one's answer");
+            eq(game.sent.length, 1, "it had not even been sent");
+            clock.pass(0);
+            await settle();
+            eq(game.sent.length, 2);
+            game.say(answer, { for: 2 });
+            await turn(clock);
+            eq(second.state, "answered"); eq(second.value.for, 2);
+            eq(others, 2, "and the other listener heard both answers: ours did not take itself off under the engine's hands");
+        });
+
+        await scene("game.request: the same with an engine that is asked at once: the next in line cannot be handed the answer still going round", { ready: "none" }, async function (game, clock, ask, answer) {
+            const first = watch(G.request(ask, { which: 1 }));
+            let others = 0;
+
+            game.engine.on(answer, function () { others += 1; });
+            const second = watch(G.request(ask, { which: 2 }));
+
+            game.say(answer, { for: 1 });
+            eq(game.sent.length, 1, "the second is not sent inside the delivery");
+            await settle();
+            eq(first.state, "answered"); eq(second.state, "waiting");
+            clock.pass(0);
+            eq(game.sent.length, 2);
+            game.say(answer, { for: 2 });
+            await turn(clock);
+            eq(second.state, "answered"); eq(second.value.for, 2);
+            eq(others, 2);
+        });
+
+        await scene("game.request: an answer that comes twice is taken once", {}, async function (game, clock, ask, answer) {
+            const seen = watch(G.request(ask, {}));
+
+            await settle();
+            game.say(answer, { n: 1 });
+            game.say(answer, { n: 2 });
+            await turn(clock);
+            eq(seen.state, "answered"); eq(seen.value.n, 1);
+            eq(game.sent.length, 1);
+            eq(game.listening(answer), 0);
+        });
+
+        await scene("game.request: a request made from inside another's answer takes its turn like any other", {}, async function (game, clock, ask, answer) {
+            let inner = null;
+            const outer = G.request(ask, { which: "outer" }).then(function (reply) {
+                inner = watch(G.request(ask, { which: "inner" }));
+
+                return reply;
+            });
+            const seen = watch(outer);
+
+            await settle();
+            game.say(answer, { for: "outer" });
+            await turn(clock);
+            eq(seen.state, "answered");
+            eq(game.sent.length, 2, "the inner one went out");
+            eq(game.sent[1].body.which, "inner");
+            game.say(answer, { for: "inner" });
+            await turn(clock);
+            eq(inner.state, "answered"); eq(inner.value.for, "inner");
+        });
+
+        await scene("game.request: after a time limit the name is kept quiet for a while, so the next in line does not take a late answer for its own", {}, async function (game, clock, ask, answer) {
+            const first = watch(G.request(ask, { which: 1 }));
+            const second = watch(G.request(ask, { which: 2 }, { timeoutMs: 30000 }));
+
+            await settle();
+            clock.pass(LIMIT + LOOK);
+            await settle();
+            eq(first.state, "failed"); eq(first.value.code, "timeout");
+            eq(game.sent.length, 1, "the second is not sent yet");
+            // the first one's answer, late
+            game.say(answer, { for: 1 });
+            await settle();
+            eq(second.state, "waiting", "thrown away, not handed to the second");
+            clock.pass(DRAIN + LOOK - 1);
+            await settle();
+            eq(game.sent.length, 1, "still quiet");
+            clock.pass(1);
+            await settle();
+            eq(game.sent.length, 2, "then the second goes out");
+            eq(game.sent[1].body.which, 2);
+            eq(game.listening(answer), 1, "with its own listener and no other");
+            game.say(answer, { for: 2 });
+            await turn(clock);
+            eq(second.state, "answered"); eq(second.value.for, 2);
+        });
+
+        await scene("game.request: the quiet after a time limit holds through a standstill too", {}, async function (game, clock, ask, answer) {
+            const first = watch(G.request(ask, { which: 1 }));
+            const second = watch(G.request(ask, { which: 2 }, { timeoutMs: 50000 }));
+
+            await settle();
+            clock.pass(LIMIT + LOOK);
+            await settle();
+            eq(first.state, "failed");
+            // the page stands still; when it moves again the timers that came due fire before the answer that was waiting
+            clock.standstill(20000);
+            await settle();
+            eq(game.sent.length, 1, "the quiet did not end with the standstill: one look more first");
+            game.say(answer, { for: 1 });
+            await settle();
+            eq(second.state, "waiting", "the answer that was waiting through it is thrown away, not handed to the second");
+            clock.pass(LOOK);
+            await settle();
+            eq(game.sent.length, 2, "and then the second goes out");
+            game.say(answer, { for: 2 });
+            await turn(clock);
+            eq(second.state, "answered"); eq(second.value.for, 2);
+        });
+
+        await scene("game.request: the limit counts from the call, so a request waiting behind another fails in its own time, unsent", {}, async function (game, clock, ask, answer) {
+            const slow = watch(G.request(ask, { which: 1 }, { timeoutMs: 20000 }));
+            const behind = watch(G.request(ask, { which: 2 }, { timeoutMs: 2000 }));
+            const last = watch(G.request(ask, { which: 3 }, { timeoutMs: 30000 }));
+
+            await settle();
+            eq(game.sent.length, 1);
+            clock.pass(2000 + LOOK);
+            await settle();
+            eq(behind.state, "failed", "two seconds after ITS call, though the one ahead has eighteen to go");
+            eq(behind.value.code, "not-sent");
+            eq(behind.value.message, ask + " was not sent within 2000 ms: a request for " + answer + " was still ahead of it");
+            eq(game.sent.length, 1, "it never went out");
+            eq(slow.state, "waiting", "and the one ahead is not disturbed");
+            await turn(clock);
+            eq(G.pending(), 2, "it is out of the line");
+            game.say(answer, { for: 1 });
+            await turn(clock);
+            eq(slow.state, "answered");
+            eq(game.sent.length, 2, "the one behind the one that gave up goes next");
+            eq(game.sent[1].body.which, 3);
+            game.say(answer, { for: 3 });
+            await turn(clock);
+            eq(last.state, "answered"); eq(last.value.for, 3);
+        });
+
+        await scene("game.request: a request waiting behind one that is keeping its name quiet fails in its own time, and the one behind that goes on", {}, async function (game, clock, ask, answer) {
+            const head = watch(G.request(ask, { which: 1 }, { timeoutMs: 1000 }));
+            const behind = watch(G.request(ask, { which: 2 }, { timeoutMs: 1500 }));
+            const last = watch(G.request(ask, { which: 3 }, { timeoutMs: 30000 }));
+
+            await settle();
+            clock.pass(1000 + LOOK);
+            await settle();
+            eq(head.state, "failed"); eq(head.value.code, "timeout");
+            clock.pass(500);
+            await settle();
+            eq(behind.state, "failed", "while the head is still keeping the name quiet");
+            eq(behind.value.code, "not-sent");
+            eq(game.sent.length, 1);
+            clock.pass(DRAIN + LOOK - 500);
+            await settle();
+            eq(game.sent.length, 2, "the quiet over, the third goes out");
+            eq(game.sent[1].body.which, 3);
+            game.say(answer, { for: 3 });
+            await turn(clock);
+            eq(last.state, "answered"); eq(last.value.for, 3);
+        });
+
+        await scene("game.request: a request whose turn comes with no time left is not sent: the game would do it and it would be reported as failed", {}, async function (game, clock, ask, answer) {
+            // the head fails at 2100 and keeps the name quiet until 3200; the one behind is in its last look from 3150 to 3250
+            const head = watch(G.request(ask, { which: 1 }, { timeoutMs: 2000 }));
+            const behind = watch(G.request(ask, { which: 2 }, { timeoutMs: 3150 }));
+
+            await settle();
+            clock.pass(3200);
+            await settle();
+            eq(head.state, "failed");
+            eq(behind.state, "failed", "its turn came 50 ms before its limit ran out");
+            eq(behind.value.code, "not-sent");
+            eq(behind.value.message, ask + " was not sent within 3150 ms: its turn came with no time left to hear the answer");
+            eq(game.sent.length, 1, "and the command did not go out");
+            eq(game.listening(answer), 0);
+            await turn(clock);
+        });
+
+        await scene("game.request: resend asks a question a second time at half the limit, and only once; without it a question is asked once", {}, async function (game, clock, ask, answer) {
+            const logged = function () { return window.__log.filter(function (l) { return l.indexOf("[game] no " + answer + " yet; asking again") >= 0; }).length; };
+            const before = logged();
+            const patient = watch(G.request(ask, { n: 1 }, { resend: true }));
+
+            await settle();
+            clock.pass(LIMIT / 2 + LOOK - 1);
+            await settle();
+            eq(game.sent.length, 1, "not before half the limit and a look");
+            clock.pass(1);
+            await settle();
+            eq(patient.state, "waiting", "not failed: asked again");
+            eq(game.sent.length, 2); eq(logged(), before + 1, "and said so in the log");
+            eq(JSON.stringify(game.sent[1].body), JSON.stringify(game.sent[0].body), "the same question");
+            ok(game.sent[1].body !== game.sent[0].body, "as a copy of its own");
+            eq(game.listening(answer), 1, "one listener, a fresh one");
+            eq(game.cleared.length, 1, "the first ask's was taken off");
+            game.say(answer, { second: true });
+            await settle();
+            eq(patient.state, "answered"); eq(patient.value.second, true);
+            clock.pass(DRAIN + LOOK);
+
+            // never answered: asked twice in all, and it fails when the limit from the call is up, not later
+            game.sent.length = 0;
+            const unlucky = watch(G.request(ask, {}, { resend: true }));
+            await settle();
+            clock.pass(LIMIT + LOOK - 1);
+            await settle();
+            eq(unlucky.state, "waiting"); eq(game.sent.length, 2, "twice by now");
+            clock.pass(1);
+            await settle();
+            eq(unlucky.state, "failed"); eq(unlucky.value.code, "timeout"); eq(game.sent.length, 2, "twice, not three times");
+            clock.pass(DRAIN + LOOK);
+
+            // answered at once: the second ask is called off with everything else
+            game.sent.length = 0;
+            const prompt = watch(G.request(ask, {}, { resend: true }));
+            await settle();
+            game.say(answer, { response: "OK" });
+            await turn(clock);
+            eq(prompt.state, "answered");
+            eq(clock.running(), 0, "no timer is left waiting to ask again");
+            clock.pass(LIMIT);
+            eq(game.sent.length, 1, "and nothing is asked again");
+
+            // the half is half of the limit from the call: a question that was not out by then is asked once
+            let becomeReady = null;
+            game.sent.length = 0;
+            game.engine.whenReady = new Promise(function (resolve) { becomeReady = resolve; });
+            const lateOut = watch(G.request(ask, {}, { resend: true }));
+            await settle();
+            clock.pass(LIMIT / 2 + LOOK + 400);
+            becomeReady();
+            await settle();
+            eq(game.sent.length, 1, "sent when the engine was ready, after the half");
+            clock.pass(LIMIT / 2 - 400);
+            await settle();
+            eq(lateOut.state, "failed"); eq(lateOut.value.code, "timeout");
+            eq(game.sent.length, 1, "and not asked again in the last moments of its limit");
+            clock.pass(DRAIN + LOOK);
+            game.engine.whenReady = Promise.resolve();
+
+            // a limit so short that its half comes due in its last look: not asked again, and the failure is the ordinary one
+            game.sent.length = 0;
+            const brief = watch(G.request(ask, {}, { resend: true, timeoutMs: 150 }));
+            await settle();
+            clock.pass(150 + LOOK - 1);
+            await settle();
+            eq(brief.state, "waiting", "the whole limit and its look are given");
+            clock.pass(1);
+            await settle();
+            eq(brief.state, "failed");
+            eq(brief.value.code, "timeout", "it was sent, and says so");
+            eq(game.sent.length, 1);
+            clock.pass(DRAIN + LOOK);
+
+            // without resend: once. And resend has to be said plainly: anything but true is no
+            const loose = [undefined, "yes", 1, {}];
+            let i;
+            for (i = 0; i < loose.length; i += 1) {
+                game.sent.length = 0;
+                const plain = watch(G.request(ask, {}, { resend: loose[i] }));
+                await settle();
+                clock.pass(LIMIT + LOOK);
+                await settle();
+                eq(plain.state, "failed"); eq(game.sent.length, 1, "resend " + String(loose[i]) + ": a command that may change something is never sent twice");
+                clock.pass(DRAIN + LOOK);
+            }
+        });
+
+        await scene("game.request: a question asked twice whose first answer comes late keeps its name quiet for the second answer", {}, async function (game, clock, ask, answer) {
+            const asked = watch(G.request(ask, { which: 1 }, { resend: true }));
+            const behind = watch(G.request(ask, { which: 2 }, { timeoutMs: 30000 }));
+
+            await settle();
+            clock.pass(LIMIT / 2 + LOOK);
+            await settle();
+            eq(game.sent.length, 2, "asked twice");
+            // the answer to the FIRST ask, late; the answer to the second ask is still on its way
+            game.say(answer, { to: "first ask" });
+            await settle();
+            eq(asked.state, "answered");
+            clock.pass(0);
+            await settle();
+            eq(game.sent.length, 2, "the one behind is not sent yet: an answer is still owed to the name");
+            game.say(answer, { to: "second ask" });
+            await settle();
+            eq(behind.state, "waiting", "which is thrown away when it comes, not handed to the one behind");
+            clock.pass(DRAIN + LOOK);
+            await settle();
+            eq(game.sent.length, 3, "then the one behind goes out");
+            game.say(answer, { to: "the one behind" });
+            await turn(clock);
+            eq(behind.state, "answered"); eq(behind.value.to, "the one behind");
+        });
+
+        await scene("game.request: an engine that throws fails the promise with its error, leaves no listener, and lets the next in line go", {}, async function (game, clock, ask, answer) {
+            const realTrigger = game.engine.trigger;
+            let throwing = true;
+
+            game.engine.trigger = function (channel, name, body) {
+                if (throwing) { throwing = false; throw new Error("bindings not ready"); }
+
+                return realTrigger(channel, name, body);
+            };
+            const broken = watch(G.request(ask, { which: 1 }));
+            const behind = watch(G.request(ask, { which: 2 }));
+
+            await turn(clock);
+            eq(broken.state, "failed"); eq(broken.value.code, "engine"); eq(broken.value.message, "Error: bindings not ready");
+            eq(game.sent.length, 1, "the one behind it went out, with no quiet first: nothing of the first was ever sent");
+            eq(game.sent[0].body.which, 2);
+            eq(game.listening(answer), 1, "with the first one's listener gone");
+            game.say(answer, { ok: true });
+            await turn(clock);
+            eq(behind.state, "answered");
+
+            // an engine that refuses the listener itself
+            const realOn = game.engine.on;
+            game.engine.on = function () { throw "no listeners today"; };
+            const refused = watch(G.request(ask, {}));
+            await turn(clock);
+            eq(refused.state, "failed"); ok(refused.value instanceof Error, "a thrown text becomes an Error");
+            eq(refused.value.code, "engine"); eq(refused.value.message, "no listeners today");
+            game.engine.on = realOn;
+
+            // an engine whose whenReady cannot even be read
+            Object.defineProperty(game.engine, "whenReady", { configurable: true, get: function () { throw new Error("not that either"); } });
+            const unreadable = watch(G.request(ask, { which: "a" }));
+            const after = watch(G.request(ask, { which: "b" }));
+            await turn(clock);
+            eq(unreadable.state, "failed"); eq(unreadable.value.code, "engine");
+            await turn(clock);
+            eq(after.state, "failed", "the one behind it has its turn, and fails the same way: the line is not stuck");
+            await turn(clock);
+            eq(G.pending(), 0);
+        });
+
+        await scene("game.request: the second ask throwing ends the request, and the first ask's answer is still kept from the next in line", {}, async function (game, clock, ask, answer) {
+            const realTrigger = game.engine.trigger;
+            let calls = 0;
+
+            game.engine.trigger = function (channel, name, body) {
+                calls += 1;
+
+                if (calls === 2) { throw new Error("gone"); }
+
+                return realTrigger(channel, name, body);
+            };
+            const asked = watch(G.request(ask, { which: 1 }, { resend: true }));
+            const behind = watch(G.request(ask, { which: 2 }, { timeoutMs: 30000 }));
+
+            await settle();
+            clock.pass(LIMIT / 2 + LOOK);
+            await settle();
+            eq(asked.state, "failed"); eq(asked.value.code, "engine");
+            eq(game.sent.length, 1, "one ask is out, the second never left");
+            game.say(answer, { to: "first ask" });
+            await settle();
+            eq(behind.state, "waiting", "the first ask's answer is thrown away");
+            clock.pass(DRAIN + LOOK);
+            await settle();
+            eq(game.sent.length, 2);
+            game.say(answer, { to: "behind" });
+            await turn(clock);
+            eq(behind.state, "answered"); eq(behind.value.to, "behind");
+        });
+
+        await scene("game.request: an engine that refuses the second ask's listener ends the request, and the first one's handle is used once", {}, async function (game, clock, ask, answer) {
+            const realOn = game.engine.on;
+            let calls = 0;
+
+            game.engine.on = function (name, fn) {
+                calls += 1;
+
+                if (calls === 2) { throw new Error("no more listeners"); }
+
+                return realOn(name, fn);
+            };
+            const asked = watch(G.request(ask, {}, { resend: true }));
+
+            await settle();
+            clock.pass(LIMIT / 2 + LOOK);
+            await settle();
+            eq(asked.state, "failed"); eq(asked.value.code, "engine");
+            eq(game.cleared.length, 1, "the first ask's listener was taken off for the second");
+            eq(game.listening(answer), 1, "the first ask is still out: a listener of its own keeps the name quiet for its answer");
+            game.engine.on = realOn;
+            clock.pass(DRAIN + LOOK);
+            eq(game.listening(answer), 0);
+            eq(game.cleared.length, 2, "each handle used once: one used twice is the engine's to misread");
+        });
+
+        await scene("game.request: an engine that answers before trigger returns is taken at its word, and nothing is asked again", {
+            answers: function () { return { response: "OK", at: "once" }; }
+        }, async function (game, clock, ask) {
+            const seen = watch(G.request(ask, {}, { resend: true }));
+
+            await turn(clock);
+            eq(seen.state, "answered"); eq(seen.value.at, "once");
+            eq(clock.running(), 0, "no timer was set to ask again after the answer was in");
+            clock.pass(LIMIT);
+            eq(game.sent.length, 1);
+        });
+
+        await scene("game.request: an engine whose on() hands back no handle has its listener taken off by name and function", { handles: false }, async function (game, clock, ask, answer) {
+            const seen = watch(G.request(ask, {}));
+
+            await settle();
+            eq(game.listening(answer), 1);
+            game.say(answer, { response: "OK" });
+            await turn(clock);
+            eq(seen.state, "answered");
+            eq(game.offs.join(","), answer);
+            eq(game.listening(answer), 0);
+        });
+
+        await scene("game.request: an engine with no whenReady is asked at once; one whose whenReady fails is asked all the same", { ready: "none" }, async function (game, clock, ask, answer) {
+            const seen = watch(G.request(ask, {}));
+
+            eq(game.sent.length, 1, "sent in the same turn");
+            game.say(answer, { response: "OK" });
+            await turn(clock);
+            eq(seen.state, "answered");
+
+            game.engine.whenReady = Promise.reject(new Error("never mind"));
+            const second = watch(G.request(ask, {}));
+            await settle();
+            eq(game.sent.length, 2);
+            game.say(answer, { response: "OK" });
+            await turn(clock);
+            eq(second.state, "answered");
+        });
+
+        await scene("game.request: an engine that never becomes ready fails the request in its time, unsent, and one that is ready too late sends nothing", { ready: "set below" }, async function (game, clock, ask) {
+            let becomeReady = null;
+
+            game.engine.whenReady = new Promise(function (resolve) { becomeReady = resolve; });
+            const first = watch(G.request(ask, {}, { timeoutMs: 1000 }));
+            const second = watch(G.request(ask, {}, { timeoutMs: 1500 }));
+
+            await settle();
+            clock.pass(1000 + LOOK);
+            await settle();
+            eq(first.state, "failed"); eq(first.value.code, "not-sent");
+            eq(first.value.message, ask + " was not sent within 1000 ms: the engine was not ready");
+            eq(second.state, "waiting", "the second has its own limit, from its own call");
+            clock.pass(500);
+            await settle();
+            eq(second.state, "failed"); eq(second.value.code, "not-sent");
+            eq(game.sent.length, 0, "nothing was ever sent");
+            // the engine is ready after all, when both have given up: nothing goes out for either
+            becomeReady();
+            await turn(clock);
+            eq(game.sent.length, 0);
+            eq(game.listeners(), 0);
+        });
+
+        await scene("game.send: goes out once the engine is ready, as a copy made at the call, with no listener; an engine that throws is logged", { ready: "set below" }, async function (game) {
+            let becomeReady = null;
+            const mine = { mode: "x" };
+
+            game.engine.whenReady = new Promise(function (resolve) { becomeReady = resolve; });
+            eq(G.send("GameModeSelectionClientRequestSetTrack", mine), true, "there is an engine to send to");
+            mine.mode = "changed after the call";
+            eq(G.send("", mine), false, "a command needs a name");
+            eq(G.send(undefined), false);
+            await settle();
+            eq(game.sent.length, 0, "not before the engine is ready");
+            becomeReady();
+            await settle();
+            eq(game.sent.length, 1);
+            eq(JSON.stringify(game.sent[0].body), JSON.stringify({ mode: "x", __Type: "GameModeSelectionClientRequestSetTrack" }));
+            eq(Object.prototype.hasOwnProperty.call(mine, "__Type"), false, "the caller's object is not touched");
+            eq(game.listeners(), 0, "no listener: no answer is wanted");
+            eq(G.pending(), 0, "and it stands in no line");
+
+            eq(G.send("NoPayloadRequest"), true);
+            await settle();
+            eq(JSON.stringify(game.sent[1].body), JSON.stringify({ __Type: "NoPayloadRequest" }), "no payload is an empty one");
+
+            game.engine.trigger = function () { throw new Error("gone"); };
+            eq(G.send("X", {}), true);
+            await settle();
+            ok(window.__log.some(function (l) { return l.indexOf("[game] sending X threw: Error: gone") >= 0; }), "logged, not thrown");
+        });
+
+        // ---- dom.press ----
+        t("dom.press: sends a click that bubbles, which is what the game's controls listen for; this engine's elements have no click()", function () {
+            const P = ACEUIAppLoader.dom.press;
+            const parent = document.createElement("div"), button = document.createElement("div");
+            const heard = [];
+
+            parent.appendChild(button); document.body.appendChild(parent);
+            // as in the game: no click() on the element at all
+            button.click = undefined;
+            button.addEventListener("click", function (e) { heard.push("button:" + e.type + ":" + e.bubbles + ":" + e.cancelable); });
+            parent.addEventListener("click", function (e) { heard.push("parent:" + (e.target === button)); });
+            try {
+                eq(P(button), true, "sent");
+                eq(heard.join(" "), "button:click:true:true parent:true", "a click event on the control, heard by a listener further up as well");
+            } finally { parent.remove(); }
+        });
+
+        t("dom.press: a control that is disabled, by attribute, property or class, is not pressed; nor is something that is not an element", function () {
+            const P = ACEUIAppLoader.dom.press;
+            let presses = 0;
+            const make = function () {
+                const node = document.createElement("div");
+
+                node.addEventListener("click", function () { presses += 1; });
+
+                return node;
+            };
+            const byAttribute = make(), byValue = make(), byProperty = make(), byClass = make(), fine = make();
+
+            byAttribute.setAttribute("disabled", "");
+            byValue.setAttribute("disabled", "false");
+            byProperty.disabled = true;
+            byClass.className = "focusable disabled";
+            eq(P(byAttribute), false); eq(P(byProperty), false); eq(P(byClass), false);
+            eq(P(byValue), false, "the attribute counts whatever it says, as it does for the game");
+            eq(presses, 0, "none of them was pressed");
+            fine.className = "focusable not-disabled-at-all";
+            eq(P(fine), true); eq(presses, 1, "a class that only contains the word is not the class");
+            const said = function () { return window.__log.filter(function (l) { return l.indexOf("[dom] press failed") >= 0; }).length; };
+            const before = said();
+            eq(P(null), false); eq(P(undefined), false); eq(P({}), false); eq(P("button"), false);
+            eq(said(), before, "and that is no failure to report: there was nothing to press");
+        });
+
+        t("dom.press: a control whose state cannot be read, or an engine that cannot make the event, is said in the log and answers false", function () {
+            const RealMouseEvent = window.MouseEvent;
+            const node = document.createElement("div"), odd = document.createElement("div");
+            let presses = 0;
+
+            node.addEventListener("click", function () { presses += 1; });
+            window.MouseEvent = function () { throw new Error("no MouseEvent here"); };
+            try {
+                eq(ACEUIAppLoader.dom.press(node), false);
+            } finally { window.MouseEvent = RealMouseEvent; }
+            eq(presses, 0);
+            ok(window.__log.some(function (l) { return l.indexOf("[dom] press failed: Error: no MouseEvent here") >= 0; }), "said in the log");
+
+            Object.defineProperty(odd, "disabled", { get: function () { throw new Error("cannot say"); } });
+            odd.addEventListener("click", function () { presses += 1; });
+            let thrown = null;
+            let sent = null;
+            try { sent = ACEUIAppLoader.dom.press(odd); } catch (e) { thrown = e; }
+            eq(thrown, null, "a control that throws when asked is not passed on to the app");
+            eq(sent, false); eq(presses, 0);
+            ok(window.__log.some(function (l) { return l.indexOf("[dom] press failed: Error: cannot say") >= 0; }));
+        });
+    };
+
+    run().then(function () {
+        H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+    }, function (e) {
+        t("the page ran to its end", function () { throw e; });
+        H.finish([]);
+    });
+}());
+</script>
+</body>
+</html>

@@ -97,6 +97,36 @@ document.addEventListener("DOMContentLoaded", function () {
             open: "function", close: "function", toggle: "function", reset: "function" });
     });
 
+    t("contract: asking the game and pressing a control (loader releases after 0.29.1)", function () {
+        const G = ACEUIAppLoader.game;
+
+        // the names an app calls, and the parts that answer at once
+        eq(typeof G.request, "function"); eq(typeof G.send, "function"); eq(typeof G.ok, "function");
+        eq(typeof G.available, "function"); eq(typeof G.responseName, "function");
+        eq(G.responseName("CarSelectionClientRequestModels"), "CarSelectionClientResponseModels");
+        eq(G.ok({ response: "ClientCommandsResponse_OK" }), true);
+        eq(G.ok({ response: "ClientCommandsResponse_ERROR" }), false);
+        eq(G.ok({ response: "RESPONSEOK" }), true); eq(G.ok({ response: 0 }), true);
+        eq(G.ok({ cars: [] }), true, "an answer with no response field is not judged: it counts, since it came");
+        eq(G.ok(null), false);
+        eq(G.DEFAULT_TIMEOUT_MS, 4000); eq(G.MAX_TIMEOUT_MS, 60000);
+        eq(typeof G.pending, "function");
+        // request always hands back a promise, whatever it is given: an app can always write .then / .catch on it
+        [G.request(""), G.request("x", null, null), G.request("AClientRequestB", {}, { timeoutMs: BigInt(5), response: "AClientRequestB" })].forEach(function (refused) {
+            eq(typeof refused.then, "function"); eq(typeof refused.catch, "function");
+            refused.catch(function () { return undefined; });
+        });
+
+        const node = document.createElement("div");
+        let presses = 0;
+        node.addEventListener("click", function () { presses += 1; });
+        eq(ACEUIAppLoader.dom.press(node), true, "press says it sent the click");
+        eq(presses, 1);
+        node.setAttribute("disabled", "");
+        eq(ACEUIAppLoader.dom.press(node), false, "and does not press a disabled control");
+        eq(presses, 1);
+    });
+
     t("contract: persist", function () {
         shape(A.persist, "persist", { readStore: "function", writeStore: "function", storeLoaded: "function", whenStoreReady: "function",
             readLocal: "function", writeLocal: "function", removeLocal: "function", readHud: "function", writeHud: "function",
