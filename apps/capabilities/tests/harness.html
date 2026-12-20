@@ -50,6 +50,65 @@
         ok(state.rows[rowIndex("engine audio bridge")].dot.className.indexOf("cp-no") >= 0, "engine bridge absent outside the game");
     });
 
+    /* Three questions the loader's own design rests on (loader review, 2026-12-20). In a desktop browser the
+       answers are known, which is what makes this a test of the checks; the game's answers are in its log. */
+    t("how a global can be kept, and whether a running script can be told: three checks, and nothing left on window", function () {
+        const result = function (name) { return state.results[rowIndex(name)]; };
+        const kept = result("getter and setter on window");
+        const readOnly = result("strict write to a read-only global");
+        const script = result("document.currentScript");
+
+        eq(kept.status, "yes", kept.detail);
+        eq(kept.detail, "accepted; the bare name reads through the getter; strict and plain assignments call the setter and do not throw");
+        eq(readOnly.status, "yes", readOnly.detail);
+        eq(readOnly.detail, "a strict assignment throws TypeError, a plain one is ignored: so a global is better kept by a getter and setter");
+        eq(script.status, "yes", script.detail);
+        ok(script.detail.indexOf("this file's own script element while it ran: ") === 0 && script.detail.indexOf("capabilities/capabilities.js") > 0, script.detail);
+        eq(CapabilitiesProbe.SCRATCH_GLOBAL in window, false, "the name the two checks borrow is given back");
+        eq(Object.getOwnPropertyDescriptor(window, CapabilitiesProbe.SCRATCH_GLOBAL), undefined);
+
+        // run again: the checks define the same name afresh each time, so a second run must not trip over the first
+        CapabilitiesProbe.runAll(state);
+        eq(result("getter and setter on window").status, "yes", "the same on a re-run");
+        eq(result("strict write to a read-only global").status, "yes");
+        eq(CapabilitiesProbe.SCRATCH_GLOBAL in window, false);
+
+        // an engine that cannot do it is said so, not thrown at the player: defineProperty refusing
+        const real = Object.defineProperty;
+        Object.defineProperty = function (target, name) {
+            if (target === window && name === CapabilitiesProbe.SCRATCH_GLOBAL) { throw new Error("no properties on the global here"); }
+
+            return real.apply(Object, arguments);
+        };
+        try {
+            CapabilitiesProbe.runAll(state);
+            eq(result("getter and setter on window").status, "no");
+            eq(result("getter and setter on window").detail, "threw: no properties on the global here");
+            eq(result("strict write to a read-only global").status, "no");
+        } finally { Object.defineProperty = real; }
+        // an engine that takes the property but does not behave: each way it can fall short is said, as "partial"
+        const misbehave = function (change) {
+            Object.defineProperty = function (target, name, descriptor) {
+                const given = target === window && name === CapabilitiesProbe.SCRATCH_GLOBAL && descriptor.get ? Object.assign({}, descriptor, change) : descriptor;
+
+                return real.call(Object, target, name, given);
+            };
+            try {
+                CapabilitiesProbe.runAll(state);
+
+                return result("getter and setter on window");
+            } finally { Object.defineProperty = real; }
+        };
+        let fell = misbehave({ set: function () { return undefined; } });
+        eq(fell.status, "partial"); eq(fell.detail, "accepted, but the setter ran 0 time(s) for two assignments");
+        fell = misbehave({ get: function () { return 7; } });
+        eq(fell.status, "partial"); eq(fell.detail, "accepted, but reads 7 through window and 7 by the bare name");
+        eq(CapabilitiesProbe.SCRATCH_GLOBAL in window, false, "and the name is given back whichever way it went");
+
+        CapabilitiesProbe.runAll(state);
+        eq(result("getter and setter on window").status, "yes", "and back");
+    });
+
     /* Four checks are asynchronous and slow on purpose, so a re-run leaves the previous
        run's probes in flight; their callbacks would write an old answer into a fresh row
        and decrement a pending count that is no longer theirs. */

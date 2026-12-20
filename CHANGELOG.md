@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- UI Capabilities Probe 0.7.0: three new checks (a getter and setter on `window`, a strict write to a read-only global, `document.currentScript` for a script the loader added).
 - Fixed: a script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
 - The 15 s wait for an app file is counted in one-second steps with a last look at the end, so that a page that stood still (a loading screen) uses up one step of it and not the whole wait. Not measured in the game.
 - `check_ingame_log.py` reports a file that never answered, a silent script, a `ready` callback that threw and a taken name.

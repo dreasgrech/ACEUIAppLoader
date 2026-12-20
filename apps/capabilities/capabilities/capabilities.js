@@ -35,6 +35,21 @@ const CapabilitiesProbe = (function () {
 
     const me = ACEUIAppLoader.app("capabilities");
 
+    /**
+     * `document.currentScript` as this file runs, which is the only moment it can be asked:
+     * the loader added this file to the page as a script element, and whether the engine
+     * says so while such a script runs is what a loader would need to tell a late script
+     * from the app whose turn it is (loader review, 2026-12-20). `undefined` when the
+     * document has no such property at all.
+     */
+    const SCRIPT_AT_LOAD = (function () {
+        try {
+            return "currentScript" in document ? document.currentScript : undefined;
+        } catch (e) {
+            return undefined;
+        }
+    }());
+
     const el = ACEUIAppLoader.el;
     const close = ACEUIAppLoader.close;
     const toArray = ACEUIAppLoader.toArray;
@@ -579,6 +594,102 @@ const CapabilitiesProbe = (function () {
         }
     };
 
+    /** A name on window nothing else uses, for the two checks that define a property there and take it away again. */
+    const SCRATCH_GLOBAL = "__capabilitiesProbeScratch";
+
+    const dropScratch = function () {
+        try { delete window[SCRATCH_GLOBAL]; } catch (ignore) { /* an engine that refuses: the name is ours and harmless */ }
+    };
+
+    /**
+     * Can a library keep a global by a getter and a setter? The loader keeps its own name on
+     * window that way (releases after 0.29.1), so that a script assigning to the name neither
+     * replaces the loader nor is stopped: it needs the engine to accept an accessor on its
+     * global object, to read the bare name through it, and to call the setter, without
+     * throwing, for an assignment made in a strict script.
+     */
+    const windowAccessor = function () {
+        let sets = 0;
+
+        try {
+            Object.defineProperty(window, SCRATCH_GLOBAL, {
+                get: function () { return 42; },
+                set: function () { sets += 1; },
+                enumerable: true,
+                configurable: true
+            });
+
+            const described = Object.getOwnPropertyDescriptor(window, SCRATCH_GLOBAL);
+
+            if (!described || typeof described.get !== "function" || typeof described.set !== "function") {
+                return { status: NO, detail: "defined without throwing, but the engine holds it as a plain value" };
+            }
+
+            const bare = new Function("return " + SCRATCH_GLOBAL + ";")();
+
+            new Function("\"use strict\"; window." + SCRATCH_GLOBAL + " = 1;")();
+            window[SCRATCH_GLOBAL] = 2;
+
+            if (bare !== 42 || window[SCRATCH_GLOBAL] !== 42) {
+                return { status: PARTIAL, detail: "accepted, but reads " + String(window[SCRATCH_GLOBAL]) + " through window and " + String(bare) + " by the bare name" };
+            }
+
+            if (sets !== 2) { return { status: PARTIAL, detail: "accepted, but the setter ran " + sets + " time(s) for two assignments" }; }
+
+            return { status: YES, detail: "accepted; the bare name reads through the getter; strict and plain assignments call the setter and do not throw" };
+        } catch (e) {
+            return { status: NO, detail: "threw: " + (e && e.message || e) };
+        } finally {
+            dropScratch();
+        }
+    };
+
+    /**
+     * The other way to keep a global, a value that is not writable, and why the loader gave
+     * it up: in a strict script an assignment to it throws, even `name = name || fallback`.
+     * That is the language, and this confirms the engine follows it. WARN when it does not.
+     */
+    const strictReadOnly = function () {
+        let thrown = null;
+
+        try {
+            Object.defineProperty(window, SCRATCH_GLOBAL, { value: 42, writable: false, enumerable: true, configurable: true });
+
+            try {
+                new Function("\"use strict\"; window." + SCRATCH_GLOBAL + " = window." + SCRATCH_GLOBAL + " || 1;")();
+            } catch (e) {
+                thrown = e;
+            }
+
+            window[SCRATCH_GLOBAL] = 2;
+
+            if (window[SCRATCH_GLOBAL] !== 42) { return { status: PARTIAL, detail: "a plain assignment changed a value that is not writable" }; }
+
+            if (!thrown) { return { status: WARN, detail: "a strict assignment did not throw: this engine differs from the language here" }; }
+
+            return { status: YES, detail: "a strict assignment throws " + (thrown.name || "an error") + ", a plain one is ignored: so a global is better kept by a getter and setter" };
+        } catch (e) {
+            return { status: NO, detail: "threw while defining it: " + (e && e.message || e) };
+        } finally {
+            dropScratch();
+        }
+    };
+
+    /** What `document.currentScript` was while this file ran (see SCRIPT_AT_LOAD). */
+    const scriptAtLoad = function () {
+        if (SCRIPT_AT_LOAD === undefined) { return { status: NO, detail: "the document has no currentScript" }; }
+
+        if (SCRIPT_AT_LOAD === null) { return { status: NO, detail: "null while this file ran, although a script element loaded it" }; }
+
+        let src = "";
+
+        try { src = String(SCRIPT_AT_LOAD.getAttribute("src") || ""); } catch (e) { src = "(unreadable: " + (e && e.message || e) + ")"; }
+
+        if (src.indexOf("capabilities.js") < 0) { return { status: PARTIAL, detail: "an element, but not this file's: src " + (src || "(none)") }; }
+
+        return { status: YES, detail: "this file's own script element while it ran: " + src };
+    };
+
     const asyncSupport = function () {
         try {
             const make = new Function("return (async function () { return 1; })");
@@ -1065,7 +1176,9 @@ const CapabilitiesProbe = (function () {
             p("TextEncoder", "TextEncoder"),
             p("TextDecoder", "TextDecoder"),
             p("structuredClone", "structuredClone"),
-            p("Intl", "Intl")
+            p("Intl", "Intl"),
+            f("getter and setter on window", windowAccessor),
+            f("strict write to a read-only global", strictReadOnly)
         ] },
         { cat: "Timing & scheduling", checks: [
             p("setTimeout", "setTimeout"),
@@ -1155,7 +1268,8 @@ const CapabilitiesProbe = (function () {
             p("matchMedia", "matchMedia"),
             p("URLSearchParams", "URLSearchParams"),
             p("document.fonts", "document.fonts"),
-            p("FontFace", "FontFace")
+            p("FontFace", "FontFace"),
+            f("document.currentScript", scriptAtLoad)
         ] },
         { cat: "Input & events", checks: [
             p("PointerEvent", "PointerEvent"),
@@ -2395,6 +2509,7 @@ const CapabilitiesProbe = (function () {
         attach: attach,
         detach: detach,
         SETTING_RECORD: SETTING_RECORD,
+        SCRATCH_GLOBAL: SCRATCH_GLOBAL,
         pointer: pointer,
         describe: describe,
         recCreate: recCreate,

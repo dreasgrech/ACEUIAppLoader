@@ -8,10 +8,10 @@ The findings themselves belong in the [`ACEGameInternals`](https://github.com/dr
 
 ## What it probes
 
-Twelve categories, 138 checks:
+Twelve categories, 141 checks:
 
 - **Language & engine** — WebAssembly (expected absent), `new Function`/eval, async
-  functions, Promise, BigInt, Proxy, typed arrays, TextEncoder, `structuredClone`, Intl.
+  functions, Promise, BigInt, Proxy, typed arrays, TextEncoder, `structuredClone`, Intl. Also how a library can keep a global: whether the engine takes a getter and setter on `window` (reads by the bare name included, and assignments that do not throw), and that a strict write to a read-only global does throw. The loader keeps its own name the first way because of the second.
 - **Timing & scheduling** — timers, `requestAnimationFrame`, `queueMicrotask`,
   `performance.now`, `MessageChannel`.
 - **Storage** — `localStorage` (known good — the loader persists panel positions
@@ -30,7 +30,7 @@ Twelve categories, 138 checks:
   evidence), and the `engine.trigger` FMOD/UI-command bridge the apps actually use
   for sound.
 - **DOM & observers** — Mutation/Resize/Intersection observers, `DOMParser`,
-  `customElements`, `getComputedStyle`, `matchMedia`.
+  `customElements`, `getComputedStyle`, `matchMedia`. Also `document.currentScript` as the probe's own file runs: whether a script the loader added can be told while it runs.
 - **Input & events** — `PointerEvent`, `KeyboardEvent`, `WheelEvent`, `TouchEvent`,
   `EventTarget`, `navigator.getGamepads` and `Gamepad`.
 - **Pointer & screen** — the viewport in css px, px per rem (`window.FontSize`, written by the stock `resize()`), `window.screen` and `devicePixelRatio`, whether the HUD has hidden the cursor right now, and counters the probe fills from the moment it attaches: mousemove (last and highest x), the pointer at the right edge, window `blur`/`focus`, `mouseleave` and `mouseout` on the document, `e.buttons` on a press, the right button and `contextmenu`, and a hit test of an inline `pointer-events: none`. See below for how to read them.
