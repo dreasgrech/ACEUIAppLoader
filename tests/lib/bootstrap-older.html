@@ -48,6 +48,21 @@
         apps: []
     };
     window.__older = window.ACEUIAppLoader;
+
+    // a new game session: nothing said yet. And the timers the page's copy sets are kept, to run by hand
+    window.SAID_KEY = "aceuiapploader.versions.said";
+    window.NOTICE = "[data-aceuiapploader-versions]";
+    try { localStorage.removeItem(window.SAID_KEY); } catch (ignore) { /* no storage on this page */ }
+    window.__timers = [];
+    (function () {
+        const real = window.setTimeout;
+
+        window.setTimeout = function (fn, ms) {
+            window.__timers.push({ fn: fn, ms: ms });
+
+            return real.apply(window, arguments);
+        };
+    }());
 </script>
 <script src="loader.js"></script>
 
@@ -64,6 +79,54 @@
     t("two versions on one page are said in the log, both named", function () {
         if (!said("two versions of the loader are installed: this page runs 0.22.0")) { throw new Error("not logged: " + JSON.stringify(window.__logged)); }
         if (!said("this package is " + window.ACEUIAppLoader.pageCopy)) { throw new Error("this package's version is not in the line"); }
+    });
+    t("and on the HUD, in a strip at the foot of the screen that names both versions and what to do", function () {
+        const found = document.querySelectorAll(NOTICE);
+
+        if (found.length !== 1) { throw new Error(found.length + " strips"); }
+        if (found[0].textContent.indexOf("ACE UI App Loader 0.22.0 is running, but the loader you installed is " + window.ACEUIAppLoader.pageCopy + ".") !== 0) { throw new Error(found[0].textContent); }
+        if (found[0].textContent.indexOf("Run that mod's setup again, or delete the older package.") < 0) { throw new Error("no remedy: " + found[0].textContent); }
+        if (found[0].textContent.indexOf("Saved Games\\ACE\\mods") < 0) { throw new Error("the folder is not named as it is written: " + found[0].textContent); }
+        if (found[0].style.position !== "fixed" || found[0].style.bottom !== "0px" || found[0].style.top !== "") { throw new Error("not at the foot: " + found[0].style.cssText); }
+        if (found[0].parentNode !== document.body) { throw new Error("not on the page's body"); }
+    });
+    t("the strip goes by itself after 30 seconds", function () {
+        const timers = window.__timers.filter(function (x) { return x.ms === 30000; });
+
+        if (timers.length !== 1) { throw new Error(timers.length + " timers of 30000 ms among " + JSON.stringify(window.__timers.map(function (x) { return x.ms; }))); }
+        timers[0].fn();
+        if (document.querySelector(NOTICE)) { throw new Error("still there after its time"); }
+        timers[0].fn();                                   // and running out twice is harmless
+    });
+</script>
+
+<!-- The HUD page loads again in the same game session (Escape and resume): said once already. -->
+<script src="loader.js"></script>
+<script>
+    t("a HUD load later in the same game session logs it again but puts no second strip up", function () {
+        if (document.querySelector(NOTICE)) { throw new Error("a strip on the second load"); }
+        if (window.__logged.filter(function (line) { return line.indexOf("two versions of the loader are installed") >= 0; }).length !== 2) { throw new Error("the log line is for every load"); }
+        if (window.ACEUIAppLoader !== window.__older) { throw new Error("the library was replaced on the second load"); }
+    });
+
+    // the game was restarted: localStorage starts empty
+    try { localStorage.removeItem(window.SAID_KEY); } catch (ignore) { /* no storage on this page */ }
+</script>
+<script src="loader.js"></script>
+<script>
+    t("after a game restart it is said again, and a click takes it away", function () {
+        const strip = document.querySelector(NOTICE);
+
+        if (!strip) { throw new Error("no strip in a new session"); }
+        if (strip.style.cursor !== "pointer") { throw new Error("does not look clickable"); }
+        strip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        if (document.querySelector(NOTICE)) { throw new Error("the click left it there"); }
+    });
+</script>
+<script src="loader.js"></script>
+<script>
+    t("a strip the player dismissed stays away for the rest of the session", function () {
+        if (document.querySelector(NOTICE)) { throw new Error("it came back"); }
     });
     document.getElementById("results").textContent =
         window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- When the game runs another version of the loader than the one installed (a copy in another mod's package, or an older package left in `mods`), a strip at the foot of the HUD says so and what to do; before, only the log did.
 - Each release zip now gives the package a file time of its own; before, a mod that watches the mods folder by size and time (Vita Corsa) could not see a loader update and kept running its older copy.
 
 ## 0.29.1 — 2026-12-19

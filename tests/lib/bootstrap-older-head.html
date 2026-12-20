@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>bootstrap: another version of the library is there, and the page has no body yet</title>
+<script>
+    window.__lines = [];
+    window.__pass = 0;
+    window.__total = 0;
+    window.t = function (name, fn) {
+        window.__total += 1;
+        try {
+            fn();
+            window.__pass += 1;
+            window.__lines.push("PASS " + name);
+        } catch (e) {
+            window.__lines.push("FAIL " + name + "  -- " + (e && e.message ? e.message : e));
+        }
+    };
+    window.NOTICE = "[data-aceuiapploader-versions]";
+    try { localStorage.removeItem("aceuiapploader.versions.said"); } catch (ignore) { /* no storage on this page */ }
+    window.__bodyAtLoad = "unset";
+</script>
+
+<!-- As on the game's HUD page: the bootstrap's tag is in the head, so it runs before there is a body to put a
+     strip on. An older library is there already (see bootstrap-older.html). -->
+<script>
+    window.ACEUIAppLoader = {
+        VERSION: "0.28.1",
+        loader: { app: function () { return null; } },
+        app: function () { return null; },
+        apps: []
+    };
+</script>
+<script src="loader.js"></script>
+<script>
+    window.__bodyAtLoad = Boolean(document.body);
+    window.__stripAtLoad = Boolean(document.querySelector(window.NOTICE));
+</script>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done"></div>
+<script>
+    window.__stripInBody = Boolean(document.querySelector(window.NOTICE));
+    // registered after the bootstrap's own listener, so it runs after it
+    document.addEventListener("DOMContentLoaded", function () {
+        t("in the head there is no body yet and nothing is put on the page", function () {
+            if (window.__bodyAtLoad !== false) { throw new Error("this page does not test what it says: body at load was " + window.__bodyAtLoad); }
+            if (window.__stripAtLoad || window.__stripInBody) { throw new Error("a strip before the page was ready"); }
+            if (window.ACEUIAppLoader.pageRoute !== true) { throw new Error("the page's copy did not run"); }
+        });
+        t("once the page is ready the strip is there, on the body, naming both versions", function () {
+            const found = document.querySelectorAll(NOTICE);
+
+            if (found.length !== 1) { throw new Error(found.length + " strips"); }
+            if (found[0].parentNode !== document.body) { throw new Error("not on the body"); }
+            if (found[0].textContent.indexOf("ACE UI App Loader 0.28.1 is running, but the loader you installed is " + window.ACEUIAppLoader.pageCopy + ".") !== 0) { throw new Error(found[0].textContent); }
+        });
+        document.getElementById("results").textContent =
+            window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;
+        document.getElementById("done").textContent = "DONE";
+    });
+</script>
+</body>
+</html>

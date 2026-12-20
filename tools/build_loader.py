@@ -227,6 +227,10 @@ def copy_apps(build_dir, apps_dir=APPS_DIR):
 
 
 BRAND = "dreasgrech/ACEUIAppLoader"
+# The strip the bootstrap puts on the HUD when the library running is another version than
+# this package's: the attribute that marks it, and how long it stays when nobody clicks it.
+VERSIONS_NOTICE_ATTR = "data-aceuiapploader-versions"
+VERSIONS_NOTICE_MS = 30000
 
 
 def boot_guard(version):
@@ -243,6 +247,12 @@ def boot_guard(version):
 
     When the library that is there is another version than this package's, both are logged:
     it came from a file this package did not put there.
+    And said on the HUD, by this file itself, in a strip at the foot of the screen: the
+    library that runs is the other copy, usually an older one, and has no way to know. A
+    player who updated the loader and still runs the old one (Vita Corsa 0.7.3 keeps a copy
+    of cohtml.js in its own package and did not see the update; another program put an older
+    package back) otherwise sees nothing at all. Once per game session (localStorage dies
+    with the game), gone with a click or after VERSIONS_NOTICE_MS.
     """
     return ("/* ACEUIAppLoader %(v)s -- the library, loaded by our copy of hud.html.\n"
             "   Does nothing when the cohtml.js override already won its tie. */\n"
@@ -257,10 +267,50 @@ def boot_guard(version):
             "        if (there.VERSION !== \"%(v)s\") {\n"
             "            console.log(\"[ACEUIAppLoader] two versions of the loader are installed: this page runs \" + there.VERSION\n"
             "                + \" from another js/cohtml.js, and this package is %(v)s (another mod's package carries a copy of the loader's files, or an older loader package was left in mods)\");\n"
+            "\n"
+            "            // on the HUD as well, once per game session: the library that is running is the other copy,\n"
+            "            // which knows nothing of this one, so this file has to say it itself\n"
+            "            const SAID_KEY = \"aceuiapploader.versions.said\";\n"
+            "            const pair = there.VERSION + \" / %(v)s\";\n"
+            "            const said = function () {\n"
+            "                try { return localStorage.getItem(SAID_KEY) === pair; } catch (ignore) { return false; }\n"
+            "            };\n"
+            "            const say = function () {\n"
+            "                if (!document.body || said() || document.querySelector(\"[%(a)s]\")) { return; }\n"
+            "\n"
+            "                const notice = document.createElement(\"div\");\n"
+            "                const off = function () {\n"
+            "                    if (notice.parentNode) { notice.parentNode.removeChild(notice); }\n"
+            "                };\n"
+            "\n"
+            "                notice.setAttribute(\"%(a)s\", \"\");\n"
+            "                notice.textContent = \"ACE UI App Loader \" + there.VERSION + \" is running, but the loader you installed is %(v)s.\"\n"
+            "                    + \" Another mod's package carries its own copy of the loader, or an older loader package is still in Saved Games\\\\ACE\\\\mods.\"\n"
+            "                    + \" Run that mod's setup again, or delete the older package. Click to dismiss.\";\n"
+            "                notice.style.position = \"fixed\";\n"
+            "                notice.style.left = \"0\";\n"
+            "                notice.style.right = \"0\";\n"
+            "                notice.style.bottom = \"0\";\n"
+            "                notice.style.padding = \"0.5rem 1rem\";\n"
+            "                notice.style.background = \"#bd0000\";\n"
+            "                notice.style.color = \"#fff\";\n"
+            "                notice.style.fontFamily = \"var(--font-family-main)\";\n"
+            "                notice.style.fontSize = \"0.8rem\";\n"
+            "                notice.style.textAlign = \"center\";\n"
+            "                notice.style.zIndex = \"9500\";\n"
+            "                notice.style.cursor = \"pointer\";\n"
+            "                notice.addEventListener(\"click\", off);\n"
+            "                document.body.appendChild(notice);\n"
+            "                window.setTimeout(off, %(ms)d);\n"
+            "\n"
+            "                try { localStorage.setItem(SAID_KEY, pair); } catch (ignore) { /* no storage: it is said again on the next HUD load */ }\n"
+            "            };\n"
+            "\n"
+            "            if (document.body) { say(); } else { document.addEventListener(\"DOMContentLoaded\", say); }\n"
             "        }\n"
             "\n"
             "        return;\n"
-            "    }\n" % {"v": version, "b": BRAND})
+            "    }\n" % {"v": version, "b": BRAND, "a": VERSIONS_NOTICE_ATTR, "ms": VERSIONS_NOTICE_MS})
 
 
 def assemble_page(build_dir, base_pkg, sources, built_for=""):

@@ -34,6 +34,10 @@
 <script src="loader.js"></script>
 
 <script>
+    t("two copies of the same version are one loader: no strip about two versions", function () {
+        if (document.querySelector("[data-aceuiapploader-versions]")) { throw new Error("a strip, with one version on the page"); }
+        if (window.ACEUIAppLoader.pageCopy !== window.ACEUIAppLoader.VERSION) { throw new Error("pageCopy " + window.ACEUIAppLoader.pageCopy); }
+    });
     t("the guarded bundle parses and defines the namespace", function () {
         if (!window.ACEUIAppLoader) { throw new Error("window.ACEUIAppLoader is missing"); }
     });

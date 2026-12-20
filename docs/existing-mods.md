@@ -55,7 +55,7 @@ Some mods carry a small loader of their own, for players who do not have this on
 
 - **In your own loader:** put it under your own name (`window.MyModLoader`), and let your app pick: `const loader = window.ACEUIAppLoader || window.MyModLoader;`.
 - **To tell the real loader from anything else:** `ACEUIAppLoader.BRAND === "dreasgrech/ACEUIAppLoader"` (loader 0.29.1+), or, for any release, `typeof ACEUIAppLoader.VERSION === "string" && ACEUIAppLoader.loader && typeof ACEUIAppLoader.app === "function"`.
-- **If your package carries a copy of the loader's files:** that is yours to decide, and some mods do it so the game uses the same files whichever package wins. The copy is the version you copied: rebuild your package when the player updates the loader (Vita Corsa's starter does this at every game start, from the size and time of each package in `mods`). Until then the game may pick your older copy, and the loader says so in the log: "two versions of the loader are installed".
+- **If your package carries a copy of the loader's files:** that is yours to decide, and some mods do it so the game uses the same files whichever package wins. The copy is the version you copied: rebuild your package when the player updates the loader (Vita Corsa's starter does this at every game start, from the size and time of each package in `mods`). Until then the game may pick your older copy, and the loader says so in the log ("two versions of the loader are installed") and, in releases after 0.29.1, to the player on the HUD.
 
 From 0.29.1 `window.ACEUIAppLoader` is also not writable once the loader is on the page: an assignment to it does nothing, and throws in a strict script. Check before you assign.
 
@@ -141,7 +141,7 @@ From 0.29.1 two more lines can appear, and both mean another package is interfer
 [ACEUIAppLoader] two versions of the loader are installed: this page runs 0.29.0 from another js/cohtml.js, and this package is 0.29.1 (...)
 ```
 
-The first: a mod's own loader took the name and its `cohtml.js` is the one in use; the loader runs in the car only. The second: some package holds an older copy of the loader's `cohtml.js` and the game picked it.
+The first: a mod's own loader took the name and its `cohtml.js` is the one in use; the loader runs in the car only. The second: some package holds an older copy of the loader's `cohtml.js` and the game picked it. In releases after 0.29.1 the player is told as well: a red strip at the foot of the HUD names both versions and says to run the other mod's setup again or delete the older package. It shows once per game session and goes after 30 seconds or with a click.
 
 ## What we promise
 

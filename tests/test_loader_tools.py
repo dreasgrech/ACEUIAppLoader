@@ -639,7 +639,7 @@ class SecondEntryPointTests(unittest.TestCase):
         shutil.copyfile(os.path.join(ROOT, "tests", "lib", "bootstrap.html"), harness)
         shutil.copyfile(os.path.join(self.build, *build_loader.BOOT_PATH.split("/")),
                         os.path.join(self.tmp, "loader.js"))
-        headless.check_harness(self, harness, 7)
+        headless.check_harness(self, harness, 8)
 
     def boot_page(self, page, cases):
         """One of the bootstrap's pages, beside the bootstrap this build made."""
@@ -656,8 +656,33 @@ class SecondEntryPointTests(unittest.TestCase):
         self.boot_page("bootstrap-standin.html", 7)
 
     def test_the_bootstrap_stays_out_for_an_older_library_and_says_two_versions(self):
-        """The shape every release since 0.22.0 has had is still the library: no second load."""
-        self.boot_page("bootstrap-older.html", 3)
+        """The shape every release since 0.22.0 has had is still the library: no second load. And it is
+        said on the HUD, by the page's copy itself: once per game session, gone after 30 s or with a click."""
+        self.boot_page("bootstrap-older.html", 8)
+
+    def test_the_two_versions_strip_waits_for_the_page_when_the_bootstrap_runs_in_the_head(self):
+        """On the game's HUD page the bootstrap's tag is in the head, where there is no body to put the strip on."""
+        self.boot_page("bootstrap-older-head.html", 2)
+
+    def test_the_two_versions_strip_is_written_into_the_bootstrap_and_nowhere_else(self):
+        """The library that runs in that case is the other copy, so the strip cannot live in the library."""
+        version = build_loader.read_version()
+        self.assertIn('if (there.VERSION !== "%s") {' % version, self.boot)
+        self.assertIn('document.querySelector("[%s]")' % build_loader.VERSIONS_NOTICE_ATTR, self.boot, "one strip, however often the page's copy runs")
+        self.assertIn("window.setTimeout(off, %d);" % build_loader.VERSIONS_NOTICE_MS, self.boot)
+        self.assertEqual(build_loader.VERSIONS_NOTICE_MS, 30000)
+        self.assertIn('if (document.body) { say(); } else { document.addEventListener("DOMContentLoaded", say); }', self.boot)
+        self.assertIn(" is running, but the loader you installed is %s." % version, self.boot)
+        self.assertIn("Saved Games\\\\ACE\\\\mods", self.boot, "the folder, with its backslashes escaped once for the script")
+        guard_end = self.boot.index("const ACEUIAppLoader = (function () {")
+        self.assertLess(self.boot.index(build_loader.VERSIONS_NOTICE_ATTR), guard_end, "inside the guard, before the library")
+        self.assertEqual(self.boot.count(build_loader.VERSIONS_NOTICE_ATTR), 2, "the guard's two mentions and none in the library")
+        host = read(os.path.join(self.build, *build_loader.HOST_PATH.split("/")))
+        self.assertNotIn(build_loader.VERSIONS_NOTICE_ATTR, host, "the cohtml.js copy runs first and has nobody to compare with")
+        # no engine trap in what the strip is drawn with (the kit checks apps for these; this file is not an app)
+        guard = self.boot[:guard_end]
+        for trap in ("text-transform", "textTransform", "inline-block", "inline-flex", "=>", "class "):
+            self.assertNotIn(trap, guard)
 
     def test_the_shipped_host_survives_a_game_like_timeline(self):
         """The assembled cohtml.js -- stock file plus library -- on a page called hud.html,
