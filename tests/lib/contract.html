@@ -39,6 +39,22 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // ---- the names -----------------------------------------------------------------------
 
+    t("contract: a script that assigns to window.ACEUIAppLoader is not stopped by it, strict or not, and the loader stays", function () {
+        // An app may carry `window.ACEUIAppLoader = window.ACEUIAppLoader || stub` for its own preview page. That
+        // line worked up to 0.29.0; in 0.29.1 it threw in a strict script, and the script after it never ran.
+        const mine = window.ACEUIAppLoader;
+        let thrown = null;
+        (function () {
+            "use strict";
+
+            try { window.ACEUIAppLoader = window.ACEUIAppLoader || { stub: true }; } catch (e) { thrown = e; }
+        }());
+        eq(thrown, null, "strict");
+        window.ACEUIAppLoader = window.ACEUIAppLoader || { stub: true };
+        window.ACEUIAppLoader = { stub: true };
+        ok(window.ACEUIAppLoader === mine, "and the name is still the loader's");
+    });
+
     t("contract: the namespace an app starts from", function () {
         eq(window.ACEUIAppLoader, A, "a global, and window.ACEUIAppLoader (EvoNav and Walking Keys test for it before using it)");
         ok(/^\d+\.\d+\.\d+$/.test(A.VERSION), "VERSION is major.minor.patch, for an app that needs a newer loader");

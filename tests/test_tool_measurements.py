@@ -101,9 +101,11 @@ class TuneDupsTests(unittest.TestCase):
         self.assertEqual((wins, per), (0, [0, 0]), "a package without the files wins nothing")
         self.assertEqual(td.score(BASE, ours, new, [], "Mine.kspkg"), (0, [0, 0]), "no sets, no wins")
 
-        real, real_per = td.score(BASE, [HOST] * 16 + [PAGE] * 16, [HOST, PAGE], others, "Mine.kspkg")
-        self.assertTrue(0 <= real <= 2 and all(0 <= n <= 2 for n in real_per), "against the game's own records it is the sort's business")
-        self.assertEqual(td.score(BASE, [HOST] * 16 + [PAGE] * 16, [HOST, PAGE], others, "Mine.kspkg"), (real, real_per), "but the same every time")
+        # against the game's own records it is the sort's business who wins; what is pinned is that this
+        # replay of the sort gives what it gave when the test was written (computed 2026-12-20, 62 base records)
+        self.assertEqual(td.score(BASE, [HOST] * 16 + [PAGE] * 16, [HOST, PAGE], others, "Mine.kspkg"), (1, [1, 0]))
+        self.assertEqual(td.score(BASE, [HOST] * 16 + [PAGE] * 16, [HOST, PAGE], others, "Mine.kspkg", require="all"), (0, [1, 0]),
+                         "one of two files in one set: a win when either will do, none when both are needed")
 
     def test_the_real_build_must_write_exactly_the_records_that_were_scored(self):
         packed = []
@@ -122,7 +124,20 @@ class TuneDupsTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as stop:
                 quiet(td.confirm_against_a_real_build, "build", ["t"], 8, [1, 2, 3, 3], "game", "mods")
             self.assertIn("not planning the same package", str(stop.exception))
-        self.assertIs(sys.stdout, original, "and the screen is given back, after a refusal too")
+        self.assertIs(sys.stdout, original)
+
+        # the packer itself failing: the screen it was taken from must be given back all the same
+        def broken(build_dir, out, **kwargs):
+            print("half a line")
+            raise RuntimeError("the packer fell over")
+
+        seen = io.StringIO()
+        with mock.patch.object(td.pk, "pack", broken), contextlib.redirect_stdout(seen):
+            mine = sys.stdout
+            with self.assertRaises(RuntimeError):
+                td.confirm_against_a_real_build("build", ["t"], 8, [1], "game", "mods")
+            self.assertIs(sys.stdout, mine, "stdout is put back when the packer throws")
+        self.assertEqual(seen.getvalue(), "", "and what the packer had printed stayed off the screen")
 
     def test_the_stream_populations_are_three_slices_one_after_another_of_the_validation_stream(self):
         drawn = []
@@ -140,9 +155,15 @@ class TuneDupsTests(unittest.TestCase):
 
     def tune(self, build, **kwargs):
         """tune() with the game answered from a table, the padding search skipped and no real build."""
+        self.scratch_seen = []
+
+        def plan(files, dirs, game_dir, mods_dir, package_name, dups=1, dup_targets=()):
+            self.scratch_seen.append((os.path.isdir(mods_dir), sorted(os.listdir(mods_dir)) if os.path.isdir(mods_dir) else None))
+            return ["uiresources/pad/00"], None
+
         with mock.patch.object(td.lookup_sim, "find_base_package", return_value="content.kspkg"), \
                 mock.patch.object(td.lookup_sim, "read_base_hashes", return_value=BASE), \
-                mock.patch.object(td.pk, "plan_padding", return_value=(["uiresources/pad/00"], None)) as padding, \
+                mock.patch.object(td.pk, "plan_padding", side_effect=plan) as padding, \
                 mock.patch.object(td.pk, "installed_packages", return_value=[("Here.kspkg", [9, 8], [9])]) as installed, \
                 mock.patch.object(td, "confirm_against_a_real_build") as confirm, \
                 mock.patch.object(td.build_loader, "game_version", return_value="0.10.2+release.122"):
@@ -167,18 +188,20 @@ class TuneDupsTests(unittest.TestCase):
             result, printed, padding, installed, confirm = self.tune(build, release=True)
             scratch = padding.call_args[0][3]
 
-            self.assertIn(result["dups"], (1, 8), "one of the candidates")
+            self.assertEqual(result["dups"], 8, "the candidate that won more of the selection sets, not just any candidate")
+            self.assertEqual((result["selection"], result["unseen"]), (6, 2), "its score on the sets it was chosen on, and on the ones kept back")
+            self.assertIn("   1 record(s):   2/6 ", printed, "the plain build's score, which lost: " + printed)
             self.assertEqual(result["fingerprint"], post_update.fingerprint_of(build, [bl.HOST_PATH, bl.PAGE_PATH]),
                              "the file set it was measured for, which is what a build compares")
             self.assertEqual(result["targets"], [pk.normalize(bl.HOST_PATH), pk.normalize(bl.PAGE_PATH)])
             self.assertEqual((result["release"], result["require"], result["population"]), (True, "any", "built-in"))
             self.assertEqual((result["scenarios"], result["selection_sets"]), (3, 6), "two populations to choose on")
-            self.assertTrue(0 <= result["selection"] <= 6 and 0 <= result["unseen"] <= 3, "and a third, never chosen on")
             self.assertEqual(result["game"], "0.10.2+release.122")
             installed.assert_not_called()
             self.assertIn("0 installed alongside", printed, "none of this machine's packages are in a release's populations")
-            self.assertNotEqual(scratch, pk.default_mods_dir(), "the padding is planned against an empty scratch folder")
-            self.assertFalse(os.path.exists(scratch), "which is removed afterwards")
+            self.assertEqual(self.scratch_seen, [(True, []), (True, [])], "the padding was planned against a folder that was there, and empty, both times")
+            self.assertNotEqual(scratch, pk.default_mods_dir(), "and it is not the player's")
+            self.assertFalse(os.path.exists(scratch), "and is removed afterwards")
             self.assertEqual(padding.call_count, 2, "once per candidate")
             self.assertEqual(confirm.call_args[0][2], result["dups"], "the chosen count is checked against a real build")
 
@@ -265,6 +288,10 @@ class ValidateOverrideTests(unittest.TestCase):
         self.assertEqual(vo.wins(BASE, [other], targets, "Mine.kspkg", "any"), (False, [False, False]))
         self.assertEqual(vo.wins(BASE, [("Mine.kspkg", [a, b]), ("Other.kspkg", [])], targets, "Other.kspkg", "any")[0], False,
                          "the files are somebody else's")
+        # nobody has the file, and the next record up in the table is this package's: that is not a win
+        self.assertEqual(vo.wins(BASE, [("Mine.kspkg", [b + 1])], targets, "Mine.kspkg", "any"), (False, [False, False]),
+                         "a neighbouring record of the package's is not the file")
+        self.assertEqual(vo.wins(BASE, [("Mine.kspkg", [a + 1, b + 1])], targets, "Mine.kspkg", "all"), (False, [False, False]))
 
     def test_a_results_file_is_tied_to_the_packages_it_measured(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -342,11 +369,21 @@ class ValidateOverrideTests(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, "o.jsonl")), "nothing was written")
 
     def test_the_summary_gives_a_rate_per_folder_size_and_per_file(self):
+        """Every figure differs from its neighbours, so a column printed twice, two columns swapped or
+        the two files of a package swapped all show (the first fixture had every row of a line equal)."""
+        def row(n, real, loader_each, both_loader_each, doom_each):
+            return {"n": n, "real": real, "loader": any(loader_each), "loader_each": loader_each,
+                    "both_loader": any(both_loader_each), "both_loader_each": both_loader_each,
+                    "both_doom": all(doom_each), "both_doom_each": doom_each}
+
+        T, F = True, False
         rows = [
-            {"n": 0, "real": 0, "loader": True, "loader_each": [True, True], "both_loader": True, "both_loader_each": [True, True], "both_doom": True, "both_doom_each": [True, True]},
-            {"n": 2, "real": 1, "loader": True, "loader_each": [False, True], "both_loader": True, "both_loader_each": [False, True], "both_doom": False, "both_doom_each": [True, False]},
-            {"n": 2, "real": 0, "loader": False, "loader_each": [False, False], "both_loader": False, "both_loader_each": [False, False], "both_doom": True, "both_doom_each": [True, True]},
-            {"n": 30, "real": 0, "loader": True, "loader_each": [True, False], "both_loader": True, "both_loader_each": [True, False], "both_doom": True, "both_doom_each": [True, True]},
+            row(0, 0, [T, T], [T, T], [T, F]),
+            row(2, 1, [F, T], [F, F], [T, T]),
+            row(2, 0, [F, F], [T, F], [T, T]),
+            row(1, 0, [T, T], [F, F], [T, T]),
+            row(30, 0, [T, T], [T, T], [F, T]),
+            row(4, 0, [T, T], [T, T], [F, T]),
         ]
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "runs.jsonl")
@@ -356,17 +393,20 @@ class ValidateOverrideTests(unittest.TestCase):
             lines = [" ".join(l.split()) for l in printed.splitlines()]
 
             self.assertEqual(code, 0)
-            self.assertIn("4 scenarios, 1 real car mod installs among them", lines)
-            self.assertIn("0 1 100.00% 100.00% 100.00%", lines)
-            self.assertIn("1-2 2 50.00% 50.00% 50.00%", lines)
-            self.assertIn("21-30 1 100.00% 100.00% 100.00%", lines)
-            self.assertIn("ALL 4 75.00% 75.00% 75.00%", lines)
-            self.assertFalse(any(l.startswith("3-5 ") for l in lines), "a size with no folders has no line")
-            self.assertIn("uiresources/js/cohtml.js lost 2 50.00% on its own", lines)
-            self.assertIn("uiresources/hud.html lost 2 50.00% on its own", lines)
-            self.assertIn("BOTH at once lost 1 25.000% (independence would predict 1.0)", lines)
-            self.assertIn("system/gui_events.table lost 1 25.00% on its own", lines)
-            self.assertIn("package failed 1 25.00% -- needing both ADDS the two risks together", lines)
+            self.assertIn("6 scenarios, 1 real car mod installs among them", lines)
+            # other packages, n, loader alone, loader beside DOOM, DOOM
+            self.assertIn("0 1 100.00% 100.00% 0.00%", lines)
+            self.assertIn("1-2 3 66.67% 33.33% 100.00%", lines, "three columns, three different figures")
+            self.assertIn("3-5 1 100.00% 100.00% 0.00%", lines)
+            self.assertIn("21-30 1 100.00% 100.00% 0.00%", lines)
+            self.assertIn("ALL 6 83.33% 66.67% 50.00%", lines)
+            self.assertFalse(any(l.startswith(("6-10 ", "11-20 ")) for l in lines), "a size with no folders has no line")
+            self.assertIn("uiresources/js/cohtml.js lost 2 33.33% on its own", lines)
+            self.assertIn("uiresources/hud.html lost 1 16.67% on its own", lines, "each file by itself, not the two swapped")
+            self.assertIn("BOTH at once lost 1 16.667% (independence would predict 0.3)", lines)
+            self.assertIn("content/sfx/gui.bank lost 2 33.33% on its own", lines)
+            self.assertIn("system/gui_events.table lost 1 16.67% on its own", lines)
+            self.assertIn("package failed 3 50.00% -- needing both ADDS the two risks together", lines)
 
             empty = write(os.path.join(tmp, "empty.jsonl"), b"\n")
             code, printed = quiet(vo.summarise, empty)
@@ -417,7 +457,8 @@ class AbsorbAppTests(unittest.TestCase):
             return Done(0 if cmd[1] == "status" else 1, " M a.txt \n", "error")
 
         with mock.patch.object(absorb_app.subprocess, "run", fake):
-            self.assertEqual(absorb_app.git_out(["status", "--porcelain"], "repo"), "M a.txt")
+            self.assertEqual(absorb_app.git_out(["status", "--porcelain"], "repo"), " M a.txt",
+                             "the end is trimmed and the front is not: a status line starts with a space for an unstaged change")
             self.assertEqual(absorb_app.git_out(["log"], "repo"), "", "a failure is not fatal here, it is no answer")
         self.assertEqual(seen[0], (["git", "status", "--porcelain"], "repo"))
 
@@ -438,13 +479,17 @@ class AbsorbAppTests(unittest.TestCase):
             self.assertIn("['devconsole', 'second']", str(stop.exception))
 
     def check(self, here, app, answers, filter_repo=0):
-        """check() with git answering from `answers`: {(folder, first git argument): output}."""
-        def git_out(cmd, cwd):
-            return answers.get((cwd, cmd[0]), "")
+        """check() with git answering from `answers`: {(folder, first git argument): what git prints}.
 
-        with mock.patch.object(absorb_app, "git_out", git_out), \
-                mock.patch.object(absorb_app.subprocess, "run", return_value=Done(filter_repo)), \
-                mock.patch.object(absorb_app._repos, "REPO", here):
+        git itself is the fake, not the tool's own git_out, so the text goes through whatever
+        git_out does to it: a fake of git_out handed check() a line the real one never gave it,
+        and hid that the first line of a status had lost its leading space (review, 2026-12-20)."""
+        def run(cmd, cwd=None, **kwargs):
+            if cmd[:2] == ["git", "filter-repo"]:
+                return Done(filter_repo)
+            return Done(0, answers.get((cwd, cmd[1]), "") + "\n")
+
+        with mock.patch.object(absorb_app.subprocess, "run", run), mock.patch.object(absorb_app._repos, "REPO", here):
             return quiet(absorb_app.check, app, "devconsole")
 
     def test_the_checks_pass_on_a_clean_pushed_repo_and_say_everything_that_is_wrong_at_once(self):
@@ -465,6 +510,11 @@ class AbsorbAppTests(unittest.TestCase):
             self.assertIn("apps/devconsole/x.js", str(stop.exception))
             self.assertNotIn("devconsolex", str(stop.exception), "another app's folder is not where this one is going")
             self.assertNotIn("src/z.js", str(stop.exception))
+            # the clash is seen wherever it stands in the status, staged or not, and for a deleted file too
+            for status in (" D apps/devconsole/gone.js", "M  apps/devconsole/staged.js\n M src/z.js", " M src/z.js\n?? apps/devconsole/new.js"):
+                with self.assertRaises(SystemExit) as stop:
+                    self.check(here, app, {(here, "status"): status})
+                self.assertIn("uncommitted changes where the app is going", str(stop.exception), status)
 
             os.makedirs(os.path.join(here, "apps", "devconsole"))
             with self.assertRaises(SystemExit) as stop:

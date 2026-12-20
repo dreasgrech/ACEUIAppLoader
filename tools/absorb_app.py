@@ -58,9 +58,13 @@ def run(cmd, cwd, capture=False):
 
 
 def git_out(cmd, cwd):
-    """A git command whose output is wanted and whose failure is not fatal (returns "")."""
+    """A git command whose output is wanted and whose failure is not fatal (returns "").
+
+    Only the end is trimmed: `git status --porcelain` starts a line with a space for a file
+    changed and not staged, and with the front trimmed too the first line lost it, so the
+    path cut out of that line was wrong and a change where the app is going went unseen."""
     out = subprocess.run(["git"] + cmd, cwd=cwd, capture_output=True, text=True)
-    return out.stdout.strip() if out.returncode == 0 else ""
+    return out.stdout.rstrip() if out.returncode == 0 else ""
 
 
 def app_name(repo):

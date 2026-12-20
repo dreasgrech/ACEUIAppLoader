@@ -161,8 +161,38 @@ class CheckIngameLogTests(unittest.TestCase):
             "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", "app doom loaded",
         ))
         self.assertEqual(code, 0, out)
-        self.assertIn("ANOTHER MOD'S STAND-IN for the loader was replaced (the menus have no loader); it had: version, persist, scroll, input, app", out)
+        self.assertIn("ANOTHER MOD'S STAND-IN for the loader was replaced; it had: version, persist, scroll, input, app", out)
         self.assertIn("TWO VERSIONS of the loader: this page runs 0.29.0 from another js/cohtml.js, and this package is 0.29.1", out)
+        self.assertNotIn("0.29.1 (", out, "the version, without the bracket that follows it in the log")
+
+    def test_a_version_that_is_not_only_digits_is_still_reported_as_two_versions(self):
+        code, out = run(log(
+            HUD, "two versions of the loader are installed: this page runs 0.30.0-beta from another js/cohtml.js, and this package is 0.30.0 "
+                 "(another mod's package carries a copy of the loader's files, or an older loader package was left in mods)",
+            "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", "app doom loaded",
+        ))
+        self.assertIn("TWO VERSIONS of the loader: this page runs 0.30.0-beta from another js/cohtml.js, and this package is 0.30.0", out)
+
+    def test_the_lines_the_loader_writes_when_something_hung_or_threw_fail_the_run(self):
+        """Loader 0.29.1 gives up on a file that never answers, carries on past a script that stays
+        silent, isolates ready callbacks and checks its name is still its own. Each says so in the
+        log, and each means something is wrong even when every app then counts as loaded."""
+        for line in ("no answer for ACEUIAppLoader/doom/doom.js after 15 s: going on without it",
+                     "app doom: a script gave no answer in time; the app registered its start all the same, so it counts as loaded",
+                     "a ready callback failed: TypeError: x is not a function",
+                     "window.ACEUIAppLoader no longer holds the loader: another script replaced it, and apps that reach the loader through window get that object instead"):
+            code, out = run(log(HUD, "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", line, "app doom loaded"))
+            self.assertEqual(code, 2, line + "\n" + out)
+            self.assertIn(line[:60], out)
+
+    def test_an_ignored_assignment_to_the_loaders_name_is_shown_and_not_failed_over(self):
+        line = "a script assigned something else to window.ACEUIAppLoader; the loader keeps the name, so the assignment did nothing"
+        # wherever it stands: among a page's lines, or before the loader's first line has named the page at all
+        for lines in ((HUD, "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", line, "app doom loaded"),
+                      (line, HUD, "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", "app doom loaded")):
+            code, out = run(log(*lines))
+            self.assertEqual(code, 0, out)
+            self.assertIn("note: a script assigned something else to window.ACEUIAppLoader", out)
 
     def test_each_hud_load_is_judged_on_its_own_and_names_are_listed_once(self):
         """Escape and resume reloads the HUD: an app that loaded the first time and hung the second

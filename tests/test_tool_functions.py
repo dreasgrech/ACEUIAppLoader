@@ -262,8 +262,15 @@ class PostUpdateSurveyTests(unittest.TestCase):
             self.assertEqual(counts["Cars.kspkg"], (0, 0), "a package of new paths replaces nothing")
             self.assertEqual(counts["Sounds.kspkg"][1], 1, "sixteen records of one file are one replaced file, not sixteen")
             self.assertEqual(counts[LOADER_NAME][1], 2, "the loader replaces two")
-            for kept, total in counts.values():
-                self.assertTrue(0 <= kept <= total)
+            # how many of them it KEPT is what repad.py acts on. It is the game's sort that decides, so the figures
+            # are checked against the other replay of that sort in this repo (check_with.verdict), and pinned
+            tables = {name: folder.tables[name][0] for name in names}
+            other = cw.verdict(BASE, (LOADER_NAME, tables[LOADER_NAME], tables[LOADER_NAME]),
+                               [(n, tables[n], tables[n]) for n in names if n != LOADER_NAME])
+            self.assertEqual(counts[LOADER_NAME][0], sum(1 for _, winner in other["ways"] if winner == LOADER_NAME))
+            self.assertEqual(counts["Sounds.kspkg"][0], sum(1 for _, winner in other["others"]["Sounds.kspkg"] if winner == "Sounds.kspkg"))
+            self.assertEqual(counts, {LOADER_NAME: (1, 2), "Sounds.kspkg": (0, 1), "Cars.kspkg": (0, 0)},
+                             "with these tables: the loader keeps its HUD page and loses cohtml.js to the game's own record, and the sound pack loses its file")
 
     def test_the_verdict_names_who_has_each_of_the_loaders_files_and_how_every_other_package_fares(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -287,8 +294,11 @@ class PostUpdateSurveyTests(unittest.TestCase):
                 self.assertEqual(ours, winner == LOADER_NAME, "the flag says whether the winner is the loader")
             self.assertNotIn(LOADER_NAME, by_name, "the loader is reported by its files, not as a row of its own")
             self.assertEqual(by_name["Cars.kspkg"][1:], (None, "adds only new paths, nothing it could lose"))
-            kept, total = counts["Sounds.kspkg"]
-            self.assertEqual(by_name["Sounds.kspkg"][1:], (kept == total, "%d of %d override(s) still resolve to it" % (kept, total)))
+            # pinned, not read back from the survey the verdict is built on (see the survey's own test for where the figures come from)
+            self.assertEqual(by_name[pk.normalize(bl.HOST_PATH)][1:], (False, cw.GAME), "cohtml.js went to the game's own record")
+            self.assertEqual(by_name[pk.normalize(bl.PAGE_PATH)][1:], (True, LOADER_NAME), "the HUD page is the loader's")
+            self.assertEqual(by_name["Sounds.kspkg"][1:], (False, "0 of 1 override(s) still resolve to it"), "a package that lost its file is marked as not whole")
+            self.assertEqual(counts["Sounds.kspkg"], (0, 1))
 
 
 class BuildLoaderDupsTests(unittest.TestCase):
@@ -499,6 +509,11 @@ class ReleaseAppMainTests(unittest.TestCase):
                 code, _ = quiet(release_app.main, [app, "--skip-tests"])
             self.assertEqual(code, 0, "a folder that is not a git checkout is released as it is")
             self.assertEqual(calls, [("git", repo)], "and --skip-tests skips the suite")
+
+            # git failing is not a dirty tree, whatever it printed on the way
+            with mock.patch.object(release_app.subprocess, "run", run({"git": Done(128, "?? something\n", "not a repository")})):
+                code, _ = quiet(release_app.main, [app, "--skip-tests"])
+            self.assertEqual(code, 0, "output from a git that failed does not count as changes")
 
 
 class RepadMainTests(unittest.TestCase):

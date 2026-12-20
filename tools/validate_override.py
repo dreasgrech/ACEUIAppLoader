@@ -110,8 +110,10 @@ def wins(base, vector_packages, targets, package_name, require):
     vector = lookup_sim.merged(base, vector_packages)
     got = []
     for target in targets:
-        at = lookup_sim.lower_bound(vector, pk.path_hash(target))
-        got.append(at < len(vector) and vector[at][1] == package_name)
+        wanted = pk.path_hash(target)
+        at = lookup_sim.lower_bound(vector, wanted)
+        # the record found has to BE the target's: lower_bound gives the next one up when nobody has the file
+        got.append(at < len(vector) and vector[at][0] == wanted and vector[at][1] == package_name)
     return (all(got) if require == "all" else any(got)), got
 
 

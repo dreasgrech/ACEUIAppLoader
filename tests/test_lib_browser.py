@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import headless  # noqa: E402
 
 HARNESS = os.path.join(ROOT, "tests", "lib", "harness.html")
-MIN_CASES = 321
+MIN_CASES = 323
 # the library loading on a fresh page, twice over: after Escape and resume (localStorage full,
 # no HUD store yet) and after a game restart (localStorage empty, the HUD store arriving later);
 # module state is per page, so these cannot be played inside the one big harness
@@ -32,7 +32,12 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 37
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 29
+CONTRACT_MIN_CASES = 30
+# whole apps going wrong, from the game's list to ready: statuses, the log lines the checker reads, and what
+# the loader does when ready callbacks throw or a script takes its name
+APP_FAILURES = os.path.join(ROOT, "tests", "lib", "app-failures.html")
+# what the library takes for another mod's stand-in under its name, decided as core.js runs
+STANDIN_CORE = os.path.join(ROOT, "tests", "lib", "standin-core.html")
 
 
 class LibraryBrowserTests(unittest.TestCase):
@@ -56,6 +61,12 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_pages_hooks_stock_components_and_builds_stock_controls(self):
         headless.check_harness(self, PAGES, PAGES_MIN_CASES)
+
+    def test_apps_that_do_not_load_end_with_a_status_and_a_log_line_and_stop_nothing(self):
+        headless.check_harness(self, APP_FAILURES, 7)
+
+    def test_the_library_tells_a_stand_in_under_its_name_from_itself(self):
+        headless.check_harness(self, STANDIN_CORE, 8)
 
     def test_the_contract_with_app_authors_holds(self):
         """A failure here means an app someone else released stops working with this loader."""

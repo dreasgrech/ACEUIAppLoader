@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>what the library takes for another mod's stand-in under its name</title>
+<!-- When the library loads it looks at what is already under window.ACEUIAppLoader. Another mod's own small loader
+     there is a stand-in: the library replaces it and remembers what it had (`standIn`), so the log can say whose
+     js/cohtml.js the game picked. The library itself, of any release, is not one.
+
+     That is decided once, as core.js runs, so one page load can show one answer. Here core.js is read as text and
+     run again for every case, inside a function so its top-level `const` does not collide with the run before. -->
+<style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } </style>
+<script src="doubles.js"></script>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const BRAND = "dreasgrech/ACEUIAppLoader";
+    const request = new XMLHttpRequest();
+    const cases = function (source) {
+        /** Run core.js with `before` under the name (undefined: nothing there); returns the library it made. */
+        const run = function () { return new Function(source + "\nreturn ACEUIAppLoader;")(); };
+        const load = function (before) {
+            // the library leaves the name configurable, so a page that has a reason to can still take it back
+            delete window.ACEUIAppLoader;
+
+            if (before !== undefined) { window.ACEUIAppLoader = before; }
+
+            return run();
+        };
+        const saidAssigned = function () {
+            return window.__log.filter(function (l) { return l.indexOf("assigned something else to window.ACEUIAppLoader") >= 0; }).length;
+        };
+        const many = {};
+        let i;
+
+        for (i = 0; i < 30; i += 1) { many["key" + i] = i; }
+
+        t("this page runs the real core.js, and it carries the brand", function () {
+            const lib = load(undefined);
+
+            eq(lib.BRAND, BRAND);
+            eq(typeof lib.VERSION, "string");
+            eq(window.ACEUIAppLoader, lib, "and it is under the name afterwards");
+        });
+
+        t("nothing under the name, or something that is not an object, is no stand-in", function () {
+            eq(load(undefined).standIn, null, "nothing there");
+            eq(load(null).standIn, null);
+            eq(load(0).standIn, null);
+            eq(load("ACEUIAppLoader").standIn, null, "a string");
+            eq(load(true).standIn, null);
+        });
+
+        t("another mod's own loader is a stand-in, and the library remembers what it had", function () {
+            const paddock = { version: "1.0.4", persist: {}, scroll: {}, input: {}, app: function () { return null; } };
+            const lib = load(paddock);
+
+            eq(JSON.stringify(lib.standIn), JSON.stringify(["version", "persist", "scroll", "input", "app"]));
+            ok(window.ACEUIAppLoader === lib && window.ACEUIAppLoader !== paddock, "and the name is the library's now");
+            eq(JSON.stringify(load({}).standIn), "[]", "an empty object was there all the same");
+            eq(JSON.stringify(load(function () { return null; }).standIn), "[]", "a function under the name counts too");
+        });
+
+        t("the library itself is not a stand-in: by its brand, or by the shape every release has had", function () {
+            eq(load({ BRAND: BRAND }).standIn, null, "the brand alone says it");
+            eq(load({ VERSION: "0.22.0", loader: {}, app: function () { return null; } }).standIn, null, "an older release, before the brand");
+            eq(load(load(undefined)).standIn, null, "this library, loaded a second time");
+        });
+
+        t("a second copy of the library, run over the first one's hold on the name, takes it and is not reported as a stranger", function () {
+            const first = load(undefined);
+            const before = saidAssigned();
+            // no delete in between: the second copy meets the first one's getter and setter, as it would on a real page
+            const second = run();
+
+            ok(second !== first, "another copy");
+            eq(second.standIn, null, "the first was the library, not a stand-in");
+            eq(window.ACEUIAppLoader, second, "the name is the second copy's now");
+            eq(saidAssigned(), before, "and the first copy's setter did not call it something else being assigned");
+            window.ACEUIAppLoader = { stranger: true };
+            eq(window.ACEUIAppLoader, second, "which keeps the name in its turn");
+            eq(saidAssigned(), before + 1, "and reports a real stranger");
+        });
+
+        t("something that only looks a little like the library is a stand-in", function () {
+            eq(JSON.stringify(load({ VERSION: "0.22.0", loader: {} }).standIn), JSON.stringify(["VERSION", "loader"]), "no app()");
+            eq(JSON.stringify(load({ VERSION: "0.22.0", loader: {}, app: "app" }).standIn), JSON.stringify(["VERSION", "loader", "app"]), "app is not a function");
+            eq(JSON.stringify(load({ VERSION: 22, loader: {}, app: function () { return null; } }).standIn), JSON.stringify(["VERSION", "loader", "app"]), "VERSION is not text");
+            eq(JSON.stringify(load({ VERSION: "0.22.0", app: function () { return null; } }).standIn), JSON.stringify(["VERSION", "app"]), "no loader");
+            eq(JSON.stringify(load({ BRAND: "somebody/else", version: "1" }).standIn), JSON.stringify(["BRAND", "version"]), "another brand");
+        });
+
+        t("what a stand-in had is listed up to twelve names, and one that cannot be listed is still a stand-in", function () {
+            const lib = load(many);
+
+            eq(lib.standIn.length, 12, "the log line stays a line");
+            eq(lib.standIn[0], "key0"); eq(lib.standIn[11], "key11");
+            const sealed = new Proxy({}, { ownKeys: function () { throw new Error("no listing"); } });
+            eq(JSON.stringify(load(sealed).standIn), "[]", "it was there, whatever it had");
+        });
+
+        t("once the library is under the name a plain assignment does not take it away", function () {
+            const lib = load(undefined);
+
+            window.ACEUIAppLoader = { impostor: true };
+            eq(window.ACEUIAppLoader, lib, "still the library");
+            let thrown = null;
+            (function () {
+                "use strict";
+
+                try { window.ACEUIAppLoader = window.ACEUIAppLoader || { stub: true }; } catch (e) { thrown = e; }
+            }());
+            eq(thrown, null, "and a strict script's `x = x || stub` does not throw");
+            ok(Object.keys(window).indexOf("ACEUIAppLoader") >= 0, "and still listed among the page's globals");
+            eq(Object.getOwnPropertyDescriptor(window, "ACEUIAppLoader").configurable, true, "but a page with a real reason can redefine it");
+        });
+
+        H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+    };
+
+    request.onload = function () { cases(request.responseText); };
+    request.onerror = function () {
+        t("core.js could be read", function () { throw new Error("the request for src/ACEUIAppLoader.core.js failed"); });
+        H.finish([]);
+    };
+    request.open("GET", "../../src/ACEUIAppLoader.core.js", true);
+    request.send();
+}());
+</script>
+</body>
+</html>

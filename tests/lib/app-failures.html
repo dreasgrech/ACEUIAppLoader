@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>apps that do not load, from the game's list to ready</title>
+<!-- The whole way an app takes, for apps that go wrong on it: the game lists them, the loader asks for each app.json,
+     and each one ends with a status and a line in the log. The big harness tests the pieces (statusAfter, isFileName,
+     loadScripts) one at a time; only a page of its own can let whole apps fail, because every app listed here would
+     be a row in the big harness's drawer and a count in a dozen of its cases.
+
+     What tools/check_ingame_log.py reads from a player's log are these very lines (" FAILED", "failed to load",
+     "skipped"), so their wording is pinned here. -->
+<style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } .absolutecenter { position: absolute; left: 0; top: 0; width: 800px; height: 600px; } </style>
+<script src="doubles.js"></script>
+<script>
+// The game's answer to the preset list: six apps of ours. In name order, which is the order they load in, the good
+// one (alpha) comes after every broken one but ghost, so a broken app stopping the ones after it would show.
+window.__engine = { handlers: {} };
+window.engine = {
+    on: function (name, callback, context) {
+        const list = window.__engine.handlers[name] = window.__engine.handlers[name] || [];
+        const entry = { cb: callback, ctx: context };
+
+        list.push(entry);
+
+        return { clear: function () { const i = list.indexOf(entry); if (i >= 0) { list.splice(i, 1); } } };
+    },
+    trigger: function (name, command) {
+        if (command !== "SettingsRequestVideoPresetList") { return; }
+
+        window.setTimeout(function () {
+            const response = { __Type: "SettingsResponseVideoPresetList", response: "OK",
+                filenames: ["ACEUIAppLoader-ghost", "ACEUIAppLoader-alpha", "ACEUIAppLoader-a-noscript", "ACEUIAppLoader-a-badjson",
+                            "ACEUIAppLoader-a-badfile", "ACEUIAppLoader-a-othername", "ACEUIAppLoader-a-twoscripts"] };
+
+            (window.__engine.handlers["SettingsResponseVideoPresetList"] || []).slice().forEach(function (e) { e.cb.call(e.ctx || window.engine, response); });
+        }, 0);
+    },
+    whenReady: Promise.resolve()
+};
+</script>
+<script src="lib.js"></script>
+</head>
+<body>
+<div class="absolutecenter" id="center"></div>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const L = ACEUIAppLoader.loader;
+    const real = ACEUIAppLoader;
+    const asTheLibraryLeftIt = Object.getOwnPropertyDescriptor(window, "ACEUIAppLoader");
+    const calls = [];
+    const logged = function (text) { return window.__log.some(function (l) { return l === "[ACEUIAppLoader] " + text; }); };
+    const statusOf = function (name) {
+        const found = L.apps.filter(function (a) { return a.name === name; })[0];
+
+        return found ? found.status : "(not listed)";
+    };
+    let finished = false;
+    const report = function () {
+        if (finished) { return; }
+        finished = true;
+
+        t("every app the game listed ends with a status, and a broken one does not stop the ones after it", function () {
+            eq(calls.join(","), "first,second,third", "ready fired, once for each callback, in the order they were given");
+            eq(statusOf("a-noscript"), "failed", "its only script does not exist");
+            eq(statusOf("a-twoscripts"), "failed", "its second script does not exist");
+            eq(statusOf("a-badjson"), "missing", "an app.json that cannot be read is no app.json");
+            eq(statusOf("a-badfile"), "invalid", "a script outside its own folder");
+            eq(statusOf("a-othername"), "invalid", "an app.json that names another app");
+            eq(statusOf("ghost"), "missing", "no folder at all");
+            eq(statusOf("alpha"), "loaded", "the good app, which comes after five broken ones");
+            eq(window.__alpha && window.__alpha.name, "alpha", "and its script ran as itself");
+        });
+
+        t("each failure is one line in the log, worded as the log checker reads it", function () {
+            ok(logged("failed to load ACEUIAppLoader/a-noscript/nope.js"), "the file that did not load");
+            ok(logged("app a-noscript FAILED"), "and the app, in capitals: " + window.__log.filter(function (l) { return l.indexOf("a-noscript") >= 0; }).join(" | "));
+            ok(logged("app a-twoscripts FAILED"));
+            ok(logged("app a-badjson: no app.json, skipped"));
+            ok(window.__log.some(function (l) { return l.indexOf("a-badjson/app.json") >= 0 && l.indexOf("invalid JSON") >= 0; }), "and why: " + window.__log.filter(function (l) { return l.indexOf("a-badjson") >= 0; }).join(" | "));
+            ok(logged("app a-badfile: app.json lists something that is not a plain file name, skipped"));
+            ok(logged("app a-othername: app.json names it \"somebody-else\", skipped"));
+            ok(logged("app ghost: no app.json, skipped"));
+            ok(logged("app alpha loaded"));
+            ok(!logged("app alpha FAILED") && !logged("app a-noscript loaded"), "never both");
+        });
+
+        t("a script that fails to load ends its app there: the scripts after it are not run", function () {
+            eq((window.__twoscripts || []).join(","), "first", "the first ran, the third never did");
+            ok(logged("failed to load ACEUIAppLoader/a-twoscripts/missing.js"));
+            eq(window.__log.filter(function (l) { return l.indexOf("a-twoscripts/third.js") >= 0; }).length, 0, "and nothing was said about a script that was never asked for");
+        });
+
+        t("a broken app has no root on the page unless its scripts were started", function () {
+            eq(document.getElementById("a-badfile"), null, "refused before anything was put on the page");
+            eq(document.getElementById("a-othername"), null);
+            eq(document.getElementById("ghost"), null);
+            ok(document.getElementById("alpha"), "the good app has its root");
+        });
+
+        t("a ready callback that throws is logged and the callbacks after it still run", function () {
+            const line = window.__log.filter(function (l) { return l.indexOf("a ready callback failed: ") >= 0; });
+            eq(line.length, 1, "one line for the one that threw");
+            eq(line[0].indexOf("[ACEUIAppLoader] a ready callback failed: Error: second is broken (at "), 0, "the failure, with its message: " + line[0]);
+            ok(line[0].indexOf("app-failures.html") > 0, "and where it was thrown, which the engine no longer prints now that it is caught: " + line[0]);
+            eq(calls[2], "third");
+        });
+
+        t("where an error was thrown is read from its stack, and an error without one is still an error", function () {
+            eq(L.thrownAt(null), ""); eq(L.thrownAt("just text"), ""); eq(L.thrownAt({ message: "no stack" }), "");
+            eq(L.thrownAt({ stack: "Error: x\n    at one (a.js:1:1)\n    at two (b.js:2:2)\n    at three (c.js:3:3)" }), " (at one (a.js:1:1) < at two (b.js:2:2))", "the first two frames");
+            eq(L.thrownAt({ stack: "Error: x\nno frames in this engine's format" }), "", "a stack in another format is left out, not garbled");
+            eq(L.thrownAt({ get stack() { throw new Error("no"); } }), "", "a stack that cannot be read");
+        });
+
+        t("when a script has taken the loader's name by then, the loader says so once the apps are in", function () {
+            ok(window.ACEUIAppLoader !== real, "this page does test it: the name holds something else now");
+            ok(logged("window.ACEUIAppLoader no longer holds the loader: another script replaced it, and apps that reach the loader through window get that object instead"),
+                "said in the log: " + window.__log.slice(-4).join(" | "));
+            eq(real.loader.nameStillOurs(), false, "and asked again it still says no");
+            Object.defineProperty(window, "ACEUIAppLoader", asTheLibraryLeftIt);
+            eq(real.loader.nameStillOurs(), true, "put back: yes");
+        });
+
+        H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+    };
+
+    ACEUIAppLoader.ready(function () { calls.push("first"); });
+    ACEUIAppLoader.ready(function () { calls.push("second"); throw new Error("second is broken"); });
+    ACEUIAppLoader.ready(function () {
+        calls.push("third");
+        // a hostile script: a plain assignment does nothing (the loader keeps the name), so it redefines the property
+        Object.defineProperty(window, "ACEUIAppLoader", { value: { impostor: true }, writable: true, enumerable: true, configurable: true });
+        // the loader looks at the name after the last callback; the report goes after that
+        window.setTimeout(report, 50);
+    });
+    window.setTimeout(function () {
+        if (finished) { return; }
+        t("the loader became ready", function () { throw new Error("ready never fired; apps: " + L.apps.map(function (a) { return a.name + "=" + a.status; }).join(" ")); });
+        finished = true;
+        H.finish(window.__log.slice(-12));
+    }, 8000);
+}());
+</script>
+</body>
+</html>

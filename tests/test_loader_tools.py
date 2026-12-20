@@ -656,7 +656,7 @@ class SecondEntryPointTests(unittest.TestCase):
         shutil.copyfile(os.path.join(ROOT, "tests", "lib", "bootstrap.html"), harness)
         shutil.copyfile(os.path.join(self.build, *build_loader.BOOT_PATH.split("/")),
                         os.path.join(self.tmp, "loader.js"))
-        headless.check_harness(self, harness, 8)
+        headless.check_harness(self, harness, 9)
 
     def boot_page(self, page, cases):
         """One of the bootstrap's pages, beside the bootstrap this build made."""

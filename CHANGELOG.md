@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed: a script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
+- The 15 s wait for an app file is counted in one-second steps with a last look at the end, so that a page that stood still (a loading screen) uses up one step of it and not the whole wait. Not measured in the game.
+- `check_ingame_log.py` reports a file that never answered, a silent script, a `ready` callback that threw and a taken name.
+- A `ready` callback that throws is logged with where it was thrown.
+- Fixed in the tools: `absorb_app.py` missed an unstaged change on the first line of a status; `validate_override.py` could count a neighbouring record as a win for a file nobody carried (not possible for the files it measures).
 - `tools/loader_version.py` says which loader a package or release zip is.
 - The guide has a section for mods that install the loader or carry a copy of it.
 - When the game runs another version of the loader than the one installed, a strip at the foot of the HUD says so and what to do.

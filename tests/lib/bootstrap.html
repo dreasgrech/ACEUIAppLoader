@@ -69,6 +69,19 @@
         /* jshint evil:true */
         if (typeof ACEUIAppLoader === "undefined") { throw new Error("bare name unresolved"); }
     });
+    t("and still does after a script assigned to the name: here the bare name IS the window property", function () {
+        // in this file the library sits inside a function, so nothing but the window property answers to the bare name
+        const mine = window.ACEUIAppLoader;
+
+        window.ACEUIAppLoader = { stub: true };
+        (function () {
+            "use strict";
+
+            window.ACEUIAppLoader = window.ACEUIAppLoader || { stub: true };
+        }());
+        if (ACEUIAppLoader !== mine) { throw new Error("the bare name is no longer the library"); }
+        if (typeof ACEUIAppLoader.app !== "function") { throw new Error("the bare name lost the library's calls"); }
+    });
     document.getElementById("results").textContent =
         window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;
     document.getElementById("done").textContent = "DONE";

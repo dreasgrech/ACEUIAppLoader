@@ -1,0 +1,7 @@
+{
+  "name": "somebody-else",
+  "version": "1.0.0",
+  "title": "Other Name",
+  "pages": ["*"],
+  "scripts": ["x.js"]
+}

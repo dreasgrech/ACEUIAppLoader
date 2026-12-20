@@ -57,7 +57,7 @@ Some mods carry a small loader of their own, for players who do not have this on
 - **To tell the real loader from anything else:** `ACEUIAppLoader.BRAND === "dreasgrech/ACEUIAppLoader"` (loader 0.29.1+), or, for any release, `typeof ACEUIAppLoader.VERSION === "string" && ACEUIAppLoader.loader && typeof ACEUIAppLoader.app === "function"`.
 - **If your package carries a copy of the loader's files, or your program installs the loader:** see the next section.
 
-From 0.29.1 `window.ACEUIAppLoader` is also not writable once the loader is on the page: an assignment to it does nothing, and throws in a strict script. Check before you assign.
+From 0.29.1 the loader also keeps the name once it is on the page: an assignment to `window.ACEUIAppLoader` does nothing. In 0.29.1 itself such an assignment throws in a strict script, even `window.ACEUIAppLoader = window.ACEUIAppLoader || stub`; later releases ignore it quietly in every script and say so once in the log. Check before you assign.
 
 From 0.29.1 the loader starts on the HUD over such an object and says so in the log. It cannot help on the menus: there your `cohtml.js` is the only one the game loaded, so the UI APPS tab and menu apps of other authors are missing for as long as your file wins.
 

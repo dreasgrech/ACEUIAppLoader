@@ -353,13 +353,16 @@ component("ks-page-settings-gameplay-hud",
             flip(!was);
             eq(listCtx.dirty, dirty + 1, "Apply lit up");
             eq(L.updateBarOn(), was, "nothing written yet");
+            // the stand-in slider only records what it is SET to, not what the player's flip did: start from a known mark
+            listed.barToggle.quietValue = "unset";
             listCtx.cancel.forEach(function (fn) { fn(); });
+            eq(listed.barToggle.quietValue, was ? "optionOn" : "optionOff", "Cancel also puts the switch on screen back where it was");
             listCtx.apply.forEach(function (fn) { fn(); });
             eq(L.updateBarOn(), was, "cancelled: Apply afterwards changes nothing");
             flip(!was);
             listCtx.apply.forEach(function (fn) { fn(); });
             eq(L.updateBarOn(), !was, "Apply writes the switch");
-            ok(logged("[uiapps] applied: game update warning " + (!was ? "on" : "off")) || logged("applied: game update warning " + (!was ? "on" : "off")), "and says so");
+            ok(logged("applied: game update warning " + (!was ? "on" : "off")), "and says so");
             flip(was);
             listCtx.apply.forEach(function (fn) { fn(); });
             eq(L.updateBarOn(), was, "and back where it was");
@@ -521,13 +524,23 @@ component("ks-page-settings-gameplay-hud",
             const hadBuilt = ACEUIAppLoader.builtFor, hadModel = window.ModelUIState, hadReady = ACEUIAppLoader.ready;
             // the loader on this page never finishes looking (no engine answers it): answer for it
             ACEUIAppLoader.ready = function (fn) { fn(entries); };
+            ACEUIAppLoader.builtFor = "0.10.2+release.122";
+            window.ModelUIState = { game_version: "0.10.2+release.122" };
             const off = U.register();
             let page = add("ks-page-settings-gameplay-hud");
             let panel = page.querySelector("#panelModes > div." + P.APPS_MODE);
 
+            // the version line is the last thing in the section
+            const versionLine = function (within) {
+                const lines = ACEUIAppLoader.toArray(within.querySelectorAll("div")).filter(function (n) { return n.textContent.indexOf("ACE UI App Loader " + ACEUIAppLoader.VERSION) === 0 && n.children.length === 0; });
+
+                return lines[lines.length - 1];
+            };
+
             ok(panel, "the tab's panel is there");
             eq(panel.querySelector(".header-label").textContent, U.TITLE, "under the section's own heading");
-            ok(panel.textContent.indexOf(U.infoText()) >= 0, "the version line: " + panel.textContent.slice(-120));
+            eq(versionLine(panel).textContent, U.infoText(), "the version line and nothing more, with the game where the loader was built for");
+            eq(versionLine(panel).style.color, "", "in the ordinary colour");
             ok(panel.querySelector("ks-slider"), "and the app list, filled once the loader has looked at every app");
             ok(panel.textContent.indexOf("Alpha Menus") >= 0, "with the apps the loader found");
             page.remove();
@@ -536,7 +549,9 @@ component("ks-page-settings-gameplay-hud",
             window.ModelUIState = { game_version: "0.11.0+release.200" };
             page = add("ks-page-settings-gameplay-hud");
             panel = page.querySelector("#panelModes > div." + P.APPS_MODE);
-            ok(panel.textContent.indexOf(U.behindText()) >= 0, "the line now names the running game: " + panel.textContent.slice(-160));
+            eq(versionLine(panel).textContent, U.behindText(), "the line now names the running game");
+            eq(versionLine(panel).style.color, "rgb(250, 188, 60)", "in amber");
+            eq(versionLine(panel).style.opacity, "1", "and not dimmed");
             page.remove();
             off();
             ACEUIAppLoader.builtFor = hadBuilt; window.ModelUIState = hadModel; ACEUIAppLoader.ready = hadReady;

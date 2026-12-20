@@ -91,6 +91,10 @@
         if (!said("another mod had put its own object under the name ACEUIAppLoader on this page (with: version, persist, scroll, input, app)")) {
             throw new Error("not logged: " + JSON.stringify(window.__logged.slice(0, 6)));
         }
+        // this copy came through the page, so the loader's own js/cohtml.js is not the one in use: said
+        if (!said("the loader replaced it. The loader's own js/cohtml.js is not the one the game uses, so the menus have no loader")) {
+            throw new Error("that the loader's cohtml.js is not in use was not said");
+        }
     });
     document.getElementById("results").textContent =
         window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;

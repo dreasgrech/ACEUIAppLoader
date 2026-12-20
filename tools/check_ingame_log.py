@@ -39,7 +39,10 @@ def first_match(pattern, lines):
 
 
 PROBLEM_KEYS = (" FAILED", "failed to load", "invalid JSON", "skipped", "could not wrap", "\" ignored: ", "asking again",
-                "(attempt ", "but running on", "; no installed apps")
+                "(attempt ", "but running on", "; no installed apps",
+                # loader 0.29.1+: a file that never answered, a script that stayed silent, a ready callback that
+                # threw, the loader's name taken by another script
+                "no answer for ", "gave no answer in time", "a ready callback failed", "no longer holds the loader")
 # Worth showing, not worth failing over: the first preset-list request going unanswered is
 # what the retry exists for (the stock UI clears the handler under us on some pages), and the
 # retry then succeeds; only the give-up line ("; no installed apps") is a failure.
@@ -225,8 +228,12 @@ def main(argv):
                           (r"other scripts on this page: (.+?)\s*$", "other mods' scripts on the HUD: "),
                           # loader 0.29.1+: another mod's own loader under the same name, and two versions of ours at once
                           (r"another mod had put its own object under the name ACEUIAppLoader on this page \(with: (.*?)\); the loader replaced it",
-                           "ANOTHER MOD'S STAND-IN for the loader was replaced (the menus have no loader); it had: "),
-                          (r"two versions of the loader are installed: (this page runs [\d.]+ from another js/cohtml\.js, and this package is [\d.]+)",
+                           "ANOTHER MOD'S STAND-IN for the loader was replaced; it had: "),
+                          # an assignment to the loader's name that was ignored: it did nothing, so a note. Looked for here
+                          # and not per page, because it can be written while the page is still being read, before
+                          # the loader's first line names the page
+                          (r"(a script assigned something else to window\.ACEUIAppLoader); the loader keeps the name", "note: "),
+                          (r"two versions of the loader are installed: (this page runs \S+ from another js/cohtml\.js, and this package is [^\s(]+)",
                            "TWO VERSIONS of the loader: ")):
         found = first_match(pattern, loader)
         if found:

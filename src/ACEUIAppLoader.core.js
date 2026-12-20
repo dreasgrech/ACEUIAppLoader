@@ -230,10 +230,32 @@ window.ACEUIAppLoader = ACEUIAppLoader;
 /*
  * And kept there: a mod's own small loader that assigns `window.ACEUIAppLoader` after this
  * library would hand every app that looks the loader up through `window` its own object
- * (Paddock 1.0.4 carries such a loader; it checks first, another may not). Not writable, so a
- * plain assignment does nothing (it throws in a strict script, which is that script's to hear
- * about); still configurable, so nothing is taken from a page that has a real reason to redefine it.
+ * (Paddock 1.0.4 carries such a loader; it checks first, another may not). An assignment to
+ * the name does nothing, and is said in the log the first time it is another object.
+ *
+ * A getter and a setter rather than a value that is not writable, which is what 0.29.1 had:
+ * assigning to a property that is not writable THROWS in a strict script, and that includes
+ * the harmless line `window.ACEUIAppLoader = window.ACEUIAppLoader || { ...a stub... }` an
+ * app may carry for its own preview page. That line worked up to 0.29.0 and must go on
+ * working (review, 2026-12-20). Still configurable, so nothing is taken from a page that has
+ * a real reason to redefine the name.
  */
-try {
-    Object.defineProperty(window, "ACEUIAppLoader", { value: ACEUIAppLoader, writable: false, enumerable: true, configurable: true });
-} catch (ignore) { /* an engine that refuses: the assignment above stands */ }
+(function () {
+    let said = false;
+
+    try {
+        Object.defineProperty(window, "ACEUIAppLoader", {
+            get: function () { return ACEUIAppLoader; },
+            set: function (other) {
+                // not news: the loader itself, and a second copy of the library announcing itself (it takes
+                // the name by redefining it a line later, so "did nothing" would not even be true)
+                if (other === ACEUIAppLoader || said || (other && other.BRAND === ACEUIAppLoader.BRAND)) { return; }
+
+                said = true;
+                ACEUIAppLoader.log("a script assigned something else to window.ACEUIAppLoader; the loader keeps the name, so the assignment did nothing");
+            },
+            enumerable: true,
+            configurable: true
+        });
+    } catch (ignore) { /* an engine that refuses: the assignment above stands */ }
+}());

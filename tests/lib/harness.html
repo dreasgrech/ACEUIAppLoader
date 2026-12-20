@@ -1490,10 +1490,11 @@ document.addEventListener("DOMContentLoaded", function () {
     t("console: a failed console.assert is recorded as an error, a passing one is not, and so is a promise nobody caught", function () {
         const C = ACEUIAppLoader.console;
         const texts = function () { return C.entries().map(function (e) { return e.level + "|" + e.text; }); };
-        const before = C.entries().length;
+        // by its last line, not by its length: the buffer is a ring, and once it is full its length never changes
+        const lastBefore = last(C.entries());
 
         console.assert(true, "fine");
-        eq(C.entries().length, before, "a passing assert leaves nothing");
+        ok(last(C.entries()) === lastBefore, "a passing assert leaves nothing");
         console.assert(false, "the", "sum is wrong");
         ok(texts().some(function (x) { return x.indexOf("error|assertion failed: the sum is wrong") === 0; }), "the failure, with its words: " + last(texts()));
 
@@ -1501,7 +1502,6 @@ document.addEventListener("DOMContentLoaded", function () {
         ev.reason = "dropped promise";
         window.dispatchEvent(ev);
         ok(last(texts()).indexOf("error|unhandled rejection: dropped promise") === 0, "the rejection: " + last(texts()));
-        eq(C.carriedCount(), C.entries().filter(function (e) { return e.carried === true; }).length, "carriedCount is the number of lines marked as from before the reload");
     });
 
     t("core: section runs the work and hands its result back, through a profiler when one is there", function () {
@@ -2035,7 +2035,29 @@ document.addEventListener("DOMContentLoaded", function () {
     };
 
     /* The cases that need a timer to run out: played last, one after the other, then `done`. */
-    const timerCases = function (done) {
+    const timerCases = function (finished) {
+        // whatever happens between the cases, the report is written: once
+        let reported = false;
+        const done = function () {
+            if (reported) { return; }
+            reported = true;
+            finished();
+        };
+        const guarded = function (step) {
+            return function () {
+                try {
+                    step();
+                } catch (e) {
+                    t("the cases that wait for a timer ran to their end", function () { throw e; });
+                    done();
+                }
+            };
+        };
+
+        guarded(function () { timerSteps(done, guarded); })();
+    };
+
+    const timerSteps = function (done, guarded) {
         const d = ACEUIAppLoader.drawer, S = ACEUIAppLoader.settings, A = d.DRAWER_APP, I = ACEUIAppLoader.input;
         const m = d.metrics();
         const DWELL_MS = 60;
@@ -2046,7 +2068,7 @@ document.addEventListener("DOMContentLoaded", function () {
         glide(m.W - 1, m.H / 2);
         const waited = d.state.open === false && d.state.dwellTimer !== 0;
 
-        waitFor(function () { return d.state.open; }, function () {
+        waitFor(function () { return d.state.open; }, guarded(function () {
             t("drawer: when the dwell is up and the pointer is still in the zone, the drawer opens", function () {
                 ok(waited, "closed, with the dwell running, right after the pointer arrived");
                 eq(d.state.open, true, "open once the dwell ran out");
@@ -2058,7 +2080,7 @@ document.addEventListener("DOMContentLoaded", function () {
             glide(m.W - 1, m.H / 2);
             const again = d.state.dwellTimer !== 0;
             document.body.classList.add("hide-hud");
-            window.setTimeout(function () {
+            window.setTimeout(guarded(function () {
                 t("drawer: a dwell that ends with the HUD hidden opens nothing", function () {
                     ok(again, "a dwell was running");
                     eq(d.state.dwellTimer, 0, "it ran out");
@@ -2073,21 +2095,22 @@ document.addEventListener("DOMContentLoaded", function () {
                 window.ksUI = undefined;
                 localStorage.setItem(I.HELD_KEY, "1");
                 I.clearOnLoad(Date.now() + 3000);
-                const early = calls.length;
                 window.setTimeout(function () {
                     window.ksUI = { menuState: { toggleKeyboardInput: function (on) { calls.push(on); } } };
                 }, 120);
-                waitFor(function () { return calls.length > 0; }, function () {
-                    t("input: a keyboard the page before left held is given back as soon as the game's menu state turns up", function () {
-                        eq(early, 0, "nothing to tell while the menu state is missing");
-                        eq(calls.join(","), "false", "released once, when it arrived");
-                        eq(I.heldAcrossPages(), false, "and the note that it was held is gone");
-                    });
-                    window.ksUI = hadKs;
-                    done();
-                }, Date.now() + 2500);
-            }, DWELL_MS * 4);
-        }, Date.now() + 2000);
+                waitFor(function () { return calls.length > 0; }, guarded(function () {
+                    // and a while longer: a poll that went on after the release would release again
+                    window.setTimeout(guarded(function () {
+                        t("input: a keyboard the page before left held is given back as soon as the game's menu state turns up", function () {
+                            eq(calls.join(","), "false", "released, and once: the looking stopped when it was done");
+                            eq(I.heldAcrossPages(), false, "and the note that it was held is gone");
+                        });
+                        window.ksUI = hadKs;
+                        done();
+                    }), 400);
+                }), Date.now() + 2500);
+            }), DWELL_MS * 4);
+        }), Date.now() + 2000);
     };
 
     // ACEUIAppLoader.ready fires once every discovered app has been processed (scripts loaded or skipped).
@@ -2242,20 +2265,73 @@ document.addEventListener("DOMContentLoaded", function () {
             if (hadCopy === undefined) { delete ACEUIAppLoader.pageCopy; } else { ACEUIAppLoader.pageCopy = hadCopy; }
         });
 
+        t("loader: a replaced stand-in is logged on any page; whose cohtml.js the game uses is only said where that is known", function () {
+            const L = ACEUIAppLoader.loader;
+            const hadStandIn = ACEUIAppLoader.standIn, hadVia = ACEUIAppLoader.via;
+            const SAID = "another mod had put its own object under the name ACEUIAppLoader on this page (with: version, app); the loader replaced it.";
+            const CLAIM = " The loader's own js/cohtml.js is not the one the game uses, so the menus have no loader";
+            const lineFor = function (via, standIn) {
+                const before = window.__log.length;
+
+                if (via === undefined) { delete ACEUIAppLoader.via; } else { ACEUIAppLoader.via = via; }
+                ACEUIAppLoader.standIn = standIn;
+                L.logWays();
+
+                return window.__log.slice(before).filter(function (l) { return l.indexOf("another mod had put") >= 0; }).join(" | ");
+            };
+
+            eq(lineFor("page", ["version", "app"]), "[ACEUIAppLoader] " + SAID + CLAIM, "this copy came through the HUD page: ours from cohtml.js did not run");
+            eq(lineFor("cohtml", ["version", "app"]), "[ACEUIAppLoader] " + SAID, "this copy IS the one from cohtml.js: nothing to claim about the menus");
+            eq(lineFor(undefined, ["version", "app"]), "[ACEUIAppLoader] " + SAID, "a page the build did not make: not known");
+            eq(lineFor("page", []).indexOf("(with: nothing listed)") > 0, true, "a stand-in with nothing to list");
+            eq(lineFor("page", null), "", "no stand-in, no line");
+            ACEUIAppLoader.standIn = hadStandIn;
+            if (hadVia === undefined) { delete ACEUIAppLoader.via; } else { ACEUIAppLoader.via = hadVia; }
+        });
+
         t("loader: the name on window stays the loader's when another script assigns over it", function () {
             const mine = ACEUIAppLoader;
             const d = Object.getOwnPropertyDescriptor(window, "ACEUIAppLoader");
-            eq(d.writable, false, "not writable"); eq(d.configurable, true, "still configurable"); eq(d.enumerable, true, "listed as before");
-            // a mod's own loader with no check of its own; in a strict script the same line throws, which is that script's to hear
-            try { window.ACEUIAppLoader = { app: function () { return null; } }; } catch (ignore) { /* strict: refused aloud */ }
+            eq(typeof d.get, "function", "read through a getter"); eq(typeof d.set, "function", "and assigned through a setter that keeps it");
+            eq(d.configurable, true, "still configurable"); eq(d.enumerable, true, "listed as before");
+            const said = function () {
+                return window.__log.filter(function (l) { return l.indexOf("a script assigned something else to window.ACEUIAppLoader") >= 0; }).length;
+            };
+            const saidBefore = said();
+            // assigning the loader to its own name is no news: `x = x || stub`, with the loader there
+            window.ACEUIAppLoader = window.ACEUIAppLoader || { stub: true };
+            window.ACEUIAppLoader = mine;
+            eq(said(), saidBefore, "the loader assigned to its own name is not reported");
+            // a mod's own loader with no check of its own
+            window.ACEUIAppLoader = { app: function () { return null; } };
             ok(window.ACEUIAppLoader === mine, "apps that look the loader up through window still get it");
             eq(ACEUIAppLoader.loader.nameStillOurs(), true, "and the loader's own check agrees");
+            eq(said(), saidBefore + 1, "said in the log");
+            window.ACEUIAppLoader = { again: true };
+            eq(said(), saidBefore + 1, "once: a script that does it every frame does not fill the log");
+            // In a strict script an assignment to a property that is not writable throws, even the harmless
+            // `x = x || stub` an app may carry for its own preview page: that is what 0.29.1 did to it
+            let thrown = null;
+            (function () {
+                "use strict";
+
+                try {
+                    window.ACEUIAppLoader = window.ACEUIAppLoader || { stub: true };
+                    window.ACEUIAppLoader = { strict: true };
+                } catch (e) { thrown = e; }
+            }());
+            eq(thrown, null, "a strict script that assigns to the name is not stopped by it");
+            ok(window.ACEUIAppLoader === mine, "and the name is still the loader's");
+            window.ACEUIAppLoader = null;
+            ok(window.ACEUIAppLoader === mine, "nothing assigned empties it either");
             const before = window.__log.length;
             Object.defineProperty(window, "ACEUIAppLoader", { value: { other: true }, writable: false, enumerable: true, configurable: true });
             eq(mine.loader.nameStillOurs(), false, "a script that redefines it on purpose is seen");
             ok(window.__log.slice(before).some(function (l) { return l.indexOf("window.ACEUIAppLoader no longer holds the loader") >= 0; }), "and said in the log");
-            Object.defineProperty(window, "ACEUIAppLoader", { value: mine, writable: false, enumerable: true, configurable: true });
+            // put back as the library left it, getter and setter: the cases after this one run against that, not against a plain value
+            Object.defineProperty(window, "ACEUIAppLoader", d);
             ok(window.ACEUIAppLoader === mine, "put back");
+            eq(typeof Object.getOwnPropertyDescriptor(window, "ACEUIAppLoader").set, "function");
         });
 
         t("loader: a script that never answers is given up on, so the apps after it and the drawer are not held up", function () {
@@ -2271,10 +2347,21 @@ document.addEventListener("DOMContentLoaded", function () {
                 document.body.appendChild = function (node) { return node; };
                 const before = window.__log.length;
                 L.addScript("ACEUIAppLoader/hang/hang.js", function (ok) { answers.push(ok); });
-                eq(delay, L.LOAD_TIMEOUT_MS, "the watchdog is set for the whole wait");
-                eq(answers.length, 0, "nothing said yet");
+                // the wait is counted in steps: a timer for one step at a time, and the answer after the last
+                const steps = L.LOAD_TIMEOUT_MS / L.LOAD_STEP_MS;
+                let step;
+                eq(delay, L.LOAD_STEP_MS, "the watchdog runs a step at a time");
+                eq(steps, Math.round(steps), "a whole number of steps");
+                for (step = 1; step < steps; step += 1) {
+                    later();
+                    eq(answers.length, 0, "nothing said after step " + step + " of " + steps);
+                    eq(delay, L.LOAD_STEP_MS, "and the next step is set");
+                }
                 later();
-                eq(answers.join(","), "false", "no answer in time: failed, once");
+                eq(answers.length, 0, "the last step has run out: one short look more before giving up");
+                eq(delay, L.LOAD_LAST_LOOK_MS, "a tenth of a second, in which an answer that was waiting can still come");
+                later();
+                eq(answers.join(","), "false", "no answer in the whole wait: failed, once");
                 ok(window.__log.slice(before).some(function (l) { return l.indexOf("no answer for ACEUIAppLoader/hang/hang.js after 15 s") >= 0; }), "said in the log, with the file");
                 later();
                 eq(answers.length, 1, "and never twice");
@@ -2288,6 +2375,70 @@ document.addEventListener("DOMContentLoaded", function () {
                 eq(answers.join(","), "true"); eq(cleared, 1, "the watchdog was called off");
                 later(); made.onerror();
                 eq(answers.length, 1, "a late watchdog or a second event says nothing more");
+
+                // a wait that is not a whole number of steps is still that wait: steps of equal length
+                answers = [];
+                L.addScript("ACEUIAppLoader/odd/odd.js", function (ok) { answers.push(ok); }, 2500);
+                eq(delay, 2500 / 3, "three steps for 2.5 s");
+                later(); later();
+                eq(answers.length, 0, "not before the third");
+                later(); later();
+                eq(answers.join(","), "false", "after the third and the last look");
+
+                // a wait that is no length of time is the default wait: none, zero, less, not a number, without end
+                [undefined, 0, -5, NaN, Infinity, "soon"].forEach(function (odd) {
+                    delay = -1;
+                    L.addScript("ACEUIAppLoader/odd/odd.js", function () { return null; }, odd);
+                    eq(delay, L.LOAD_STEP_MS, "a wait of " + String(odd) + " runs the default wait, a step at a time");
+                    made.onload();
+                });
+            } finally { window.setTimeout = realTimeout; window.clearTimeout = realClear; document.body.appendChild = realAppend; }
+        });
+
+        /* The page stood still for longer than the whole wait (a loading screen, the game without focus): when it
+           moves again every timer that came due fires at once, and the engine may do that before it hands over the
+           answers that were waiting just as long. One timer for the whole wait gave up on files that had arrived,
+           and with every app.json asked for at once that was every app (review, 2026-12-20). */
+        t("loader: a page that stood still for longer than the whole wait has used up one step of it, not the wait", function () {
+            const L = ACEUIAppLoader.loader;
+            const realTimeout = window.setTimeout, realClear = window.clearTimeout, realAppend = document.body.appendChild;
+            const due = [];
+            let made = null, answers = [];
+            try {
+                window.setTimeout = function (fn, ms) { due.push({ fn: fn, ms: ms }); return due.length; };
+                window.clearTimeout = function () { return undefined; };
+                document.body.appendChild = function (node) { made = node; return node; };
+                const before = window.__log.length;
+                L.addScript("ACEUIAppLoader/stood/still.js", function (ok) { answers.push(ok); });
+                eq(due.length, 1, "one timer running");
+                // a minute passes with no frame; then the one timer that was running fires, late
+                due[0].fn();
+                eq(answers.length, 0, "the script is not given up on");
+                eq(due.length, 2, "the next step is set instead");
+                eq(due[1].ms, L.LOAD_STEP_MS, "a step from now, in which the answer can come");
+                made.onload();
+                eq(answers.join(","), "true", "and the answer that was waiting counts");
+                eq(window.__log.slice(before).filter(function (l) { return l.indexOf("no answer for") >= 0; }).length, 0, "nothing was called late");
+                due[1].fn();
+                eq(answers.length, 1, "the step that was still set says nothing afterwards");
+
+                // the same in the last second of the wait: every step but the last has run, then the page stands still
+                due.length = 0; answers = [];
+                L.addScript("ACEUIAppLoader/stood/late.js", function (ok) { answers.push(ok); });
+                let ran = 0;
+                while (ran < L.LOAD_TIMEOUT_MS / L.LOAD_STEP_MS) { due[due.length - 1].fn(); ran += 1; }
+                eq(answers.length, 0, "the last step fired late, and the script is still not given up on");
+                eq(due[due.length - 1].ms, L.LOAD_LAST_LOOK_MS, "one short look more is set");
+                made.onload();
+                eq(answers.join(","), "true", "in which the answer that was waiting counts");
+
+                // and for a caller's own short wait, which is a single step long
+                due.length = 0; answers = [];
+                L.addScript("ACEUIAppLoader/stood/short.js", function (ok) { answers.push(ok); }, 250);
+                due[0].fn();
+                eq(answers.length, 0, "a quarter of a second that ran out during a standstill gets its last look too");
+                made.onload();
+                eq(answers.join(","), "true");
             } finally { window.setTimeout = realTimeout; window.clearTimeout = realClear; document.body.appendChild = realAppend; }
         });
 
@@ -2301,7 +2452,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 document.body.appendChild = function (node) { made.push(node); return node; };
                 L.loadScripts("ACEUIAppLoader/quiet/", ["one.js", "two.js"], 0, function (ok, silent) { result = [ok, silent]; });
                 eq(made.length, 1, "one at a time, as ever");
-                timers[0]();
+                // every step of the wait runs out with no answer (each step sets the next: the last one set is the one running)
+                let waited = 0;
+                while (made.length === 1 && waited < 100) { timers[timers.length - 1](); waited += 1; }
+                eq(waited, L.LOAD_TIMEOUT_MS / L.LOAD_STEP_MS + 1, "given up on after the whole wait and the last look, not before");
                 eq(made.length, 2, "no answer from the first: the second is still asked for");
                 eq(result, null, "and nothing is decided yet");
                 made[1].onload();

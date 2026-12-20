@@ -219,6 +219,22 @@ ACEUIAppLoader.loader = (function () {
      */
     const LOAD_TIMEOUT_MS = 15000;
     const MS_PER_S = 1000;
+    /**
+     * The wait is counted in steps of this length, not set as one timer. A page that stands
+     * still (a loading screen, the game without focus) fires every timer that came due
+     * meanwhile the moment it moves again, and it may do that before it hands over the answers
+     * that were waiting just as long: one timer for the whole wait would then give up on files
+     * that had arrived. Counted in steps, a standstill of any length uses up one step, and the
+     * answers get their turn before the next. After the last step there is one short look more
+     * (LOAD_LAST_LOOK_MS) before giving up, so a standstill that began during the last step is
+     * covered as well, and so is a caller's own wait that is a single step long.
+     *
+     * This rests on the engine handing over waiting answers before a timer that was set again
+     * after them; that is how timers and events are ordered everywhere, but it has not been
+     * measured in the game (a standstill cannot be made to order there).
+     */
+    const LOAD_STEP_MS = 1000;
+    const LOAD_LAST_LOOK_MS = 100;
 
     /**
      * `onDone(answer)` once: with what the request gave, or with `late` when it has not answered
@@ -226,6 +242,12 @@ ACEUIAppLoader.loader = (function () {
      * function the request's own events call.
      */
     const answerOnce = function (url, timeoutMs, late, onDone) {
+        // a wait that is no length of time (none given, zero, not a number, without end) is the default one
+        const wait = timeoutMs > 0 && isFinite(timeoutMs) ? timeoutMs : LOAD_TIMEOUT_MS;
+        const steps = Math.max(1, Math.ceil(wait / LOAD_STEP_MS));
+        const stepMs = wait / steps;
+        let left = steps;
+        let lastLook = false;
         let settled = false;
         let timer = 0;
         const finish = function (answer) {
@@ -235,13 +257,29 @@ ACEUIAppLoader.loader = (function () {
             window.clearTimeout(timer);
             onDone(answer);
         };
-
-        timer = window.setTimeout(function () {
+        const step = function () {
             if (settled) { return; }
 
-            log("no answer for " + url + " after " + Math.round(timeoutMs / MS_PER_S) + " s: going on without it");
+            left -= 1;
+
+            if (left > 0) {
+                timer = window.setTimeout(step, stepMs);
+
+                return;
+            }
+
+            if (!lastLook) {
+                lastLook = true;
+                timer = window.setTimeout(step, LOAD_LAST_LOOK_MS);
+
+                return;
+            }
+
+            log("no answer for " + url + " after " + Math.round(wait / MS_PER_S) + " s: going on without it");
             finish(late);
-        }, timeoutMs);
+        };
+
+        timer = window.setTimeout(step, stepMs);
 
         return finish;
     };
@@ -249,7 +287,7 @@ ACEUIAppLoader.loader = (function () {
     /** GET a text resource relative to the page; onDone(text|null). Missing, or no answer in time => null. */
     const fetchText = function (url, onDone, timeoutMs) {
         const xhr = new XMLHttpRequest();
-        const finish = answerOnce(url, timeoutMs > 0 ? timeoutMs : LOAD_TIMEOUT_MS, null, onDone);
+        const finish = answerOnce(url, timeoutMs, null, onDone);
 
         xhr.open("GET", url);
         xhr.onload = function () {
@@ -391,7 +429,7 @@ ACEUIAppLoader.loader = (function () {
     /** addScript, saying which of the three it was: `onAnswer(SCRIPT_LOADED | SCRIPT_FAILED | SCRIPT_SILENT)`. */
     const watchScript = function (url, onAnswer, timeoutMs) {
         const script = document.createElement("script");
-        const finish = answerOnce(url, timeoutMs > 0 ? timeoutMs : LOAD_TIMEOUT_MS, SCRIPT_SILENT, onAnswer);
+        const finish = answerOnce(url, timeoutMs, SCRIPT_SILENT, onAnswer);
 
         script.src = url;
         script.onload = function () { finish(SCRIPT_LOADED); };
@@ -1275,6 +1313,23 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /** `wanted` is [{ name, root }]: bundled apps first, then the installed apps. */
+    const STACK_FRAMES_SHOWN = 2;
+
+    /** " (at <first frames of the stack>)" for a caught error that has one, else "". */
+    const thrownAt = function (e) {
+        try {
+            if (!e || typeof e.stack !== "string") { return ""; }
+
+            const frames = e.stack.split("\n").map(function (line) { return line.trim(); }).filter(function (line) {
+                return line.indexOf("at ") === 0;
+            });
+
+            return frames.length ? " (" + frames.slice(0, STACK_FRAMES_SHOWN).join(" < ") + ")" : "";
+        } catch (ignore) { /* a stack that cannot be read: the message alone */ }
+
+        return "";
+    };
+
     const loadApps = function (wanted, index, slots) {
         if (index >= wanted.length) {
             const waiting = state.readyCallbacks;
@@ -1283,7 +1338,12 @@ ACEUIAppLoader.loader = (function () {
             state.readyCallbacks = [];
             // each on its own: one app's callback that throws must not cost the others theirs, nor the page its app drawer
             waiting.forEach(function (cb) {
-                ACEUIAppLoader.safely("a ready callback", function () { cb(state.apps); });
+                try {
+                    cb(state.apps);
+                } catch (e) {
+                    // with where it was thrown: uncaught, the engine printed that; caught here, it has to be said
+                    log("a ready callback failed: " + ACEUIAppLoader.errorText(e) + thrownAt(e));
+                }
             });
             ACEUIAppLoader.safely("name check", nameStillOurs);
 
@@ -1547,8 +1607,12 @@ ACEUIAppLoader.loader = (function () {
 
         // on any page, and on one the build did not make: another mod's stand-in was under the loader's name
         if (arrived.standIn) {
+            // which cohtml.js the game uses is only known on a page the build made, and only said when this copy
+            // is not the one that came through it (review, 2026-12-20: it was said regardless). Whose it is
+            // instead is not known: usually that mod's, but the game's own when ours lost the lookup
             log("another mod had put its own object under the name ACEUIAppLoader on this page (with: " + (arrived.standIn.join(", ") || "nothing listed")
-                + "); the loader replaced it. That mod's js/cohtml.js is the one the game uses, so the menus have no loader");
+                + "); the loader replaced it."
+                + (arrived.known && !arrived.cohtml ? " The loader's own js/cohtml.js is not the one the game uses, so the menus have no loader" : ""));
         }
 
         if (ACEUIAppLoader.page !== HUD_PAGE || !arrived.known) { return; }
@@ -1707,9 +1771,13 @@ ACEUIAppLoader.loader = (function () {
         HUD_ID_PREFIX: HUD_ID_PREFIX,
         ways: ways,
         nameStillOurs: nameStillOurs,
+        logWays: logWays,
+        thrownAt: thrownAt,
         loadScripts: loadScripts,
         statusAfter: statusAfter,
         LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS,
+        LOAD_STEP_MS: LOAD_STEP_MS,
+        LOAD_LAST_LOOK_MS: LOAD_LAST_LOOK_MS,
         otherScripts: otherScripts,
         addStylesheet: addStylesheet,
         addScript: addScript
