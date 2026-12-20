@@ -17,7 +17,15 @@
         }
     };
     window.NOTICE = "[data-aceuiapploader-versions]";
-    try { localStorage.removeItem("aceuiapploader.versions.said"); } catch (ignore) { /* no storage on this page */ }
+    // and no storage at all on this page: reading it throws, as it can in an engine that has none
+    window.__storageAsked = 0;
+    Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        get: function () {
+            window.__storageAsked += 1;
+            throw new Error("no storage here");
+        }
+    });
     window.__bodyAtLoad = "unset";
 </script>
 
@@ -54,7 +62,16 @@
 
             if (found.length !== 1) { throw new Error(found.length + " strips"); }
             if (found[0].parentNode !== document.body) { throw new Error("not on the body"); }
-            if (found[0].textContent.indexOf("ACE UI App Loader 0.28.1 is running, but the loader you installed is " + window.ACEUIAppLoader.pageCopy + ".") !== 0) { throw new Error(found[0].textContent); }
+            if (found[0].textContent.indexOf("the older one, 0.28.1, is running (the other is " + window.ACEUIAppLoader.pageCopy + ").") < 0) { throw new Error(found[0].textContent); }
+        });
+        t("with no storage to remember it in, the strip is still shown and still goes with a click", function () {
+            const strip = document.querySelector(NOTICE);
+            const asked = window.__storageAsked;
+
+            if (asked < 1) { throw new Error("this page does not test what it says: storage was never asked"); }
+            strip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            if (document.querySelector(NOTICE)) { throw new Error("the click left it there"); }
+            if (window.__storageAsked <= asked) { throw new Error("the click did not try to remember"); }
         });
         document.getElementById("results").textContent =
             window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;

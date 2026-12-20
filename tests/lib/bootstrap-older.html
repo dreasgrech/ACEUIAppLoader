@@ -84,7 +84,7 @@
         const found = document.querySelectorAll(NOTICE);
 
         if (found.length !== 1) { throw new Error(found.length + " strips"); }
-        if (found[0].textContent.indexOf("ACE UI App Loader 0.22.0 is running, but the loader you installed is " + window.ACEUIAppLoader.pageCopy + ".") !== 0) { throw new Error(found[0].textContent); }
+        if (found[0].textContent.indexOf("Two versions of ACE UI App Loader are installed and the older one, 0.22.0, is running (the other is " + window.ACEUIAppLoader.pageCopy + ").") !== 0) { throw new Error(found[0].textContent); }
         if (found[0].textContent.indexOf("Run that mod's setup again, or delete the older package.") < 0) { throw new Error("no remedy: " + found[0].textContent); }
         if (found[0].textContent.indexOf("Saved Games\\ACE\\mods") < 0) { throw new Error("the folder is not named as it is written: " + found[0].textContent); }
         if (found[0].style.position !== "fixed" || found[0].style.bottom !== "0px" || found[0].style.top !== "") { throw new Error("not at the foot: " + found[0].style.cssText); }
@@ -127,6 +127,44 @@
 <script>
     t("a strip the player dismissed stays away for the rest of the session", function () {
         if (document.querySelector(NOTICE)) { throw new Error("it came back"); }
+    });
+
+    // the other way round: the copy that runs is NEWER than this package (the player's package is the old one).
+    // Another pair of versions is another thing to say, so it is said in this session too
+    window.ACEUIAppLoader.VERSION = "99.10.2";
+</script>
+<script src="loader.js"></script>
+<script>
+    t("when the copy that runs is the newer one, the strip says the package is the old one and to install the current loader", function () {
+        const strip = document.querySelector(NOTICE);
+
+        if (!strip) { throw new Error("no strip for another pair of versions"); }
+        if (strip.textContent.indexOf("Two versions of ACE UI App Loader are installed: 99.10.2 is running, and an older one, " + window.ACEUIAppLoader.pageCopy + ", is still in Saved Games\\ACE\\mods.") !== 0) { throw new Error(strip.textContent); }
+        if (strip.textContent.indexOf("Install the current loader, or delete the older package.") < 0) { throw new Error("the wrong remedy: " + strip.textContent); }
+        if (strip.textContent.indexOf("Run that mod's setup again") >= 0) { throw new Error("the remedy for the other case: " + strip.textContent); }
+        // the HUD page reloads before the strip had its time or was clicked (Escape and resume): it goes with the page
+        strip.parentNode.removeChild(strip);
+    });
+</script>
+<script src="loader.js"></script>
+<script>
+    t("a strip the page took away before it had its time is shown again on the next load", function () {
+        const strip = document.querySelector(NOTICE);
+
+        if (!strip) { throw new Error("marked as said although the player may never have seen it"); }
+        strip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // versions are compared as numbers, place by place: 0.9.0 is older than 0.10.0, which a comparison of text gets wrong
+    window.ACEUIAppLoader.VERSION = "0.9.99";
+</script>
+<script src="loader.js"></script>
+<script>
+    t("0.9.99 is older than any 0.1x or later: compared as numbers, not as text", function () {
+        const strip = document.querySelector(NOTICE);
+
+        if (!strip) { throw new Error("no strip"); }
+        if (strip.textContent.indexOf("and the older one, 0.9.99, is running") < 0) { throw new Error(strip.textContent); }
     });
     document.getElementById("results").textContent =
         window.__lines.join("\n") + "\nSUMMARY " + window.__pass + "/" + window.__total;

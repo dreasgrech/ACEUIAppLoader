@@ -36,6 +36,7 @@ warnings (docs/building.md, Releasing).
 Usage:
   python tools/release.py [--skip-tests] [--allow-dirty]
 """
+import datetime
 import hashlib
 import os
 import re
@@ -92,9 +93,12 @@ CHANGELOG = os.path.join(_repos.REPO, "CHANGELOG.md")
 HOURS = 24
 MINUTES = 60
 ALTERNATE_SECOND = 30
+# what a zip entry can hold
+ZIP_FIRST_YEAR = 1980
+ZIP_LAST_YEAR = 2107
 
 
-def release_stamp(version, alternate=False, changelog=CHANGELOG):
+def release_stamp(version, alternate=False, changelog=None):
     """
     The timestamp the loader's release zip carries: one of its own for every release and for
     each of its two packages, still decided by the commit alone.
@@ -107,18 +111,27 @@ def release_stamp(version, alternate=False, changelog=CHANGELOG):
 
     The date is the release's own, from its CHANGELOG heading; two releases can share a day
     (0.29.0 and 0.29.1 did), so the time of day is the version: hour = minor, minute = patch,
-    and the alternate package 30 seconds after the normal one.
+    and the alternate package 30 seconds after the normal one. The stamps differ; they are not
+    in order (the hour and the minute wrap, and a normal package is "earlier" than its
+    alternate), so they say "another package", never "a newer one".
     """
-    with open(changelog, encoding="utf-8") as f:
+    # resolved here rather than in the signature, where it would be bound once at import
+    with open(changelog or CHANGELOG, encoding="utf-8") as f:
         text = f.read()
-    heading = re.search(r"^## " + re.escape(version) + r"\s+\S+\s+(\d{4})-(\d{2})-(\d{2})\s*$", text, re.MULTILINE)
+    heading = re.search(r"^## " + re.escape(version) + r"[ \t]+\S+[ \t]+(\d{4})-(\d{2})-(\d{2})[ \t]*$", text, re.MULTILINE)
     if not heading:
         raise SystemExit(f"CHANGELOG.md has no '## {version} — YYYY-MM-DD' heading; a release is dated by it")
+    year, month, day = (int(heading.group(i)) for i in (1, 2, 3))
+    try:
+        datetime.date(year, month, day)
+    except ValueError as e:
+        raise SystemExit(f"CHANGELOG.md dates {version} {heading.group(1)}-{heading.group(2)}-{heading.group(3)}, which is not a date ({e})")
+    if not ZIP_FIRST_YEAR <= year <= ZIP_LAST_YEAR:
+        raise SystemExit(f"CHANGELOG.md dates {version} in {year}; a zip holds {ZIP_FIRST_YEAR} to {ZIP_LAST_YEAR}")
     parts = [int(p) for p in re.findall(r"\d+", version)]
     minor = parts[1] if len(parts) > 1 else 0
     patch = parts[2] if len(parts) > 2 else 0
-    return (int(heading.group(1)), int(heading.group(2)), int(heading.group(3)),
-            minor % HOURS, patch % MINUTES, ALTERNATE_SECOND if alternate else 0)
+    return (year, month, day, minor % HOURS, patch % MINUTES, ALTERNATE_SECOND if alternate else 0)
 
 
 def entry(name, stamp=ZIP_TIMESTAMP):
@@ -161,6 +174,11 @@ def main(argv):
     if dirty and "--allow-dirty" not in argv:
         raise SystemExit("the working tree is not clean; commit first (or --allow-dirty to build anyway):\n  "
                          + "\n  ".join(dirty))
+
+    # asked first: the zips are dated by the release's CHANGELOG heading, and finding it missing
+    # after the suites and the first build would be several minutes too late
+    for alternate in (False, True):
+        release_stamp(bl.read_version(), alternate)
 
     if "--skip-tests" not in argv:
         print("running every suite...", flush=True)

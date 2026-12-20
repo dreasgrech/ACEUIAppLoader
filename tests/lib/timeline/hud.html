@@ -206,7 +206,7 @@ localStorage.setItem("acedrawer.modes", JSON.stringify({ alpha: "racing" }));
             eq(game.alphaShownEarly, true, "loaded and on the page by then");
             eq(d.currentMode(), "freeroam", "the game has said since");
             eq(d.isVisible("alpha"), false, "racing only: not on this HUD");
-            eq(d.isVisible("beta") || d.state.modes.beta === undefined, true, "an app with no place of its own is untouched");
+            eq(Object.keys(d.state.modes).join(","), "alpha", "the one place the player set, and no other");
             const root = document.getElementById("alpha");
             ok(root, "its root is still on the page");
             eq(root.style.display, "none", "and hidden: every switch was applied again once the HUD was known");

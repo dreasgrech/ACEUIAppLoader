@@ -47,6 +47,8 @@ go on the release page; the README sends a player to the alternate only when the
 lost. The version goes on the zip, never on the
 package: the padding was planned under the exact name `ACEUIAppLoader.kspkg` and the scan
 order depends on it. App zips share the same root, so every download installs the same way.
+The zips are dated by the release: `release.py` reads the date from the version's heading in `CHANGELOG.md` (`## 0.29.1 — 2026-12-19`) and stops at once when there is none, so give the changelog its dated heading before releasing. The date and the version become the package's file time when a player extracts the zip, which is how a mod that watches the `mods` folder sees that the loader changed. One test fails while `VERSION` has no dated heading.
+
 **An app's release is `release_app.py`.** `python tools/release_app.py <repo>/<name>` writes
 `<repo>/dist/<repo name>-<version>.zip` holding exactly what `install_app.py` puts on disk:
 the listed files under `mods\uiresources\ACEUIAppLoader\<name>\` and the empty marker under

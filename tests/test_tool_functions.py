@@ -87,13 +87,23 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertIn("not clean", str(stop.exception))
         self.assertIn("src/x.js", str(stop.exception))
 
+        # a version with no dated CHANGELOG heading cannot be zipped: said before the suites and the builds, not after
+        with mock.patch.object(release, "dirty_files", return_value=[]), \
+                mock.patch.object(release.bl, "read_version", return_value="99.0.0"), \
+                mock.patch.object(release.subprocess, "run", side_effect=AssertionError("nothing may run before the date is known")):
+            with self.assertRaises(SystemExit) as stop:
+                quiet(release.main, [])
+        self.assertIn("CHANGELOG.md has no '## 99.0.0", str(stop.exception))
+
         ran = []
 
         def failing(cmd, **kwargs):
             ran.append(os.path.basename(cmd[1]))
             return Done(1)
 
-        with mock.patch.object(release, "dirty_files", return_value=[]), mock.patch.object(release.subprocess, "run", failing):
+        # the release's date is not this test's business: answered, so the repo's own CHANGELOG is not read
+        with mock.patch.object(release, "dirty_files", return_value=[]), mock.patch.object(release.subprocess, "run", failing), \
+                mock.patch.object(release, "release_stamp", return_value=(2026, 12, 19, 5, 1, 0)):
             with self.assertRaises(SystemExit) as stop:
                 quiet(release.main, [])
             self.assertIn("tests failed", str(stop.exception))
@@ -113,10 +123,14 @@ class ReleaseToolTests(unittest.TestCase):
                 builds.append(cmd[2:])
                 return Done(0)
 
+            def stamp(version, alternate=False):
+                return (2026, 12, 19, 5, 1, 30 if alternate else 0)
+
             with mock.patch.object(release, "dirty_files", return_value=[" M x"]), \
                     mock.patch.object(release.subprocess, "run", built), \
                     mock.patch.object(release.bl, "OUT", out), \
-                    mock.patch.object(release.bl, "game_version", return_value="0.10.2+release.122"):
+                    mock.patch.object(release.bl, "game_version", return_value="0.10.2+release.122"), \
+                    mock.patch.object(release, "release_stamp", stamp):
                 code, printed = quiet(release.main, ["--skip-tests", "--allow-dirty"])
             version = bl.read_version()
             normal = os.path.join(tmp, "dist", release.release_name(version, "0.10.2+release.122"))
@@ -126,8 +140,8 @@ class ReleaseToolTests(unittest.TestCase):
             self.assertEqual(builds, [["--release", "--dups=auto"], ["--alternate", "--dups=auto"]], "the primary, then the alternate")
             self.assertTrue(os.path.isfile(normal) and os.path.isfile(alternate), printed)
             with zipfile.ZipFile(normal) as a, zipfile.ZipFile(alternate) as b:
-                self.assertEqual(a.getinfo(release.ZIP_PACKAGE).date_time, release.release_stamp(version, False))
-                self.assertEqual(b.getinfo(release.ZIP_PACKAGE).date_time, release.release_stamp(version, True))
+                self.assertEqual(a.getinfo(release.ZIP_PACKAGE).date_time, stamp(version, False), "the normal zip carries the normal stamp")
+                self.assertEqual(b.getinfo(release.ZIP_PACKAGE).date_time, stamp(version, True), "and the alternate its own")
                 self.assertNotEqual(a.getinfo(release.ZIP_PACKAGE).date_time, b.getinfo(release.ZIP_PACKAGE).date_time)
             self.assertIn("sha256:  " + release.sha256(normal), printed)
             self.assertIn("sha256:  " + release.sha256(alternate), printed)
@@ -150,7 +164,17 @@ class PackToolTests(unittest.TestCase):
                             "a path among the files is not the same as none")
 
     def test_the_default_mods_folder_and_install_are_under_the_users_saved_games(self):
-        with tempfile.TemporaryDirectory() as home:
+        copied = []
+        real_copy = pk.shutil.copyfile
+
+        def guarded(src, dst, *args, **kwargs):
+            # a test must never write into the game's folder: whatever install() is given, it stays under the temp home
+            if not os.path.abspath(dst).startswith(os.path.abspath(home) + os.sep):
+                raise AssertionError("install() tried to write outside the test's folder: " + dst)
+            copied.append(dst)
+            return real_copy(src, dst, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(pk.shutil, "copyfile", guarded):
             with mock.patch.object(pk.os.path, "expanduser", return_value=home):
                 mods = pk.default_mods_dir()
                 self.assertEqual(mods, os.path.join(home, "Saved Games", "ACE", "mods"))
@@ -158,6 +182,8 @@ class PackToolTests(unittest.TestCase):
                 _, printed = quiet(pk.install, built)
             dest = os.path.join(mods, "thing.kspkg")
             self.assertTrue(os.path.isfile(dest), "copied under the package's own name; the folder is made when missing")
+            real = os.path.join(os.path.expanduser("~"), "Saved Games", "ACE", "mods", "thing.kspkg")
+            self.assertFalse(os.path.exists(real), "and nothing went into this machine's real mods folder")
             with open(dest, "rb") as f:
                 self.assertEqual(f.read(), b"package bytes")
             self.assertIn("installed " + dest, printed)
@@ -601,7 +627,36 @@ class LoaderVersionTests(unittest.TestCase):
             self.assertEqual(loader_version.identify(archive), {"version": "0.29.1", "game": "0.10.2+release.122", "records": 96})
             self.assertEqual(asked[-1][0], cw.LOADER_NAME, "the package inside the zip")
             self.assertIsNone(loader_version.identify(write(os.path.join(tmp, "Other.kspkg"))), "a package without the file")
+            stranger = os.path.join(tmp, "SomeMod-1.0.zip")
+            with zipfile.ZipFile(stranger, "w") as z:
+                z.writestr("readme.txt", "not a loader")
+            self.assertIsNone(loader_version.identify(stranger), "a zip with no loader package in it")
+            self.assertIsNone(loader_version.identify(write(os.path.join(tmp, "broken.zip"), b"not a zip")), "a file that is not a zip at all")
+            code, printed = quiet(loader_version.main, [stranger])
+            self.assertEqual(code, 1)
+            self.assertIn("is not a loader package", printed, "said in a line, not in a traceback")
             self.assertIsNone(loader_version.identify(write(os.path.join(tmp, "Empty.kspkg"))), "or with nothing in it")
+
+    def test_a_real_package_is_read_with_the_real_package_reader(self):
+        """The other cases answer for the package reader; this one packs a small tree and reads it back."""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "build")
+            write(os.path.join(source, *bl.BOOT_PATH.split("/")), self.BOOT.encode("utf-8"))
+            write(os.path.join(source, "uiresources", "other.js"), b"// not the bootstrap")
+            package = os.path.join(tmp, "out", "ACEUIAppLoader.kspkg")
+            os.makedirs(os.path.dirname(package))
+            quiet(pk.pack, source, package, pad=False)
+            self.assertEqual(loader_version.identify(package), {"version": "0.29.1", "game": "0.10.2+release.122", "records": 96})
+            archive = os.path.join(tmp, "ACEUIAppLoader-0.29.1-game.zip")
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+                z.write(package, cw.ZIP_MEMBER)
+            self.assertEqual(loader_version.identify(archive)["version"], "0.29.1", "and out of a release zip")
+
+            plain = os.path.join(tmp, "plain")
+            write(os.path.join(plain, "uiresources", "other.js"), b"// a mod with no bootstrap of the loader's")
+            other = os.path.join(tmp, "out", "Other.kspkg")
+            quiet(pk.pack, plain, other, pad=False)
+            self.assertIsNone(loader_version.identify(other))
 
     def test_the_command_says_which_loader_or_why_not(self):
         found = {"version": "0.29.1", "game": "0.10.2+release.122", "records": 96}

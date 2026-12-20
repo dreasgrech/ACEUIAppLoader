@@ -1461,8 +1461,10 @@ document.addEventListener("DOMContentLoaded", function () {
         ok(spanWith("Run"), "a button with no text of its own says Run");
         click(spanWith("Run"));
         ok(window.__log.some(function (l) { return l.indexOf("[settings] acty action plain failed: ") >= 0 && l.indexOf("no thanks") >= 0; }), "the failure is in the log");
+        const failuresBefore = window.__log.filter(function (l) { return l.indexOf("[settings] acty action") >= 0; }).length;
         click(spanWith("Nothing"));
         eq(pressed.length, 1, "an action with no press does nothing");
+        eq(window.__log.filter(function (l) { return l.indexOf("[settings] acty action") >= 0; }).length, failuresBefore, "and logs no failure for it");
 
         S.teardown("acty"); pane.remove();
     });
@@ -1499,8 +1501,7 @@ document.addEventListener("DOMContentLoaded", function () {
         ev.reason = "dropped promise";
         window.dispatchEvent(ev);
         ok(last(texts()).indexOf("error|unhandled rejection: dropped promise") === 0, "the rejection: " + last(texts()));
-        eq(typeof C.carriedCount(), "number", "how many lines came from before the reload");
-        eq(C.carriedCount() <= C.entries().length, true);
+        eq(C.carriedCount(), C.entries().filter(function (e) { return e.carried === true; }).length, "carriedCount is the number of lines marked as from before the reload");
     });
 
     t("core: section runs the work and hands its result back, through a profiler when one is there", function () {

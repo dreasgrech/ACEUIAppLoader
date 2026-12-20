@@ -73,13 +73,13 @@ ACEUIAppLoader.builtFor = "0.10.2+release.122";                              <- 
 ACEUIAppLoader.records = 96;                                                 <- near the end: table records per replaced file
 ```
 
-`python tools/loader_version.py <package or release zip>` prints the three, and the tool is short enough to copy the reading from.
+`python tools/loader_version.py <package or release zip>` prints the three (it needs the ACEGameInternals repo checked out beside this one, for its package reader). To read them in your own program you need your own way of getting that file out of the package; after that it is the three line patterns at the top of the tool.
 
 - **Never put an older loader over a newer one.** Compare versions and install yours only when the one in `mods` is missing or older. "Not the exact package I ship" is the wrong test: it takes away an update the player installed themselves, and with it whatever a newer app needs.
 - **The loader is built for one game build.** `builtFor` says which. Do not install one made for another build; the two stock files inside it would be the wrong game's.
 - **The normal and the alternate download are the same version.** They differ only in `records`. A player who switched to the alternate did it because the normal one lost the game's lookup on their folder; do not switch them back.
 
-**Notice a changed loader by what is in it, not by its size and file time.** The package is the same size in every release made for one game build. Up to 0.29.1 it also came out of every release zip with the same file time (1980-01-01), so a program watching name, size and time saw no change when the player updated or swapped zips, and went on using its older copy. Later releases give each zip a file time of its own, but the version line above, or a hash of the package, is the dependable test.
+**Notice a changed loader by what is in it, not by its size and file time.** The package is the same size in every release made for one game build. Up to 0.29.1 it also came out of every release zip with the same file time (1980-01-01), so a program watching name, size and time saw no change when the player updated or swapped zips, and went on using its older copy. Later releases give each zip a file time of its own. Those times differ from one another but are not in order, so a different time means another package, not a newer one. The version line above, or a hash of the package, is the dependable test.
 
 **If you carry a copy of the loader's files, build your package again when the loader changes.** Your copy is the version you copied. If the game picks it after the player updated, the old loader runs: the log says "two versions of the loader are installed", and in releases after 0.29.1 a red strip on the HUD tells the player to run your setup again. If you plan your package's records against the other packages in `mods`, plan again as well: the alternate download has a different record count.
 
@@ -167,7 +167,7 @@ From 0.29.1 two more lines can appear, and both mean another package is interfer
 [ACEUIAppLoader] two versions of the loader are installed: this page runs 0.29.0 from another js/cohtml.js, and this package is 0.29.1 (...)
 ```
 
-The first: a mod's own loader took the name and its `cohtml.js` is the one in use; the loader runs in the car only. The second: some package holds an older copy of the loader's `cohtml.js` and the game picked it. In releases after 0.29.1 the player is told as well: a red strip at the foot of the HUD names both versions and says to run the other mod's setup again or delete the older package. It shows once per game session and goes after 30 seconds or with a click.
+The first: a mod's own loader took the name and its `cohtml.js` is the one in use; the loader runs in the car only. The second: some package holds an older copy of the loader's `cohtml.js` and the game picked it. In releases after 0.29.1 the player is told as well: a red strip at the foot of the HUD names both versions and says what to do: when the copy that runs is the older one, to run the other mod's setup again or delete the older package. It goes after 30 seconds or with a click, and is then not shown again in that game session.
 
 ## What we promise
 

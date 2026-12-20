@@ -250,9 +250,11 @@ def boot_guard(version):
     And said on the HUD, by this file itself, in a strip at the foot of the screen: the
     library that runs is the other copy, usually an older one, and has no way to know. A
     player who updated the loader and still runs the old one (Vita Corsa 0.7.3 keeps a copy
-    of cohtml.js in its own package and did not see the update; another program put an older
-    package back) otherwise sees nothing at all. Once per game session (localStorage dies
-    with the game), gone with a click or after VERSIONS_NOTICE_MS.
+    of cohtml.js in its own package and did not see the update) otherwise sees nothing at
+    all. It cannot help when the whole package was replaced with an older one: then this file
+    is the older one too. Gone with a click or after VERSIONS_NOTICE_MS, and not shown again
+    in that game session once it went either way (localStorage dies with the game); a page
+    that reloads before then shows it again.
     """
     return ("/* ACEUIAppLoader %(v)s -- the library, loaded by our copy of hud.html.\n"
             "   Does nothing when the cohtml.js override already won its tie. */\n"
@@ -275,18 +277,39 @@ def boot_guard(version):
             "            const said = function () {\n"
             "                try { return localStorage.getItem(SAID_KEY) === pair; } catch (ignore) { return false; }\n"
             "            };\n"
+            "            // which of the two is the older: number by number, as far as three places\n"
+            "            const runningIsOlder = function () {\n"
+            "                const running = String(there.VERSION).split(\".\");\n"
+            "                const mine = \"%(v)s\".split(\".\");\n"
+            "                let i;\n"
+            "\n"
+            "                for (i = 0; i < 3; i += 1) {\n"
+            "                    const step = (parseInt(running[i], 10) || 0) - (parseInt(mine[i], 10) || 0);\n"
+            "\n"
+            "                    if (step !== 0) { return step < 0; }\n"
+            "                }\n"
+            "\n"
+            "                return true;\n"
+            "            };\n"
             "            const say = function () {\n"
             "                if (!document.body || said() || document.querySelector(\"[%(a)s]\")) { return; }\n"
             "\n"
             "                const notice = document.createElement(\"div\");\n"
+            "                // said, for this game session, once it has had its time or was clicked away: a page that\n"
+            "                // reloads before then (Escape and resume) took the strip with it, and shows it again\n"
             "                const off = function () {\n"
             "                    if (notice.parentNode) { notice.parentNode.removeChild(notice); }\n"
+            "\n"
+            "                    try { localStorage.setItem(SAID_KEY, pair); } catch (ignore) { /* no storage: it is said again on the next HUD load */ }\n"
             "                };\n"
             "\n"
             "                notice.setAttribute(\"%(a)s\", \"\");\n"
-            "                notice.textContent = \"ACE UI App Loader \" + there.VERSION + \" is running, but the loader you installed is %(v)s.\"\n"
-            "                    + \" Another mod's package carries its own copy of the loader, or an older loader package is still in Saved Games\\\\ACE\\\\mods.\"\n"
-            "                    + \" Run that mod's setup again, or delete the older package. Click to dismiss.\";\n"
+            "                notice.textContent = runningIsOlder()\n"
+            "                    ? \"Two versions of ACE UI App Loader are installed and the older one, \" + there.VERSION + \", is running (the other is %(v)s).\"\n"
+            "                        + \" Another mod's package carries its own copy of the loader, or an older loader package is still in Saved Games\\\\ACE\\\\mods.\"\n"
+            "                        + \" Run that mod's setup again, or delete the older package. Click to dismiss.\"\n"
+            "                    : \"Two versions of ACE UI App Loader are installed: \" + there.VERSION + \" is running, and an older one, %(v)s, is still in Saved Games\\\\ACE\\\\mods.\"\n"
+            "                        + \" Install the current loader, or delete the older package. Click to dismiss.\";\n"
             "                notice.style.position = \"fixed\";\n"
             "                notice.style.left = \"0\";\n"
             "                notice.style.right = \"0\";\n"
@@ -302,8 +325,6 @@ def boot_guard(version):
             "                notice.addEventListener(\"click\", off);\n"
             "                document.body.appendChild(notice);\n"
             "                window.setTimeout(off, %(ms)d);\n"
-            "\n"
-            "                try { localStorage.setItem(SAID_KEY, pair); } catch (ignore) { /* no storage: it is said again on the next HUD load */ }\n"
             "            };\n"
             "\n"
             "            if (document.body) { say(); } else { document.addEventListener(\"DOMContentLoaded\", say); }\n"

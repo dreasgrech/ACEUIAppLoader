@@ -675,11 +675,11 @@ class SecondEntryPointTests(unittest.TestCase):
     def test_the_bootstrap_stays_out_for_an_older_library_and_says_two_versions(self):
         """The shape every release since 0.22.0 has had is still the library: no second load. And it is
         said on the HUD, by the page's copy itself: once per game session, gone after 30 s or with a click."""
-        self.boot_page("bootstrap-older.html", 8)
+        self.boot_page("bootstrap-older.html", 11)
 
     def test_the_two_versions_strip_waits_for_the_page_when_the_bootstrap_runs_in_the_head(self):
         """On the game's HUD page the bootstrap's tag is in the head, where there is no body to put the strip on."""
-        self.boot_page("bootstrap-older-head.html", 2)
+        self.boot_page("bootstrap-older-head.html", 3)
 
     def test_the_two_versions_strip_is_written_into_the_bootstrap_and_nowhere_else(self):
         """The library that runs in that case is the other copy, so the strip cannot live in the library."""
@@ -687,9 +687,15 @@ class SecondEntryPointTests(unittest.TestCase):
         self.assertIn('if (there.VERSION !== "%s") {' % version, self.boot)
         self.assertIn('document.querySelector("[%s]")' % build_loader.VERSIONS_NOTICE_ATTR, self.boot, "one strip, however often the page's copy runs")
         self.assertIn("window.setTimeout(off, %d);" % build_loader.VERSIONS_NOTICE_MS, self.boot)
+        self.assertEqual(self.boot.count("localStorage.setItem(SAID_KEY, pair)"), 1, "noted as said in one place")
+        self.assertLess(self.boot.index("const off = function () {"), self.boot.index("localStorage.setItem(SAID_KEY, pair)"))
+        self.assertLess(self.boot.index("localStorage.setItem(SAID_KEY, pair)"), self.boot.index("notice.setAttribute("),
+                        "which is when the strip goes, not when it is put up: a page reloaded before then shows it again")
         self.assertEqual(build_loader.VERSIONS_NOTICE_MS, 30000)
         self.assertIn('if (document.body) { say(); } else { document.addEventListener("DOMContentLoaded", say); }', self.boot)
-        self.assertIn(" is running, but the loader you installed is %s." % version, self.boot)
+        self.assertIn(', is running (the other is %s)."' % version, self.boot, "the usual case: the copy that runs is the older one")
+        self.assertIn('is running, and an older one, %s, is still in Saved Games' % version, self.boot, "and the other way round")
+        self.assertIn('const mine = "%s".split(".");' % version, self.boot, "compared number by number with this package's version")
         self.assertIn("Saved Games\\\\ACE\\\\mods", self.boot, "the folder, with its backslashes escaped once for the script")
         guard_end = self.boot.index("const ACEUIAppLoader = (function () {")
         self.assertLess(self.boot.index(build_loader.VERSIONS_NOTICE_ATTR), guard_end, "inside the guard, before the library")
@@ -951,12 +957,26 @@ class ReleaseZipTests(unittest.TestCase):
             self.assertEqual(len(set(stamps)), len(stamps), "two releases on one day, and the two packages of one release, all differ")
             self.assertEqual(release.release_stamp("0.29.1", False, log), (2026, 12, 19, 5, 1, 0), "the release's date; hour = minor, minute = patch")
             self.assertEqual(release.release_stamp("0.29.1", True, log), (2026, 12, 19, 5, 1, 30), "the alternate 30 s later")
-            self.assertEqual(release.release_stamp("0.29.1", False, log), release.release_stamp("0.29.1", False, log), "decided by the commit alone")
             for stamp in stamps:
                 self.assertNotEqual(stamp, release.ZIP_TIMESTAMP)
                 self.assertEqual(stamp[5] % 2, 0, "a zip keeps even seconds only")
             with self.assertRaises(SystemExit):
                 release.release_stamp("9.9.9", False, log)   # a release with no dated heading is not zipped
+            # a heading that is dated wrongly stops the release too, instead of going into the zip as some other day
+            for heading, said in (("## 1.0.0 \u2014 2026-21-12", "not a date"), ("## 1.0.0 \u2014 2026-02-31", "not a date"),
+                                  ("## 1.0.0 \u2014 1979-12-31", "a zip holds 1980 to 2107"), ("## 1.0.0 \u2014 2108-01-01", "a zip holds 1980 to 2107")):
+                bad = os.path.join(tmp, "bad.md")
+                with open(bad, "w", encoding="utf-8", newline="\n") as f:
+                    f.write("# Changelog\n\n" + heading + "\n- x\n")
+                with self.assertRaises(SystemExit) as stop:
+                    release.release_stamp("1.0.0", False, bad)
+                self.assertIn(said, str(stop.exception), heading)
+            # the date has to be on the heading's own line: an undated heading with a dated line under it is undated
+            split = os.path.join(tmp, "split.md")
+            with open(split, "w", encoding="utf-8", newline="\n") as f:
+                f.write("# Changelog\n\n## 1.0.0\nreleased 2026-12-19\n- x\n")
+            with self.assertRaises(SystemExit):
+                release.release_stamp("1.0.0", False, split)
             # the repo's own CHANGELOG dates the version the tree is at, or release.py would stop
             self.assertEqual(len(release.release_stamp(build_loader.read_version())), 6)
             fake = os.path.join(tmp, "ACEUIAppLoader.kspkg")

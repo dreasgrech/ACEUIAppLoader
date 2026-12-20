@@ -21,7 +21,10 @@ in nothing else):
     ACEUIAppLoader.records = 96;
 
 This reads them, for a package or for a release zip. tests/test_loader_tools.py holds the
-build to these lines, so a program that reads them itself can rely on them.
+build to these lines, so a program that reads them itself can rely on them: the three
+patterns below are all there is to it, once the file is out of the package. Getting it out
+takes a package reader; this tool uses the one in ACEGameInternals, which has to be checked
+out beside this repo (docs/building.md).
 
 Usage:
   python tools/loader_version.py [<ACEUIAppLoader.kspkg or release zip>]
@@ -33,6 +36,8 @@ import os
 import re
 import sys
 import tempfile
+import zipfile
+import zlib
 
 import _repos
 import build_loader as bl
@@ -64,10 +69,11 @@ def identify_text(boot):
 def identify(path):
     """`{version, game, records}` for a package or a release zip, or None when it is not a loader's."""
     with tempfile.TemporaryDirectory() as scratch:
-        package = check_with.as_package(path, scratch)
         try:
+            # a zip without the package in it, or a file that is not a zip at all, is not a loader's either
+            package = check_with.as_package(path, scratch)
             blob = kspkg.extract(package, bl.BOOT_PATH)
-        except (KeyError, OSError, ValueError):
+        except (KeyError, OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error):
             return None
     if not blob:
         return None
