@@ -2,6 +2,9 @@
   "version": "0.7.0",
   "title": "ACE UI Capabilities Probe",
   "developer": true,
+  "pages": [
+    "*"
+  ],
   "styles": [
     "capabilities.css"
   ],

@@ -138,6 +138,11 @@ body.hide-hud .ace-capabilities {
     font-size: 0.72rem;
 }
 
+/* on the game's other pages the probe only listens: nothing of it is drawn */
+.cp-listening {
+    display: none;
+}
+
 .ace-capabilities .cp-row.cp-hidden,
 .ace-capabilities .cp-cat.cp-hidden {
     display: none;

@@ -1204,6 +1204,87 @@
         ok(/this loader has no persist\.storeLoaded$/.test(said.detail), said.detail);
     });
 
+    t("on the game's other pages the probe only listens: where it does, and what it writes", function () {
+        const L = CapabilitiesProbe.listensOn;
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] ") === 0; }).map(function (l) { return l.slice("[capabilities] ".length); }); };
+        const game = makeEngine();
+        const say = function (action, payload, number) {
+            game.listeners.slice().forEach(function (l) { if (l.name === "UIExInputsAction") { l.fn({ action: action, action_payload: payload, action_number: number }); } });
+        };
+        const rootL = document.createElement("div");
+        const realClear = window.clearTimeout;
+        const clearedTimers = [];
+
+        eq(L("hud.html", "0.7.0"), false, "the HUD has the panel");
+        eq(L("ingame.html", "0.7.0"), true, "the pause menu's page: listening only");
+        eq(L("menu.html", "0.7.0"), true);
+        eq(L("harness.html", "dev"), false, "a page the loader did not load it on (a preview, this page) has the panel");
+
+        rootL.id = "capabilitiesL"; document.getElementById("center").appendChild(rootL);
+        try {
+            let from = lines().length;
+            const stateL = withGlobals({ engine: game.engine }, function () {
+                let made = null;
+
+                withTimers(function () { made = CapabilitiesProbe.listen(rootL); });
+
+                return made;
+            });
+            let said = lines().slice(from);
+
+            eq(rootL.children.length, 0, "no panel is built");
+            eq(rootL.classList.contains("cp-listening"), true, "and the app's element is not drawn");
+            eq(game.sent.length, 0, "nothing is asked of the game");
+            eq(said.length, 1);
+            ok(said[0].indexOf("listen: listening on ") === 0 && said[0].indexOf("(no panel, nothing pressed or asked): engine heard; ") > 0, said[0]);
+            eq(captured.length, 1); eq(captured[0].ms, 2000);
+            eq(ACEUIAppLoader.shared.get("capabilities"), null, "and it does not answer other apps from here");
+
+            // the player uses the menu controls
+            from = lines().length;
+            say("InputAction_UI_Down", 0, 512); say("InputAction_UI_Down", 0, 512); say("InputAction_UI_Confirm", 0, 516);
+            window.dispatchEvent(new CustomEvent("ui.action", { detail: "down" }));
+            const focused = document.createElement("ks-btnbasic");
+            focused.id = "btnResume"; document.body.appendChild(focused);
+            focused.dispatchEvent(new CustomEvent("sn:focused", { bubbles: true }));
+            focused.dispatchEvent(new CustomEvent("sn:focused", { bubbles: true }));
+            focused.remove();
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+            said = lines().slice(from);
+            eq(said.filter(function (l) { return l.indexOf("menu action ") === 0; }).length, 2, "each kind of action once, as on the HUD");
+            eq(said.filter(function (l) { return l.indexOf("listen: navigation event sn:focused on ks-btnbasic#btnResume, ") === 0; }).length, 1, "the first of each navigation event, with where");
+
+            // the report: one line when something came, none when nothing did
+            from = lines().length;
+            capturing(function () { captured.shift().fn(); });
+            said = lines().slice(from);
+            eq(said.length, 1);
+            ok(said[0].indexOf("listen: 3 action(s) (Down 2, Confirm 1); \"ui.action\" down 1; navigation events sn:focused 2; keys ArrowDown 1; repeat: Down/0/512 (action/payload/number) seen 2 times: ") === 0, said[0]);
+            ok(said[0].indexOf("; ksUI") > 0 || said[0].indexOf("no ksUI on this page") > 0, "with the state of the stock navigation: " + said[0]);
+            ok(/; focus on \S+$/.test(said[0]), said[0]);
+            eq(captured.length, 1, "and it looks again later"); eq(captured[0].ms, 2000);
+            from = lines().length;
+            capturing(function () { captured.shift().fn(); });
+            eq(lines().length, from, "nothing new: no line");
+
+            // detach: a last line, and nothing is left listening
+            from = lines().length;
+            window.clearTimeout = function (id) { clearedTimers.push(id); };
+            try { CapabilitiesProbe.detach(stateL); } finally { window.clearTimeout = realClear; }
+            said = lines().slice(from);
+            eq(said.length, 1); ok(/^listen: 3 action\(s\).* \(stopped\)$/.test(said[0]), said[0]);
+            eq(game.listeners.length, 0, "the engine's listener is off");
+            eq(clearedTimers.length, 1, "its timer is called off");
+            eq(rootL.classList.contains("cp-listening"), false);
+            from = lines().length;
+            window.dispatchEvent(new CustomEvent("ui.action", { detail: "up" }));
+            window.dispatchEvent(new CustomEvent("sn:focused"));
+            eq(lines().length, from, "and nothing more is heard");
+            eq(CapabilitiesProbe.actions.uiTotal, 1, "the window event is no longer counted");
+            captured.length = 0;
+        } finally { rootL.remove(); }
+    });
+
     t("game storage answer timing: inside the call, after it, or never; and nothing is left behind", function () {
         const T = CapabilitiesProbe.timing;
         const makeBridge = function (how) {

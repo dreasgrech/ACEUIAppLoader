@@ -59,6 +59,19 @@ loader repo) can read the capability list off a headless-friendly game session:
 
 The line that begins `PROBE FINISHED` is the last line of a run: the slow checks have all answered, and what is missing and partial was listed just above it. A run that was cut short (the page went away) has no such line.
 
+## On the menus and the pause menu: listening only
+
+The HUD page is taken away the moment the pause menu opens, so what the game sends a menu page when the player uses the menu controls can only be heard from that page. On every page of the game other than the HUD the probe therefore only listens, and writes what it hears to the log under `listen:`. It draws no panel, presses nothing, asks the game nothing and stores nothing.
+
+```
+[ACE UI Capabilities Probe] listen: listening on ingame.html (no panel, nothing pressed or asked): engine heard; ksUI.spatialNavigationActive is true; ...
+[ACE UI Capabilities Probe] menu action Down (payload 0, number 512) on ingame.html
+[ACE UI Capabilities Probe] listen: navigation event sn:focused on ks-btnpanel#btnResume, ingame.html
+[ACE UI Capabilities Probe] listen: 14 action(s) (Down 9, Up 3, Confirm 2); "ui.action" down 9, up 3, confirm 2; navigation events sn:willmove 12, sn:focused 12; keys none; repeat: Down/0/512 (action/payload/number) seen 9 times: 8 gap(s), shortest 98 ms, middle 101 ms; ksUI.spatialNavigationActive is true; ...; focus on ks-btnpanel#btnResume
+```
+
+Each kind of menu action is logged once, as is the first of each of the stock navigation's events; a line of counts follows every two seconds in which something came. To use it: with developer apps on, open a menu or the pause menu, use the arrows, confirm and back, hold a direction down for a second, and read the log.
+
 **Re-run** re-probes; **Log to console** dumps every row (name = status — detail) to
 the log for the full record.
 

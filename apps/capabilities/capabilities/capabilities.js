@@ -3480,7 +3480,120 @@ const CapabilitiesProbe = (function () {
         };
     };
 
+    // ---- listening on the game's other pages -----------------------------------------
+
+    /**
+     * On the HUD the probe is a panel with a battery of checks. On every other page of the game
+     * (the menus, the pause menu, Settings) it only LISTENS, and writes what it hears to the log:
+     * no panel, nothing pressed, nothing asked of the game, nothing stored. The HUD page is
+     * taken away the moment the pause menu opens, so what the game sends a menu page when the
+     * player uses the menu controls can only be heard from there.
+     *
+     * It hears the game's menu actions (each kind once in the log, as on the HUD), the window
+     * event the stock page makes of them, the stock navigation's own events, and key presses;
+     * and every LISTEN_REPORT_MS in which something came it writes one line of counts, with how
+     * a held control repeats and the state of the stock navigation.
+     */
+    const LISTEN_TAG = "listen: ";
+    /** The version an app has on a page the loader did not load it on. */
+    const UNLOADED_VERSION = "dev";
+    const LISTEN_REPORT_MS = 2000;
+    const LISTEN_CLASS = "cp-listening";
+    const NAV_EVENTS = ["sn:willmove", "sn:willunfocus", "sn:unfocused", "sn:willfocus", "sn:focused", "sn:navigatefailed", "sn:enter-down", "sn:enter-up"];
+    const LISTEN_KEYS_KEPT = 12;
+
+    /** What the page's own element was, in a word: its tag, and its id where it has one. */
+    const elementWord = function (node) {
+        if (!node || !node.tagName) { return "nothing"; }
+
+        return String(node.tagName).toLowerCase() + (node.id ? "#" + node.id : "");
+    };
+
+    const listenReport = function (heard) {
+        const parts = [];
+        const repeat = repeatCheck();
+
+        parts.push(actions.total + " action(s)" + (actions.total ? " (" + counted(actions.names) + ")" : ""));
+        parts.push("\"" + UI_ACTION_EVENT + "\" " + (actions.uiTotal ? counted(actions.uiNames) : "none"));
+        parts.push("navigation events " + (Object.keys(heard.nav).length ? counted(heard.nav) : "none"));
+        parts.push("keys " + (Object.keys(heard.keys).length ? counted(heard.keys) + (heard.moreKeys ? " and more" : "") : "none"));
+
+        if (repeat.status === YES) { parts.push("repeat: " + repeat.detail); }
+
+        parts.push(stockNavigationCheck().detail);
+        parts.push("focus on " + elementWord(document.activeElement));
+
+        return LISTEN_TAG + parts.join("; ");
+    };
+
+    const listen = function (root) {
+        const heard = { nav: {}, keys: {}, moreKeys: false, events: 0, reported: 0 };
+        const state = { listening: true, root: root, bag: ACEUIAppLoader.dom.listeners(), actionsHandle: null, heard: heard, timer: 0 };
+        const report = function () {
+            const events = actions.total + actions.uiTotal + heard.events;
+
+            // a line only when something came since the last one
+            if (events !== heard.reported) {
+                heard.reported = events;
+                log(listenReport(heard));
+            }
+
+            state.timer = window.setTimeout(report, LISTEN_REPORT_MS);
+        };
+
+        root.classList.add(LISTEN_CLASS);
+        watchActions(state);
+        NAV_EVENTS.forEach(function (name) {
+            state.bag.on(window, name, function (e) {
+                heard.events += 1;
+
+                // the first of each, with where it happened
+                if (!heard.nav[name]) { log(LISTEN_TAG + "navigation event " + name + " on " + elementWord(e && e.target) + ", " + ACEUIAppLoader.page); }
+
+                heard.nav[name] = (heard.nav[name] || 0) + 1;
+            });
+        });
+        state.bag.on(window, "keydown", function (e) {
+            const key = String(e && e.key);
+
+            heard.events += 1;
+
+            if (!heard.keys[key] && Object.keys(heard.keys).length >= LISTEN_KEYS_KEPT) { heard.moreKeys = true; return; }
+
+            heard.keys[key] = (heard.keys[key] || 0) + 1;
+        });
+        log(LISTEN_TAG + "listening on " + ACEUIAppLoader.page + " (no panel, nothing pressed or asked): engine "
+            + (actions.listening ? "heard" : "NOT heard") + "; " + stockNavigationCheck().detail);
+        state.timer = window.setTimeout(report, LISTEN_REPORT_MS);
+
+        return state;
+    };
+
+    const stopListening = function (state) {
+        window.clearTimeout(state.timer);
+        log(listenReport(state.heard) + " (stopped)");
+        unwatchActions(state);
+
+        if (state.bag) {
+            state.bag.off();
+            state.bag = null;
+        }
+
+        state.root.classList.remove(LISTEN_CLASS);
+    };
+
+    /**
+     * Whether the probe only listens here: on a page of the game's other than the HUD. A page
+     * the loader did not load the app on (a preview, a test page: the app's version there is
+     * "dev") is not one of the game's, and gets the panel.
+     */
+    const listensOn = function (page, version) {
+        return page !== ACEUIAppLoader.HUD_PAGE && version !== UNLOADED_VERSION;
+    };
+
     const attach = function (root) {
+        if (listensOn(ACEUIAppLoader.page, me.version)) { return listen(root); }
+
         const state = create(root);
 
         state.scroller = scrolling.attach({
@@ -3529,6 +3642,8 @@ const CapabilitiesProbe = (function () {
     };
 
     const detach = function (state) {
+        if (state.listening) { stopListening(state); return; }
+
         ACEUIAppLoader.shared.unregister(me.name);
         state.ui.stop();
 
@@ -3578,6 +3693,9 @@ const CapabilitiesProbe = (function () {
         loaderRequestVerdict: loaderRequestVerdict,
         storageReadProbe: storageReadProbe,
         storageAnswerProbe: storageAnswerProbe,
+        listensOn: listensOn,
+        listen: listen,
+        LISTEN_REPORT_MS: LISTEN_REPORT_MS,
         logSummary: logSummary,
         FINISHED_MARK: FINISHED_MARK,
         timing: timing,
