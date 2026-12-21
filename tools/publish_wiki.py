@@ -30,6 +30,8 @@ BRANCH = "main"
 
 # The wiki's pages, in the groups and the order of its sidebar: (group, ((docs file, page title), ...)).
 # A wiki has no folders: a page's file name is its title with spaces as hyphens, so titles are unique.
+# A third item is the page's name in the sidebar and on Home, where its title would repeat its group's
+# heading down a whole list ("dom" under "Reference", for the page "dom reference").
 GROUPS = (
     ("Getting started", (
         ("getting-started/your-first-app.md", "Your first app"),
@@ -69,22 +71,22 @@ GROUPS = (
     )),
     ("Reference", (
         ("reference/the-library-at-a-glance.md", "The library at a glance"),
-        ("reference/core-reference.md", "core reference"),
-        ("reference/console-reference.md", "console reference"),
-        ("reference/dom-reference.md", "dom reference"),
-        ("reference/keys-reference.md", "keys reference"),
-        ("reference/scroll-reference.md", "scroll reference"),
-        ("reference/persist-reference.md", "persist reference"),
-        ("reference/panel-reference.md", "panel reference"),
-        ("reference/loop-reference.md", "loop reference"),
-        ("reference/shared-reference.md", "shared reference"),
-        ("reference/game-reference.md", "game reference"),
-        ("reference/pages-reference.md", "pages reference"),
-        ("reference/loader-reference.md", "loader reference"),
-        ("reference/uiapps-reference.md", "uiapps reference"),
-        ("surfaces/drawer-reference.md", "drawer reference"),
-        ("surfaces/window-reference.md", "window reference"),
-        ("surfaces/settings-reference.md", "settings reference"),
+        ("reference/core-reference.md", "core reference", "core"),
+        ("reference/console-reference.md", "console reference", "console"),
+        ("reference/dom-reference.md", "dom reference", "dom"),
+        ("reference/keys-reference.md", "keys reference", "keys"),
+        ("reference/scroll-reference.md", "scroll reference", "scroll"),
+        ("reference/persist-reference.md", "persist reference", "persist"),
+        ("reference/panel-reference.md", "panel reference", "panel"),
+        ("reference/loop-reference.md", "loop reference", "loop"),
+        ("reference/shared-reference.md", "shared reference", "shared"),
+        ("reference/game-reference.md", "game reference", "game"),
+        ("reference/pages-reference.md", "pages reference", "pages"),
+        ("reference/loader-reference.md", "loader reference", "loader"),
+        ("reference/uiapps-reference.md", "uiapps reference", "uiapps"),
+        ("surfaces/drawer-reference.md", "drawer reference", "drawer"),
+        ("surfaces/window-reference.md", "window reference", "window"),
+        ("surfaces/settings-reference.md", "settings reference", "settings"),
     )),
     ("For authors of existing mods", (
         ("existing-mods/making-an-existing-mod-work-with-the-loader.md", "Making an existing mod work with the loader"),
@@ -112,7 +114,7 @@ GROUPS = (
         ("internals/builds-that-come-out-the-same.md", "Builds that come out the same"),
     )),
 )
-PAGES = tuple(page for _, pages in GROUPS for page in pages)
+PAGES = tuple(page[:2] for _, pages in GROUPS for page in pages)
 PICTURES = (".png", ".gif", ".jpg", ".jpeg", ".svg")
 HOME = "Home.md"
 SIDEBAR = "_Sidebar.md"
@@ -188,7 +190,7 @@ def missing_pictures(docs=DOCS, groups=GROUPS):
     """The pictures the pages show that are not in docs/ yet: (path under docs/, page) pairs."""
     waiting = []
     for _, pages in groups:
-        for source, _ in pages:
+        for source in (page[0] for page in pages):
             with open(os.path.join(docs, source), encoding="utf-8", newline="") as handle:
                 for line in handle.read().replace("\r\n", "\n").split("\n"):
                     picture = picture_of(line, source)
@@ -201,7 +203,7 @@ def listed(groups, heading):
     """The groups as lists of links, each under `heading(group)`."""
     lines = []
     for group, pages in groups:
-        lines += [heading(group), ""] + ["- [" + title + "](" + page_name(title) + ")" for _, title in pages] + [""]
+        lines += [heading(group), ""] + ["- [" + page[-1] + "](" + page_name(page[1]) + ")" for page in pages] + [""]
     return lines
 
 
@@ -222,7 +224,7 @@ def sidebar(groups=GROUPS):
 
 def wanted(docs=DOCS, groups=GROUPS):
     """Every file the wiki should hold, name -> text."""
-    pages = tuple(page for _, group in groups for page in group)
+    pages = tuple(page[:2] for _, group in groups for page in group)
     files = {HOME: home(groups), SIDEBAR: sidebar(groups)}
     for source, title in pages:
         with open(os.path.join(docs, source), encoding="utf-8", newline="") as handle:

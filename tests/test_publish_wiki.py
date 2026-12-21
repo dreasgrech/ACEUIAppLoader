@@ -105,10 +105,19 @@ class RealPagesTests(unittest.TestCase):
                 self.assertFalse(link.split("#")[0].endswith(".md"), name + ": " + link)
 
     def test_home_and_the_sidebar_list_every_page(self):
-        for _, title in W.PAGES:
-            entry = "[" + title + "](" + W.page_name(title) + ")"
-            self.assertIn(entry, self.files[W.HOME])
-            self.assertIn(entry, self.files[W.SIDEBAR])
+        for _, pages in W.GROUPS:
+            for page in pages:
+                entry = "[" + page[-1] + "](" + W.page_name(page[1]) + ")"
+                self.assertIn(entry, self.files[W.HOME])
+                self.assertIn(entry, self.files[W.SIDEBAR])
+
+    def test_a_reference_page_is_listed_by_its_short_name_and_keeps_its_title(self):
+        """Seventeen links each ending in "reference", under the heading "Reference", read badly: the lists say "dom"."""
+        self.assertIn("- [dom](dom-reference)", self.files[W.SIDEBAR])
+        self.assertIn("- [settings](settings-reference)", self.files[W.HOME])
+        self.assertNotIn(" reference](", self.files[W.SIDEBAR])
+        self.assertIn("dom-reference.md", self.files, "the page itself keeps its own name")
+        self.assertIn(("reference/dom-reference.md", "dom reference"), W.PAGES)
         for group, _ in W.GROUPS:
             self.assertIn("## " + group, self.files[W.HOME])
             self.assertIn("**" + group + "**", self.files[W.SIDEBAR])
@@ -120,7 +129,7 @@ class RealPagesTests(unittest.TestCase):
     def test_a_page_that_has_been_split_is_short(self):
         """Nobody reads a wall of text: a page, a paragraph and a table cell each have a length they stay under."""
         for group, pages in W.GROUPS:
-            for source, title in pages:
+            for source in (page[0] for page in pages):
                 with open(os.path.join(ROOT, "docs", source), encoding="utf-8") as handle:
                     text = handle.read()
                 self.assertLessEqual(len(text.split()), 650, source + " is too long: split it")
