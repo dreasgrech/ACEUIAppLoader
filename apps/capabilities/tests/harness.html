@@ -1285,6 +1285,64 @@
         } finally { rootL.remove(); }
     });
 
+    t("the game's dialog and notification panel: what each offers a script, and whether the dialog is free", function () {
+        const dialogRow = function () { return check("stock dialog: what it offers"); };
+        const panelRow = function () { return check("stock notifications: what the panel offers"); };
+
+        eq(dialogRow().status, "no"); ok(dialogRow().detail.indexOf("no <ks-modaldialog> on ") === 0, dialogRow().detail);
+        eq(panelRow().status, "no"); ok(panelRow().detail.indexOf("no <ks-notificationpanel> on ") === 0, panelRow().detail);
+
+        const modal = document.createElement("ks-modaldialog");
+        const panel = document.createElement("ks-notificationpanel");
+        const part = function () { return document.createElement("div"); };
+
+        document.body.appendChild(modal); document.body.appendChild(panel);
+        try {
+            // elements with nothing of the game's on them yet: there, but not usable
+            eq(dialogRow().status, "partial");
+            eq(dialogRow().detail, "Show undefined, Hide undefined, setContent undefined; parts none; a button's setLabelText undefined; free now; ksUI.preventBack undefined");
+            eq(panelRow().status, "partial");
+            eq(panelRow().detail, "handleMessage undefined, addNotification undefined; the player's lowest priority shown: undefined; its list is not there yet");
+
+            // as the game's are
+            modal.Show = function () { return modal; }; modal.Hide = function () { return modal; }; modal.setContent = function () { return undefined; };
+            // (the game's component holds its title element under the name every element has for its tooltip text)
+            Object.defineProperty(modal, "title", { value: part(), configurable: true });
+            modal.message = part(); modal.btnDiscard = part(); modal.btnCancel = part();
+            modal.btnConfirm = part(); modal.btnConfirm.setLabelText = function () { return undefined; };
+            withGlobals({ ksUI: { preventBack: false } }, function () {
+                eq(dialogRow().status, "yes");
+                eq(dialogRow().detail, "Show function, Hide function, setContent function; parts title, message, btnConfirm, btnDiscard, btnCancel; a button's setLabelText function; free now; ksUI.preventBack false");
+                // in use: by its own class, or by the page's
+                modal.classList.add("visible"); modal.dataset.mode = "loadingScreen";
+                ok(dialogRow().detail.indexOf("; IN USE now (mode \"loadingScreen\"); ") > 0, dialogRow().detail);
+                modal.classList.remove("visible"); document.body.classList.add("ks-modaldialog-active");
+                ok(dialogRow().detail.indexOf("; IN USE now ") > 0);
+                document.body.classList.remove("ks-modaldialog-active");
+                // a button whose label cannot be set as text: not the dialog this row knows
+                const setLabel = modal.btnConfirm.setLabelText;
+                modal.btnConfirm.setLabelText = undefined;
+                eq(dialogRow().status, "partial");
+                modal.btnConfirm.setLabelText = setLabel;
+                eq(dialogRow().status, "yes");
+                // nor is one with a part missing
+                modal.btnDiscard = undefined;
+                eq(dialogRow().status, "partial");
+            });
+
+            panel.handleMessage = function () { return undefined; }; panel.addNotification = function () { return undefined; };
+            panel.Config = { min_priority: "UINotificationPriorityType_Low" };
+            panel.listNotifications = part(); panel.listNotifications.appendChild(part());
+            eq(panelRow().status, "yes");
+            eq(panelRow().detail, "handleMessage function, addNotification function; the player's lowest priority shown: UINotificationPriorityType_Low; its list holds 1 now");
+            panel.handleMessage = undefined;
+            eq(panelRow().status, "partial", "a panel that cannot be handed a message");
+            panel.handleMessage = function () { return undefined; };
+            panel.listNotifications = undefined;
+            eq(panelRow().status, "partial", "nor one whose list is not there yet");
+        } finally { modal.remove(); panel.remove(); }
+    });
+
     t("action listener order: whether a capture listener added later hears a menu action first, and can stop it", function () {
         /* Browsers differ on this very point for an event sent on window itself, which is why the row exists. So the
            row is played against a window whose "ui.action" listeners are called in an order this case chooses. */

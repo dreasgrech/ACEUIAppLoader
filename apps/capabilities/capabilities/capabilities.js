@@ -1519,6 +1519,52 @@ const CapabilitiesProbe = (function () {
     };
 
     /**
+     * What the game's notification panel offers a script: whether it can be handed a message
+     * directly (so that nothing need go through `engine.trigger`, which sends a message to the
+     * game itself when no listener on the page takes it), and the player's own filter. A read
+     * only: nothing is shown.
+     */
+    const notificationPanelCheck = function () {
+        let panel = null;
+
+        try { panel = document.querySelector("ks-notificationpanel"); } catch (e) { return { status: NO, detail: "looking threw: " + (e && e.message || e) }; }
+
+        if (!panel) { return { status: NO, detail: "no <ks-notificationpanel> on " + ACEUIAppLoader.page }; }
+
+        const config = panel.Config;
+        const list = panel.listNotifications;
+        const detail = "handleMessage " + typeof panel.handleMessage + ", addNotification " + typeof panel.addNotification
+            + "; the player's lowest priority shown: " + String(config && config.min_priority)
+            + "; its list " + (list && list.nodeType === 1 ? "holds " + list.children.length + " now" : "is not there yet");
+
+        return { status: typeof panel.handleMessage === "function" && list && list.nodeType === 1 ? YES : PARTIAL, detail: detail };
+    };
+
+    /**
+     * What the game's dialog offers a script, and whether it is in use at this moment. There is
+     * one per page, and the game uses it for its loading screens and its own messages, so an app
+     * may only open it while it is free. A read only: nothing is opened.
+     */
+    const dialogCheck = function () {
+        let modal = null;
+
+        try { modal = document.querySelector("ks-modaldialog"); } catch (e) { return { status: NO, detail: "looking threw: " + (e && e.message || e) }; }
+
+        if (!modal) { return { status: NO, detail: "no <ks-modaldialog> on " + ACEUIAppLoader.page }; }
+
+        const part = function (name) { return modal[name] && modal[name].nodeType === 1; };
+        const parts = ["title", "message", "btnConfirm", "btnDiscard", "btnCancel"].filter(part);
+        const label = modal.btnConfirm ? typeof modal.btnConfirm.setLabelText : "undefined";
+        const inUse = modal.classList.contains("visible") || document.body.classList.contains("ks-modaldialog-active");
+        const detail = "Show " + typeof modal.Show + ", Hide " + typeof modal.Hide + ", setContent " + typeof modal.setContent
+            + "; parts " + (parts.join(", ") || "none") + "; a button's setLabelText " + label
+            + "; " + (inUse ? "IN USE now (mode \"" + String(modal.dataset && modal.dataset.mode) + "\")" : "free now")
+            + "; ksUI.preventBack " + String(window.ksUI && window.ksUI.preventBack);
+
+        return { status: typeof modal.Show === "function" && typeof modal.Hide === "function" && parts.length === 5 && label === "function" ? YES : PARTIAL, detail: detail };
+    };
+
+    /**
      * Who hears a menu action first. The game sends each one as a "ui.action" event on window,
      * and its own pages listen for it there to go back on "cancel". An app with a screen of its
      * own open wants Back first. Can it get that by listening, or only by replacing the game's
@@ -2526,6 +2572,8 @@ const CapabilitiesProbe = (function () {
             f("stock navigation switch", stockNavigationCheck),
             f("stock dialog on this page", onThisPage("ks-modaldialog", "the game's dialog")),
             f("stock notifications on this page", onThisPage("ks-notificationpanel", "the game's notification panel")),
+            f("stock dialog: what it offers", dialogCheck),
+            f("stock notifications: what the panel offers", notificationPanelCheck),
             f("action listener order", listenerOrderCheck),
             active("navigation section of its own", "three hidden elements in a section of the probe's own, moved between from code...", navigationProbe),
             f("engine.on handle", listenerHandleCheck),
