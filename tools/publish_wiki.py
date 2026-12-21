@@ -47,6 +47,20 @@ GROUPS = (
         ("guides/taking-the-keyboard.md", "Taking the keyboard"),
         ("guides/how-keyboard-capture-works.md", "How keyboard capture works"),
     )),
+    ("The app drawer, windows and settings", (
+        ("surfaces/the-app-drawer.md", "The app drawer"),
+        ("surfaces/the-app-drawers-own-settings.md", "The app drawer's own settings"),
+        ("surfaces/how-the-drawer-opens.md", "How the drawer opens"),
+        ("surfaces/apps-on-the-racing-and-free-roam-huds.md", "Apps on the racing and free roam HUDs"),
+        ("surfaces/where-switches-and-settings-are-kept.md", "Where switches and settings are kept"),
+        ("surfaces/windows.md", "Windows"),
+        ("surfaces/where-a-window-opens.md", "Where a window opens"),
+        ("surfaces/windows-that-survive-a-reload.md", "Windows that survive a reload"),
+        ("surfaces/a-settings-page-for-your-app.md", "A settings page for your app"),
+        ("surfaces/setting-types.md", "Setting types"),
+        ("surfaces/laying-out-a-settings-page.md", "Laying out a settings page"),
+        ("surfaces/right-click-and-the-settings-window.md", "Right-click and the settings window"),
+    )),
     ("Reference", (
         ("reference/the-library-at-a-glance.md", "The library at a glance"),
         ("reference/core-reference.md", "core reference"),
@@ -62,10 +76,12 @@ GROUPS = (
         ("reference/pages-reference.md", "pages reference"),
         ("reference/loader-reference.md", "loader reference"),
         ("reference/uiapps-reference.md", "uiapps reference"),
+        ("surfaces/drawer-reference.md", "drawer reference"),
+        ("surfaces/window-reference.md", "window reference"),
+        ("surfaces/settings-reference.md", "settings reference"),
     )),
     # the long pages still to be split into short ones
     ("Long pages, being split into shorter ones", (
-        ("ui.md", "The surfaces the loader draws"),
         ("pages.md", "Changing the game's menus"),
         ("existing-mods.md", "Making an existing mod work with the loader"),
         ("how-it-works.md", "How it works"),
@@ -104,10 +120,56 @@ def target(link, source="", pages=PAGES):
     return REPO_URL + "/blob/" + BRANCH + "/" + in_repo + tail
 
 
-def convert(text, source, pages=PAGES):
-    """A docs page as a wiki page: its links rewritten, and a last line saying where it comes from."""
-    body = LINK.sub(lambda m: "](" + target(m.group(1), source, pages) + ")", text.replace("\r\n", "\n")).rstrip("\n")
+PICTURE_LINE = re.compile(r"^!\[[^\]]*\]\(([^)\s]+)\)\s*$")
+
+
+def picture_of(line, source):
+    """The path under docs/ of the picture a line shows, when the line is a picture and nothing else; else None."""
+    found = PICTURE_LINE.match(line)
+    if not found or re.match(r"[a-z][a-z0-9+.-]*:", found.group(1)):
+        return None
+    return os.path.normpath(os.path.join(os.path.dirname(source), found.group(1))).replace("\\", "/")
+
+
+def convert(text, source, pages=PAGES, have=None):
+    """
+    A docs page as a wiki page: its first heading dropped (the wiki shows the page's name), its
+    links rewritten, and a last line saying where it comes from.
+    A picture that `have(path under docs/)` says is not there yet is left out, with the blank line
+    after it: a page is written before its screenshot is taken, and a broken picture is worse than none.
+    """
+    kept = []
+    skip_blank = False
+    lines = text.replace("\r\n", "\n").split("\n")
+    # A wiki shows a page's name as its heading already: the page's own first heading would say it twice.
+    if lines and lines[0].startswith("# "):
+        lines = lines[1:]
+        skip_blank = True
+    for line in lines:
+        picture = picture_of(line, source)
+        if picture and have is not None and not have(picture):
+            skip_blank = True
+            continue
+        if skip_blank and not line.strip():
+            skip_blank = False
+            continue
+        skip_blank = False
+        kept.append(line)
+    body = LINK.sub(lambda m: "](" + target(m.group(1), source, pages) + ")", "\n".join(kept)).rstrip("\n")
     return body + "\n\n" + MARK + "\n"
+
+
+def missing_pictures(docs=DOCS, groups=GROUPS):
+    """The pictures the pages show that are not in docs/ yet: (path under docs/, page) pairs."""
+    waiting = []
+    for _, pages in groups:
+        for source, _ in pages:
+            with open(os.path.join(docs, source), encoding="utf-8", newline="") as handle:
+                for line in handle.read().replace("\r\n", "\n").split("\n"):
+                    picture = picture_of(line, source)
+                    if picture and not os.path.isfile(os.path.join(docs, picture)):
+                        waiting.append((picture, source))
+    return waiting
 
 
 def listed(groups, heading):
@@ -119,8 +181,8 @@ def listed(groups, heading):
 
 
 def home(groups=GROUPS):
-    lines = ["# ACE UI App Loader", "",
-             "Support for custom UI apps in Assetto Corsa EVO. The loader, its downloads and how to install it are on the [repository's front page](" + REPO_URL + "#readme).",
+    # no heading of its own: the wiki heads the page with its name
+    lines = ["Support for custom UI apps in Assetto Corsa EVO. The loader, its downloads and how to install it are on the [repository's front page](" + REPO_URL + "#readme).",
              "", "These pages are for people who write apps and mods for it. New here? Start with [Your first app](Your-first-app).", ""]
     lines += listed(groups, lambda group: "## " + group)
     lines += ["They are published from the `docs` folder of the repository, where the rest of the documentation is: [docs](" + REPO_URL + "/tree/" + BRANCH + "/docs).",
@@ -139,7 +201,8 @@ def wanted(docs=DOCS, groups=GROUPS):
     files = {HOME: home(groups), SIDEBAR: sidebar(groups)}
     for source, title in pages:
         with open(os.path.join(docs, source), encoding="utf-8", newline="") as handle:
-            files[page_name(title) + ".md"] = convert(handle.read(), source, pages)
+            files[page_name(title) + ".md"] = convert(handle.read(), source, pages,
+                                                      lambda picture: os.path.isfile(os.path.join(docs, picture)))
     return files
 
 
@@ -192,6 +255,8 @@ def main(argv):
         print(("behind: " if check else "wrote ") + name)
     for name in remove:
         print(("would remove: " if check else "removed ") + name)
+    for picture, source in missing_pictures():
+        print("left out until it exists: docs/" + picture + " (shown on docs/" + source + ")")
     if not write and not remove:
         print("the wiki has what docs/ has")
     elif not check:

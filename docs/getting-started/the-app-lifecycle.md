@@ -59,4 +59,4 @@ An app that is switched off is not running, so it cannot hold its own show/hide 
 ## See also
 
 - [The app handle](the-app-handle.md)
-- [The surfaces the loader draws](../ui.md) for the drawer that switches apps on and off
+- [The app drawer](../surfaces/the-app-drawer.md), which switches apps on and off

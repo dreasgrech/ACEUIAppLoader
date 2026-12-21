@@ -18,7 +18,9 @@ One global, `ACEUIAppLoader` (also `window.ACEUIAppLoader`), with one part per s
 | `.loader` | finding, loading and starting apps | [loader](loader-reference.md) |
 | `.uiapps` | the loader's section on the UI APPS tab | [uiapps](uiapps-reference.md) |
 | `.input` | keeping typed keys out of the car | [Taking the keyboard](../guides/taking-the-keyboard.md) |
-| `.drawer`, `.window`, `.settings` | the app drawer, windows and settings pages | [The surfaces the loader draws](../ui.md) |
+| `.drawer` | the app drawer | [drawer](../surfaces/drawer-reference.md) |
+| `.window` | draggable windows | [window](../surfaces/window-reference.md) |
+| `.settings` | a settings page per app | [settings](../surfaces/settings-reference.md) |
 
 The parts down to `.uiapps` are listed in the order they load, because each builds on the ones before it.
 
@@ -28,4 +30,4 @@ Most apps need only the app handle and a few calls:
 
 - [The app handle](../getting-started/the-app-handle.md): everything on `me`
 - [What the library already does](../getting-started/what-the-library-already-does.md)
-- [The surfaces the loader draws](../ui.md): the app drawer, windows and a settings page per app
+- [The app drawer](../surfaces/the-app-drawer.md), [Windows](../surfaces/windows.md) and [A settings page for your app](../surfaces/a-settings-page-for-your-app.md)

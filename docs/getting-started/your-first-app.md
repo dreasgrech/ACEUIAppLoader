@@ -53,6 +53,8 @@ This copies the folder into `Saved Games\ACE\mods\uiresources\ACEUIAppLoader\` a
 
 Load into a car. To pick up a change, install again, then press Escape and resume: that reloads the HUD.
 
+![The Pedal Graph app's panel at the foot of the HUD, in the car](https://github.com/user-attachments/assets/a36fa2b8-d63a-4fb0-a7e1-3d80d447fe4d)
+
 ## Good to know
 
 - **`ACEPedalGraph` is the reference app.** `apps/devconsole` and `apps/profiler` in the loader's repository have the same shape.

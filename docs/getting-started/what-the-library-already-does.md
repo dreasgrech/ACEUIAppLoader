@@ -33,5 +33,6 @@ Only `data-noright` keeps the click after a right release from being swallowed. 
 
 ## See also
 
-- [A settings page per app](../ui.md#a-settings-page-per-app)
+- [A settings page for your app](../surfaces/a-settings-page-for-your-app.md)
+- [Right-click and the settings window](../surfaces/right-click-and-the-settings-window.md)
 - [The library at a glance](../reference/the-library-at-a-glance.md)

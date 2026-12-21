@@ -46,8 +46,34 @@ class LinkTests(unittest.TestCase):
         text = "# T\r\n\r\nSee [`library.md`](library.md#x), [style](style.md) and [here](#t).\r\n\r\n"
         out = W.convert(text, "t.md", SOME)
         self.assertEqual(W.convert("[x](../library.md)", "getting-started/t.md", SOME), "[x](The-library)\n\n" + W.MARK + "\n")
-        self.assertEqual(out, "# T\n\nSee [`library.md`](The-library#x), [style](https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md)"
+        self.assertEqual(out, "See [`library.md`](The-library#x), [style](https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md)"
                               " and [here](#t).\n\n" + W.MARK + "\n")
+
+
+class PictureTests(unittest.TestCase):
+    PAGE = "# T\n\n![a drawer](../images/drawer.png)\n\nText with ![inline](../images/inline.png) in it.\n\n![out](https://example.org/x.png)\n"
+
+    def test_a_picture_that_is_there_is_shown_as_the_repository_serves_it(self):
+        out = W.convert(self.PAGE, "surfaces/t.md", SOME, lambda picture: True)
+        self.assertIn("![a drawer](https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader/main/docs/images/drawer.png)", out)
+
+    def test_a_picture_not_taken_yet_is_left_out_with_its_blank_line_and_nothing_else_is(self):
+        asked = []
+        out = W.convert(self.PAGE, "surfaces/t.md", SOME, lambda picture: asked.append(picture) or False)
+        self.assertEqual(asked, ["images/drawer.png"], "only a line that is a picture and nothing else, and one of ours")
+        self.assertEqual(out, "Text with ![inline](https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader/main/docs/images/inline.png) in it.\n\n"
+                              "![out](https://example.org/x.png)\n\n" + W.MARK + "\n")
+
+    def test_the_pictures_still_to_take_are_listed_and_none_of_them_is_in_the_wiki(self):
+        waiting = W.missing_pictures()
+        for picture, source in waiting:
+            self.assertFalse(os.path.isfile(os.path.join(ROOT, "docs", picture)), picture)
+            self.assertTrue(picture.startswith("images/"), picture + ": pictures live in docs/images")
+        text = "\n".join(W.wanted().values())
+        for picture, _ in waiting:
+            self.assertNotIn(picture, text)
+        for shown in re.findall(r"raw\.githubusercontent\.com/dreasgrech/ACEUIAppLoader/main/(docs/[^)\s]+)", text):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, shown)), shown + " is shown in the wiki and is not in the repository")
 
 
 class RealPagesTests(unittest.TestCase):
@@ -111,6 +137,13 @@ class RealPagesTests(unittest.TestCase):
                     else:
                         # a paragraph or a list item is one line in these files
                         self.assertLessEqual(len(line.split()), 45, source + ": a paragraph of " + str(len(line.split())) + " words: " + line[:80])
+
+    def test_no_page_repeats_its_name_as_a_heading(self):
+        """A wiki shows the page's name above it: a first heading saying the same would stand there twice."""
+        for name, text in self.files.items():
+            self.assertFalse(text.startswith("#"), name + " starts with a heading: " + text[:40])
+        self.assertEqual(W.convert("# Title\n\nBody.\n", "t.md", SOME), "Body.\n\n" + W.MARK + "\n")
+        self.assertEqual(W.convert("Body.\n\n# Not first\n", "t.md", SOME), "Body.\n\n# Not first\n\n" + W.MARK + "\n")
 
     def test_every_file_says_where_it_comes_from_and_has_unix_line_ends(self):
         for name, text in self.files.items():

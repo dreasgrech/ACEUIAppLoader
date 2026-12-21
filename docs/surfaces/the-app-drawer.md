@@ -1,0 +1,61 @@
+# The app drawer
+
+Every app shows up in the app drawer: a panel that lives off one edge of the screen and slides in when the pointer comes near that edge.
+
+![The app drawer open on the right edge of the HUD: a row and a switch for each app, and DEVELOPER APPS at its foot](../images/drawer-open.jpg)
+
+## What is in it
+
+- **A row per app**, installed or bundled with the loader. Each row is a switch that shows or hides that app.
+- **The choice is kept** across the HUD reload on Escape and resume, and across a game restart.
+- **An app that failed to load still gets a row**, saying why. It does not vanish silently.
+- **An OPTIONS button** on a row opens that app's settings.
+- **A DEVELOPER APPS switch** at the foot.
+
+The drawer is part of the loader, not an app, because the loader is the only thing that knows what is installed.
+
+## Only in the car
+
+The drawer is built on the HUD, never on a menu page, and it lists only the apps that run on the HUD.
+
+In the menus the same switches are on the **UI APPS** tab in Settings > Gameplay. See [Changing the game's menus](../pages.md).
+
+## Let the drawer really stop your app
+
+Hand `mount` both halves of the lifecycle:
+
+```js
+ACEUIAppLoader.app("telemetry").mount(ACEUITelemetry.attach, ACEUITelemetry.detach);
+```
+
+- **With a `detach`**, switching the app off stops it through that function. An app switched off at startup is never attached at all.
+- **Without one**, the app is only hidden. A hidden app keeps its key handlers, its frame loop and its sounds.
+
+## The OPTIONS button
+
+Declaring settings puts the button on your row; most apps need nothing more. See [A settings page for your app](a-settings-page-for-your-app.md).
+
+An app with something more bespoke registers what to open:
+
+```js
+ACEUIAppLoader.drawer.registerOpener("telemetry", function () { myWindow.open(); });
+```
+
+If the opener throws, the failure is logged and the rest of the drawer keeps working.
+
+## DEVELOPER APPS
+
+An app whose `app.json` says `"developer": true` is listed only while this switch is on. It is off by default. The profiler, the dev console and the capabilities probe ship with the loader as developer apps.
+
+- **It is a master switch, not a filter.** An app it hides is stopped as well.
+- **A hidden developer app cannot be brought back** by its own hotkey or by `app().show(true)`. Both say so in the log.
+- **Each app's own switch is left untouched**, so they come back as they were.
+
+An app on the screen with no row to switch it off again is exactly what this prevents.
+
+## See also
+
+- [The app drawer's own settings](the-app-drawers-own-settings.md)
+- [How the drawer opens](how-the-drawer-opens.md)
+- [Apps on the racing and free roam HUDs](apps-on-the-racing-and-free-roam-huds.md)
+- [drawer reference](drawer-reference.md)

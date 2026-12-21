@@ -56,3 +56,17 @@ short even once the wiki exists. It is a front door, not a manual.
 Longer video belongs on YouTube or as a release asset, linked from the README with a
 thumbnail, rather than committed here: repositories are cloned, and a 50 MB demo video is
 paid for by everyone who clones for the code.
+
+## Pictures for the wiki pages
+
+The pages under `docs/` that are published to the wiki show pictures in two ways:
+
+- **A picture already on GitHub's asset host** (the ones in the READMEs of the loader and the apps) is named by its full address. Nothing is committed.
+- **A picture cut for a page** is committed here, small, and named as `../images/<file>`. `tools/publish_wiki.py` leaves such a picture out of the wiki until its file exists, and says which are missing.
+
+Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG where it is mostly interface.
+
+| file | shown on | what is in it |
+|---|---|---|
+| `drawer-open.jpg` | The app drawer | The right half of the README's first picture: the drawer with its rows and the DEVELOPER APPS switch. |
+| `window.jpg` | Windows | The App drawer settings window, cut from the README's drawer settings picture. |
