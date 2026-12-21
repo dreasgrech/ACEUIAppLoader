@@ -19,4 +19,4 @@ Name the parts worth separating and it can say where the 2 ms went.
 
 ## See also
 
-- [The library](../library.md)
+- [The library at a glance](../reference/the-library-at-a-glance.md)

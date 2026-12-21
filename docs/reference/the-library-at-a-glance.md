@@ -1,0 +1,31 @@
+# The library at a glance
+
+One global, `ACEUIAppLoader` (also `window.ACEUIAppLoader`), with one part per source file. Apps only ever talk to `ACEUIAppLoader.*`.
+
+| Part | What it is for | Reference |
+| --- | --- | --- |
+| `ACEUIAppLoader` | version, page name, logging and small helpers | [core](core-reference.md) |
+| `.console` | the captured console, kept across HUD reloads | [console](console-reference.md) |
+| `.dom` | making elements, listeners, pressing controls | [dom](dom-reference.md) |
+| `.keys` | hotkeys and recognising keys | [keys](keys-reference.md) |
+| `.scroll` | scrolling a list | [scroll](scroll-reference.md) |
+| `.persist` | the three places to keep state | [persist](persist-reference.md) |
+| `.panel` | a draggable panel that remembers its position | [panel](panel-reference.md) |
+| `.loop` | the frame loop and fixed-rate sampling | [loop](loop-reference.md) |
+| `.shared` | what one app offers another | [shared](shared-reference.md) |
+| `.game` | asking the game something | [game](game-reference.md) |
+| `.pages` | changing the game's own menus | [pages](pages-reference.md) |
+| `.loader` | finding, loading and starting apps | [loader](loader-reference.md) |
+| `.uiapps` | the loader's section on the UI APPS tab | [uiapps](uiapps-reference.md) |
+| `.input` | keeping typed keys out of the car | [Taking the keyboard](../guides/taking-the-keyboard.md) |
+| `.drawer`, `.window`, `.settings` | the app drawer, windows and settings pages | [The surfaces the loader draws](../ui.md) |
+
+The parts down to `.uiapps` are listed in the order they load, because each builds on the ones before it.
+
+## Where to start instead
+
+Most apps need only the app handle and a few calls:
+
+- [The app handle](../getting-started/the-app-handle.md): everything on `me`
+- [What the library already does](../getting-started/what-the-library-already-does.md)
+- [The surfaces the loader draws](../ui.md): the app drawer, windows and a settings page per app

@@ -34,4 +34,4 @@ Only `data-noright` keeps the click after a right release from being swallowed. 
 ## See also
 
 - [A settings page per app](../ui.md#a-settings-page-per-app)
-- [The library](../library.md)
+- [The library at a glance](../reference/the-library-at-a-glance.md)

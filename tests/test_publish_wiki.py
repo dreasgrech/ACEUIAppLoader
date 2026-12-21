@@ -11,38 +11,41 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import publish_wiki as W  # noqa: E402
 
 
+SOME = (("library.md", "The library"), ("pages.md", "Changing the game's menus"), ("getting-started/app-json.md", "The app.json file"))
+
+
 class LinkTests(unittest.TestCase):
     def test_a_link_to_a_published_page_becomes_a_wiki_link_and_keeps_its_anchor(self):
-        self.assertEqual(W.target("library.md"), "The-library")
-        self.assertEqual(W.target("library.md#asking-the-game"), "The-library#asking-the-game")
-        self.assertEqual(W.target("pages.md"), "Changing-the-game's-menus")
+        self.assertEqual(W.target("library.md", "", SOME), "The-library")
+        self.assertEqual(W.target("library.md#asking-the-game", "", SOME), "The-library#asking-the-game")
+        self.assertEqual(W.target("pages.md", "", SOME), "Changing-the-game's-menus")
 
     def test_a_link_is_read_from_the_folder_its_page_is_in(self):
         here = "getting-started/your-first-app.md"
-        self.assertEqual(W.target("app-json.md", here), "The-app.json-file")
-        self.assertEqual(W.target("../library.md#asking-the-game", here), "The-library#asking-the-game")
-        self.assertEqual(W.target("getting-started/app-json.md", "library.md"), "The-app.json-file")
-        self.assertEqual(W.target("../style.md", here), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md")
-        self.assertEqual(W.target("../../README.md", here), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/README.md")
+        self.assertEqual(W.target("app-json.md", here, SOME), "The-app.json-file")
+        self.assertEqual(W.target("../library.md#asking-the-game", here, SOME), "The-library#asking-the-game")
+        self.assertEqual(W.target("getting-started/app-json.md", "library.md", SOME), "The-app.json-file")
+        self.assertEqual(W.target("../style.md", here, SOME), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md")
+        self.assertEqual(W.target("../../README.md", here, SOME), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/README.md")
 
     def test_a_picture_points_at_the_file_itself_so_that_it_is_drawn(self):
-        self.assertEqual(W.target("images/drawer.png"), "https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader/main/docs/images/drawer.png")
-        self.assertEqual(W.target("../images/Drawer.GIF", "getting-started/your-first-app.md"),
+        self.assertEqual(W.target("images/drawer.png", "", SOME), "https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader/main/docs/images/drawer.png")
+        self.assertEqual(W.target("../images/Drawer.GIF", "getting-started/your-first-app.md", SOME),
                          "https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader/main/docs/images/Drawer.GIF")
 
     def test_a_link_to_a_page_that_stays_in_the_repository_points_at_the_repository(self):
-        self.assertEqual(W.target("style.md"), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md")
-        self.assertEqual(W.target("testing.md#x"), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/testing.md#x")
-        self.assertEqual(W.target("../README.md"), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/README.md")
+        self.assertEqual(W.target("style.md", "", SOME), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md")
+        self.assertEqual(W.target("testing.md#x", "", SOME), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/testing.md#x")
+        self.assertEqual(W.target("../README.md", "", SOME), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/README.md")
 
     def test_a_link_out_or_within_the_page_is_left_as_it_is(self):
         for link in ("https://example.org/a.md", "mailto:someone@example.org", "#three-places-to-keep-state"):
-            self.assertEqual(W.target(link), link)
+            self.assertEqual(W.target(link, "", SOME), link)
 
     def test_a_page_is_converted_whole(self):
         text = "# T\r\n\r\nSee [`library.md`](library.md#x), [style](style.md) and [here](#t).\r\n\r\n"
-        out = W.convert(text, "t.md")
-        self.assertEqual(W.convert("[x](../library.md)", "getting-started/t.md"), "[x](The-library)\n\n" + W.MARK + "\n")
+        out = W.convert(text, "t.md", SOME)
+        self.assertEqual(W.convert("[x](../library.md)", "getting-started/t.md", SOME), "[x](The-library)\n\n" + W.MARK + "\n")
         self.assertEqual(out, "# T\n\nSee [`library.md`](The-library#x), [style](https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md)"
                               " and [here](#t).\n\n" + W.MARK + "\n")
 

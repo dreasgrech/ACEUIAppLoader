@@ -67,4 +67,4 @@ me.log("hello");            // [My App] hello
 ## See also
 
 - [The app lifecycle](the-app-lifecycle.md)
-- [The library](../library.md) for everything that is not on `me`
+- [The library at a glance](../reference/the-library-at-a-glance.md) for everything that is not on `me`
