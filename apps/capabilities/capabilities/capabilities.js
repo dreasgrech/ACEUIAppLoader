@@ -1952,6 +1952,42 @@ const CapabilitiesProbe = (function () {
         return { status: YES, detail: summary };
     };
 
+    /**
+     * How the loader tells that the storage's contents are in: the game's script keeps a count
+     * of its requests that are out (`STORAGE.Client.queue`, by request name) and the answers it
+     * awaits (`STORAGE.Client.pendingHandlers`). `ACEUIAppLoader.persist.storeLoaded()` goes by
+     * the count for the load; where there is no such count it can only go by "it has a key".
+     * This row says which of the two it is on this page. A read only.
+     */
+    const storageCountCheck = function () {
+        const store = gameStorage();
+
+        if (!store) { return { status: WARN, detail: "no game storage on this page" }; }
+
+        const client = store.Client;
+        const queue = client ? client.queue : undefined;
+        const waiting = client ? client.pendingHandlers : undefined;
+        const persist = ACEUIAppLoader.persist;
+        const says = persist && typeof persist.storeLoaded === "function" ? "persist.storeLoaded() says " + persist.storeLoaded() : "this loader has no persist.storeLoaded";
+
+        if (!queue || typeof queue !== "object" || !waiting || typeof waiting.size !== "number") {
+            return {
+                status: PARTIAL,
+                detail: "the storage keeps no count of its requests here (Client: " + typeof client + ", queue: " + (queue === null ? "null" : typeof queue)
+                    + ", pendingHandlers: " + (waiting && typeof waiting.size === "number" ? "counted" : typeof waiting)
+                    + "): the loader can only go by whether it has a key. " + says
+            };
+        }
+
+        const out = Object.keys(queue).filter(function (name) { return queue[name] > 0; });
+
+        return {
+            status: YES,
+            detail: "the game's script counts its requests: " + (out.length ? out.length + " out now (" + namesOf(out) + ")" : "none out now") + ", "
+                + waiting.size + " answer(s) awaited; the load is " + (queue[STORAGE_REQUEST] > 0 ? "still out" : "answered") + ". " + says
+        };
+    };
+
     /** The read from the game that is out, if one is: detach stops its answer being reported. */
     const reading = { busy: false, stop: null };
 
@@ -2094,6 +2130,7 @@ const CapabilitiesProbe = (function () {
             p("CacheStorage", "caches"),
             f("document.cookie", cookie),
             f("game storage (this page's copy)", gameStorageCheck),
+            f("game storage request count", storageCountCheck),
             active("game storage read from the game", "asking the game for its storage, as its own script does...", storageReadProbe)
         ] },
         { cat: "Network", checks: [

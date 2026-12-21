@@ -1083,7 +1083,14 @@
     const makeStorage = function (values) {
         const map = new Map(Object.keys(values).map(function (key) { return [key, values[key]]; }));
 
-        return { map: map, get: function (key) { return map.get(key); }, get keys() { return map.keys(); } };
+        return {
+            map: map,
+            get: function (key) { return map.get(key); },
+            set: function (key, value) { map.set(key, value); },
+            save: function () { return undefined; },
+            get size() { return map.size; },
+            get keys() { return map.keys(); }
+        };
     };
 
     t("game storage, this page's copy: what it holds, and what in it would stop every save", function () {
@@ -1122,6 +1129,39 @@
         const many = {};
         ["a", "b", "c", "d", "e", "f", "g", "h"].forEach(function (name) { many[name] = undefined; });
         ok(row(many).detail.indexOf("with no value: a, b, c, d, e, f and 2 more. ") > 0, row(many).detail);
+    });
+
+    t("game storage request count: whether the game's script keeps the count the loader's loaded signal goes by", function () {
+        const row = function (client) {
+            const storage = makeStorage({ a: 1 });
+
+            if (client !== undefined) { storage.Client = client; }
+
+            return withGlobals({ STORAGE: storage }, function () { return check("game storage request count"); });
+        };
+        let said = withGlobals({ STORAGE: undefined }, function () { return check("game storage request count"); });
+
+        eq(said.status, "warn"); eq(said.detail, "no game storage on this page");
+        said = row({ queue: {}, pendingHandlers: new Set() });
+        eq(said.status, "yes");
+        eq(said.detail, "the game's script counts its requests: none out now, 0 answer(s) awaited; the load is answered. persist.storeLoaded() says true");
+        // a load that is out: said, and the loader's signal says no though a key is there
+        said = row({ queue: { UIStorageRequestStorage: 1, UIStorageRequestSetStorage: 1, done: 0 }, pendingHandlers: new Set([1, 2]) });
+        eq(said.status, "yes");
+        eq(said.detail, "the game's script counts its requests: 2 out now (UIStorageRequestStorage, UIStorageRequestSetStorage), 2 answer(s) awaited; the load is still out. persist.storeLoaded() says false");
+        // no count: the loader is back to "it has a key", and the row says so
+        said = row(undefined);
+        eq(said.status, "partial");
+        eq(said.detail, "the storage keeps no count of its requests here (Client: undefined, queue: undefined, pendingHandlers: undefined): the loader can only go by whether it has a key. persist.storeLoaded() says true");
+        said = row({ queue: null, pendingHandlers: new Set() });
+        eq(said.status, "partial"); ok(said.detail.indexOf("queue: null, pendingHandlers: counted") > 0, said.detail);
+        said = row({ queue: {}, pendingHandlers: [] });
+        eq(said.status, "partial"); ok(said.detail.indexOf("queue: object, pendingHandlers: object") > 0, said.detail);
+        // a loader without the call
+        const had = ACEUIAppLoader.persist.storeLoaded;
+        ACEUIAppLoader.persist.storeLoaded = undefined;
+        try { said = row({ queue: {}, pendingHandlers: new Set() }); } finally { ACEUIAppLoader.persist.storeLoaded = had; }
+        ok(/this loader has no persist\.storeLoaded$/.test(said.detail), said.detail);
     });
 
     t("game storage read from the game: what the answer says against this page's copy", function () {
