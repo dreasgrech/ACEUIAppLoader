@@ -20,6 +20,7 @@ python tools/install_app.py <repo>/<name>            # install a loose app and w
 python tools/check_ingame_log.py                     # after a launch: what loaded, what failed
 python tools/post_update.py --install                # after the game has been patched
 python tools/repad.py                                # after installing or removing another package mod
+python tools/publish_wiki.py                         # write the wiki's pages from docs/ into a clone of the wiki
 ```
 
 **`--release` matters more than it looks.** A normal build plans its override against *your* mods folder, so it is tuned to keep the packages you happen to have installed working. Somebody else has a different set, usually none. A package other people will install has to be built for a stock install, which is what that flag does.
@@ -27,6 +28,8 @@ python tools/repad.py                                # after installing or remov
 **After a game patch, run `post_update.py`.** A patch moves the stock files the package carries and changes the hash set the override is measured against, so the package quietly stops being the one the game picks and the symptom is that nothing appears. That tool rebuilds, re-measures when something it depends on has moved, reinstalls, and then replays the lookup over the packages actually in your mods folder to say whether both ways in still resolve to it.
 
 **`--dups=auto` reads a measurement, not a constant.** How many table records the overrides carry is chosen by `tune_dups.py` and recorded in `dups.json` behind a fingerprint of the package's file set; the build refuses to use a measurement taken for a different set. Why any of that is necessary is [`how-it-works.md`](how-it-works.md).
+
+**The wiki is a copy of some of `docs/`.** The pages for app authors (`PAGES` in `tools/publish_wiki.py`) are published to the repository's wiki; the docs stay here, where they change with the code and tests read them. Clone the wiki once next to this repository (`git clone https://github.com/dreasgrech/ACEUIAppLoader.wiki.git`), run `python tools/publish_wiki.py` after changing a published page, then review, commit and push from the wiki's folder. `--check` says whether the wiki is behind. A page written in the wiki by hand is left alone.
 
 **Another package mod can take your override away.** Padding is chosen against everything installed when a package is built, so installing or removing one can make another stop winning, silently. `repad.py` replays the lookup over the whole mods folder, rebuilds whichever packages lost, and repeats until they all resolve or nothing improves. It needs a registry beside the mods folder saying how to rebuild each one, because the padding lives in each package's own repo — run it once to see the format.
 

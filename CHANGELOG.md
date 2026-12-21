@@ -4,6 +4,7 @@
 
 - New: `ACEUIAppLoader.game.request(name, payload)` asks the game something and returns a promise of its answer, with a time limit, an `error.code` on failure and one request per answer name at a time; `game.send` and `game.ok` with it.
 - New: `ACEUIAppLoader.dom.press(element)` presses one of the game's own controls from code.
+- Tools: `publish_wiki.py` writes the wiki's pages for app authors from `docs/`.
 - New: `ACEUIAppLoader.persist.updateStore(key, change)` changes one key of the game's storage safely and returns a promise that is done when the game has the save.
 - Changed: `persist.writeStore` returns false, with nothing set, for a value that cannot be written out (kept, it stopped every save on the page) or that has nothing to write.
 - UI Capabilities Probe 0.7.0: 20 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions; and four read-only checks of the game's storage. A run in the log now ends with a line that says it has finished. On the game's other pages (menus, pause menu, Settings) it now listens for menu actions and writes them to the log, with no panel.
