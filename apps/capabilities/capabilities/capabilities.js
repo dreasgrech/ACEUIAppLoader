@@ -70,6 +70,8 @@ const CapabilitiesProbe = (function () {
     const scrolling = ACEUIAppLoader.scroll;
 
     /** Result states, shared with the stylesheet through STATUS_CLASS. */
+    /** The words the last line of a run in the log begins with. */
+    const FINISHED_MARK = "PROBE FINISHED";
     const YES = "yes";
     const NO = "no";
     const PARTIAL = "partial";
@@ -3241,17 +3243,33 @@ const CapabilitiesProbe = (function () {
         return results.filter(function (r) { return r && r.status === status; }).map(function (r) { return r.name; });
     };
 
-    const logSummary = function (state, label) {
+    /**
+     * A run in the log. When it starts: one line saying how many checks are still running, then
+     * what is missing and partial so far. When the last check has answered: what is missing and
+     * partial, and then, as the LAST line of the run, that it has finished. Whoever reads the log
+     * to see whether the probe is done looks for that line and nothing after it.
+     */
+    const logSummary = function (state, finished) {
         const counts = recount(state);
-
-        log(label + " on " + ACEUIAppLoader.page + ": " + counts.yes + " yes, " + counts.no + " no, " + counts.partial + " partial, " + counts.warn + " warn");
-
+        const tally = counts.yes + " yes, " + counts.no + " no, " + counts.partial + " partial, " + counts.warn + " warn";
         const missing = names(state.results, NO);
         const partial = names(state.results, PARTIAL);
+        const lists = function () {
+            if (missing.length) { log("missing: " + missing.join(", ")); }
 
-        if (missing.length) { log("missing: " + missing.join(", ")); }
+            if (partial.length) { log("partial: " + partial.join(", ")); }
+        };
 
-        if (partial.length) { log("partial: " + partial.join(", ")); }
+        if (!finished) {
+            log("probe started on " + ACEUIAppLoader.page + ": " + state.results.length + " checks, " + state.pending + " still running; so far " + tally);
+            lists();
+
+            return;
+        }
+
+        lists();
+        log(FINISHED_MARK + " on " + ACEUIAppLoader.page + ": " + tally + " (" + state.results.length + " checks, "
+            + ((Date.now() - state.runStartedAt) / MS_PER_S).toFixed(1) + " s). Nothing more is running");
     };
 
     const logAll = function (state) {
@@ -3280,6 +3298,7 @@ const CapabilitiesProbe = (function () {
         state.run = generation;
         state.results = [];
         state.pending = 0;
+        state.runStartedAt = Date.now();
 
         state.rows.forEach(function (row, i) {
             const check = CHECKS[i];
@@ -3298,7 +3317,8 @@ const CapabilitiesProbe = (function () {
         });
 
         updateSummary(state);
-        logSummary(state, "probe");
+        // with nothing left running, the run is over as it starts
+        logSummary(state, state.pending === 0);
         updateFilterCounts(state);
         applyFilters(state);
 
@@ -3317,7 +3337,7 @@ const CapabilitiesProbe = (function () {
                     applyFilters(state);
                     state.pending -= 1;
 
-                    if (state.pending === 0) { logSummary(state, "probe complete"); }
+                    if (state.pending === 0) { logSummary(state, true); }
                 });
             }
         });
@@ -3556,6 +3576,8 @@ const CapabilitiesProbe = (function () {
         loaderRequestVerdict: loaderRequestVerdict,
         storageReadProbe: storageReadProbe,
         storageAnswerProbe: storageAnswerProbe,
+        logSummary: logSummary,
+        FINISHED_MARK: FINISHED_MARK,
         timing: timing,
         storageReadVerdict: storageReadVerdict,
         reading: reading,

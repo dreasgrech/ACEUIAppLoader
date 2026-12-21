@@ -49,11 +49,15 @@ written to the game log with the app's prefix, so `check_ingame_log.py` (in the
 loader repo) can read the capability list off a headless-friendly game session:
 
 ```
-[ACE UI Capabilities Probe] probe on hud.html: 48 yes, 17 no, 4 partial, 1 warn
+[ACE UI Capabilities Probe] probe started on hud.html: 158 checks, 16 still running; so far 81 yes, 54 no, 1 partial, 22 warn
 [ACE UI Capabilities Probe] missing: WebAssembly, AudioContext, WebGL, WebGL2, ...
-[ACE UI Capabilities Probe] partial: SVG elements, HTMLAudioElement.play, video codecs, ...
+[ACE UI Capabilities Probe] partial: SVG elements
 [ACE UI Capabilities Probe] probe fetch(data:) round-trip = yes (data: URI fetched ok)
+...
+[ACE UI Capabilities Probe] PROBE FINISHED on hud.html: 90 yes, 57 no, 1 partial, 10 warn (158 checks, 3.0 s). Nothing more is running
 ```
+
+The line that begins `PROBE FINISHED` is the last line of a run: the slow checks have all answered, and what is missing and partial was listed just above it. A run that was cut short (the page went away) has no such line.
 
 **Re-run** re-probes; **Log to console** dumps every row (name = status — detail) to
 the log for the full record.

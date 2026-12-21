@@ -7,7 +7,7 @@
 - New: `ACEUIAppLoader.persist.updateStore(key, change)` changes one key of the game's storage safely and returns a promise that is done when the game has the save.
 - Fixed: `persist.storeLoaded()` and `whenStoreReady` could say the game's storage was loaded when it only had a key; they now wait for its contents.
 - Changed: `persist.writeStore` returns false, with nothing set, for a value that cannot be written out (kept, it stopped every save on the page) or that has nothing to write.
-- UI Capabilities Probe 0.7.0: 20 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions; and four read-only checks of the game's storage.
+- UI Capabilities Probe 0.7.0: 20 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions; and four read-only checks of the game's storage. A run in the log now ends with a line that says it has finished.
 - Fixed: a script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
 - The 15 s wait for an app file is counted in one-second steps with a last look at the end, so that a page that stood still (a loading screen) uses up one step of it and not the whole wait. Not measured in the game.
 - `check_ingame_log.py` reports a file that never answered, a silent script, a `ready` callback that threw and a taken name.

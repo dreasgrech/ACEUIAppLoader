@@ -121,6 +121,42 @@
         ok(state.results.every(function (r) { return r && r.name; }), "each result knows its check");
     });
 
+    t("a run in the log: a line when it starts, and its last line says it has finished", function () {
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] ") === 0; }).map(function (l) { return l.slice("[capabilities] ".length); }); };
+        const fake = { results: [{ name: "a", status: "yes" }, { name: "b", status: "no" }, { name: "c", status: "partial" }, { name: "d", status: "warn" }, { name: "e", status: "no" }],
+            pending: 2, runStartedAt: Date.now() - 3200 };
+        let from = lines().length;
+
+        CapabilitiesProbe.logSummary(fake, false);
+        let said = lines().slice(from);
+        eq(said.length, 3);
+        ok(/^probe started on \S+: 5 checks, 2 still running; so far 1 yes, 2 no, 1 partial, 1 warn$/.test(said[0]), said[0]);
+        eq(said[1], "missing: b, e"); eq(said[2], "partial: c");
+
+        from = lines().length;
+        fake.pending = 0;
+        CapabilitiesProbe.logSummary(fake, true);
+        said = lines().slice(from);
+        eq(said.length, 3);
+        eq(said[0], "missing: b, e"); eq(said[1], "partial: c");
+        ok(/^PROBE FINISHED on \S+: 1 yes, 2 no, 1 partial, 1 warn \(5 checks, 3\.\d s\)\. Nothing more is running$/.test(said[2]), "the last line of the run: " + said[2]);
+        eq(CapabilitiesProbe.FINISHED_MARK, "PROBE FINISHED");
+
+        // nothing missing or partial: the finished line stands alone
+        from = lines().length;
+        CapabilitiesProbe.logSummary({ results: [{ name: "a", status: "yes" }], pending: 0, runStartedAt: Date.now() }, true);
+        said = lines().slice(from);
+        eq(said.length, 1); ok(said[0].indexOf("PROBE FINISHED on ") === 0, said[0]);
+
+        // a real run on this page: it says it started, with checks still running, and has not said it finished
+        from = lines().length;
+        CapabilitiesProbe.runAll(state);
+        said = lines().slice(from);
+        ok(/^probe started on \S+: \d+ checks, [1-9]\d* still running; so far /.test(said[0]), said[0]);
+        ok(!said.some(function (l) { return l.indexOf("PROBE FINISHED") === 0; }), "not finished while its slow checks are out");
+        ok(typeof state.runStartedAt === "number" && Date.now() - state.runStartedAt < 5000, "and the run is timed from its start: " + state.runStartedAt);
+    });
+
     t("while attached it answers other apps, and stops answering when it is not", function () {
         const probe = ACEUIAppLoader.shared.get("capabilities");
         ok(probe, "registered while attached");
