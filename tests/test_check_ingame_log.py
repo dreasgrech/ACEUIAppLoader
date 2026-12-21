@@ -181,8 +181,7 @@ class CheckIngameLogTests(unittest.TestCase):
                      "app doom: a script gave no answer in time; the app registered its start all the same, so it counts as loaded",
                      "a ready callback failed: TypeError: x is not a function",
                      "window.ACEUIAppLoader no longer holds the loader: another script replaced it, and apps that reach the loader through window get that object instead",
-                     "[persist] acecareer NOT written to the game's storage: it cannot be written out (TypeError: Converting circular structure to JSON), and kept it would stop every save on this page",
-                     "[persist] game storage: 1 key(s) were there before its load was answered; the load has still not been answered: going by the keys (about 800 ms, 912 ms after the library started)"):
+                     "[persist] acecareer NOT written to the game's storage: it cannot be written out (TypeError: Converting circular structure to JSON), and kept it would stop every save on this page"):
             code, out = run(log(HUD, "bundled: 1 app(s)", "app doom 0.6.1: loading 4 script(s), 1 stylesheet(s)", line, "app doom loaded"))
             self.assertEqual(code, 2, line + "\n" + out)
             self.assertIn(line[:60], out)

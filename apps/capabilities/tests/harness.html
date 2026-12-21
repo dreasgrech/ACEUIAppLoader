@@ -1167,7 +1167,7 @@
         ok(row(many).detail.indexOf("with no value: a, b, c, d, e, f and 2 more. ") > 0, row(many).detail);
     });
 
-    t("game storage request count: whether the game's script keeps the count the loader's loaded signal goes by", function () {
+    t("game storage request count: what the game's script counts as out and awaits, beside what the loader says", function () {
         const row = function (client) {
             const storage = makeStorage({ a: 1 });
 
@@ -1180,15 +1180,19 @@
         eq(said.status, "warn"); eq(said.detail, "no game storage on this page");
         said = row({ queue: {}, pendingHandlers: new Set() });
         eq(said.status, "yes");
-        eq(said.detail, "the game's script counts its requests: none out now, 0 answer(s) awaited; the load is answered. persist.storeLoaded() says true");
-        // a load that is out: said, and the loader's signal says no though a key is there
-        said = row({ queue: { UIStorageRequestStorage: 1, UIStorageRequestSetStorage: 1, done: 0 }, pendingHandlers: new Set([1, 2]) });
+        eq(said.detail, "the game's script counts no request as out and awaits 0 answer(s). persist.storeLoaded() says true");
+        // as the game was found: counted as out, nothing awaited, which is an answer that came inside the call
+        said = row({ queue: { UIStorageRequestStorage: 1, UIStorageRequestSetStorage: 1, done: 0 }, pendingHandlers: new Set() });
         eq(said.status, "yes");
-        eq(said.detail, "the game's script counts its requests: 2 out now (UIStorageRequestStorage, UIStorageRequestSetStorage), 2 answer(s) awaited; the load is still out. persist.storeLoaded() says false");
-        // no count: the loader is back to "it has a key", and the row says so
+        eq(said.detail, "the game's script counts 2 request(s) as out (UIStorageRequestStorage, UIStorageRequestSetStorage) and awaits 0 answer(s): "
+            + "counted after they were answered, so the answers came inside the calls. persist.storeLoaded() says true");
+        // requests that really are out: no such conclusion
+        said = row({ queue: { UIStorageRequestStorage: 1 }, pendingHandlers: new Set([1]) });
+        eq(said.detail, "the game's script counts 1 request(s) as out (UIStorageRequestStorage) and awaits 1 answer(s). persist.storeLoaded() says true");
+        // no count kept at all
         said = row(undefined);
         eq(said.status, "partial");
-        eq(said.detail, "the storage keeps no count of its requests here (Client: undefined, queue: undefined, pendingHandlers: undefined): the loader can only go by whether it has a key. persist.storeLoaded() says true");
+        eq(said.detail, "the storage keeps no count of its requests here (Client: undefined, queue: undefined, pendingHandlers: undefined). persist.storeLoaded() says true");
         said = row({ queue: null, pendingHandlers: new Set() });
         eq(said.status, "partial"); ok(said.detail.indexOf("queue: null, pendingHandlers: counted") > 0, said.detail);
         said = row({ queue: {}, pendingHandlers: [] });

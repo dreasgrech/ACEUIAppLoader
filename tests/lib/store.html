@@ -8,10 +8,10 @@
 
      The storage here is a stand-in written after the game's own two classes, StorageManager and MessageHandler
      (components.js, game 0.10.2), and held against a verbatim copy of them on 2026-12-21. What it keeps of them:
-       - it asks for its contents the moment it is made, and its map is REPLACED when the answer arrives: what was
-         set before the answer is gone;
-       - Client.queue[<request name>] counts the requests of a name that are out, Client.pendingHandlers the answers
-         awaited: both back to nothing only after the callback has put the answer into the map;
+       - it asks for its contents the moment it is made, and its map is REPLACED when the answer arrives;
+       - the game answers INSIDE the call that asks (measured in the game with the Capabilities Probe, 2026-12-21):
+         the storage is filled before anything else can look at it, and the script's count of requests that are
+         out, raised after the call, stays raised;
        - save() writes out EVERY key with JSON.stringify (a BigInt as digits and an "n") inside the promise it hands
          back, so a value that cannot be written rejects that save and every later one; it resolves on the game's OK,
          rejects on anything else, and never settles when the game says nothing;
@@ -42,8 +42,7 @@ window.STORAGE = (function () {
     const realSetTimeout = window.setTimeout, realClearTimeout = window.clearTimeout, realNow = Date.now;
     const OK = "UIStorageCommandsResponse_OK";
     const FIRST_FAKE_ID = 1000000;
-    // the module's own timing, not part of what it promises: the poll of a wait, the steps and last look of a limit,
-    // and how long a load that never finishes holds the loaded signal back
+    // the module's own timing, not part of what it promises: the poll of a wait, and the last look of a limit
     const POLL = 50, LOOK = 100;
     const LIMIT = P.UPDATE_TIMEOUT_MS;
 
@@ -126,7 +125,7 @@ window.STORAGE = (function () {
 
     /** The game's side of the storage, and a storage as the game's script makes one. `game.answer()` delivers what is waiting. */
     const makeGame = function (file) {
-        const game = { file: Object.assign({}, file), waiting: [], sent: [], verdict: OK, silent: false };
+        const game = { file: Object.assign({}, file), waiting: [], sent: [], verdict: OK, silent: false, late: false };
 
         game.answer = function () { game.waiting.splice(0).forEach(function (deliver) { deliver(); }); };
         game.makeStorage = function () {
@@ -140,12 +139,7 @@ window.STORAGE = (function () {
                 const requestName = "UIStorageRequest" + name;
                 const handler = {};
 
-                client.pendingHandlers.add(handler);
-                client.queue[requestName] = (client.queue[requestName] || 0) + 1;
-
-                if (game.silent) { return; }
-
-                game.waiting.push(function () {
+                const deliver = function () {
                     let answer = { response: game.verdict };
 
                     if (name === "Storage" && game.verdict === OK) {
@@ -158,10 +152,25 @@ window.STORAGE = (function () {
 
                     callback(answer);
                     client.pendingHandlers.delete(handler);
-                    client.queue[requestName] -= 1;
 
-                    if (client.queue[requestName] === 0) { delete client.queue[requestName]; }
-                });
+                    // the script lowers its count only where it finds one
+                    if (client.queue[requestName]) {
+                        client.queue[requestName] -= 1;
+
+                        if (client.queue[requestName] === 0) { delete client.queue[requestName]; }
+                    }
+                };
+
+                client.pendingHandlers.add(handler);
+
+                // The game answers inside the call that asks, which is before the script has raised its count: the
+                // count then stays raised for good. `game.late` holds the answer back until `game.answer()`, for the
+                // cases about an answer that takes its time; `game.silent` gives none.
+                if (!game.silent && !game.late) { deliver(); }
+
+                client.queue[requestName] = (client.queue[requestName] || 0) + 1;
+
+                if (!game.silent && game.late) { game.waiting.push(deliver); }
             };
             store.load = function () {
                 return new Promise(function (resolve, reject) {
@@ -240,100 +249,42 @@ window.STORAGE = (function () {
     const FILE = { hudlayout: "{\"x\":1}", notifications: "{\"real\":true}", "myapp.save": "{\"laps\":7,\"best\":\"1:41.2\"}" };
 
     const run = async function () {
-        await scene("storeLoaded: a key that is there before the contents are does not make it loaded; the contents do", FILE, async function (game, clock, store) {
-            const before = logged("[persist] game storage loaded");
+        await scene("storeLoaded: the storage is filled as it is made, and is loaded when it has a key; a new file's is not until it has one", FILE, async function (game, clock, store) {
             let ready = 0;
             let readAtReady = "never";
 
-            eq(P.storeLoaded(), false, "no keys yet");
-            // what the game's script does when a page's template is ready before its storage is: a container, with its defaults
-            store.set("notifications", { fresh: "default" });
-            eq(store.size, 1, "a key is there");
-            eq(P.storeLoaded(), false, "and the storage is still not loaded: its contents are on their way");
-            eq(P.readStore("myapp.save"), null, "a read now finds nothing, which is why it must not be taken for loaded");
-            P.whenStoreReady(function () { ready += 1; readAtReady = JSON.stringify(P.readStore("myapp.save")); });
-            clock.pass(POLL * 4);
-            eq(ready, 0, "whenStoreReady waits with it");
-            ok(clock.running() > 0, "(and this page can see the module's timers)");
-
-            game.answer();
-            eq(P.storeLoaded(), true, "the contents are in");
-            clock.pass(POLL);
-            eq(ready, 1, "whenStoreReady calls back");
-            eq(readAtReady, "{\"laps\":7,\"best\":\"1:41.2\"}", "and what it reads then is what the player had");
-            eq(P.readStore("notifications").real, true, "the container set too early was replaced by the stored one, as in the game");
-            eq(logged("[persist] game storage: 1 key(s) were there before its load was answered; waited for it (about "), before + 1, "said once in the log, since it was held back");
-            P.storeLoaded();
-            eq(logged("[persist] game storage: "), before + 1);
-        });
-
-        await scene("storeLoaded: once loaded it stays loaded while a script loads the storage again; an empty storage is not loaded", FILE, async function (game, clock, store) {
-            const before = logged("[persist] game storage: ");
-
-            game.answer();
+            eq(store.size, 3, "filled inside the call that made it, as in the game");
+            eq(store.Client.queue.UIStorageRequestStorage, 1, "(the script's count of loads that are out stays raised, as it does there)");
             eq(P.storeLoaded(), true);
-            eq(logged("[persist] game storage: "), before, "the ordinary case says nothing: no key was there early");
+            eq(JSON.stringify(P.readStore("myapp.save")), "{\"laps\":7,\"best\":\"1:41.2\"}", "and a read finds what the player had");
+            P.whenStoreReady(function () { ready += 1; });
+            eq(ready, 1, "whenStoreReady calls back at once");
             store.load();
-            eq(store.Client.queue.UIStorageRequestStorage, 1, "a load is out again, as another mod's reload makes it");
-            eq(P.storeLoaded(), true, "the map it will replace was a loaded one: still loaded");
-            game.answer();
-            await settle();
-            eq(P.storeLoaded(), true);
+            eq(P.storeLoaded(), true, "and a script that loads it again changes nothing");
 
-            // a new file: the game answers that there is none, and nothing is in the map
+            // a new file: the game says there is none, and nothing is in the map
             const fresh = makeGame({});
             fresh.verdict = "UIStorageCommandsResponse_KEY_NOT_FOUND";
             window.STORAGE = fresh.makeStorage();
-            eq(P.storeLoaded(), false, "no keys, load out");
-            fresh.answer();
-            await settle();
-            eq(P.storeLoaded(), false, "answered, and still no keys: as before, a storage with nothing in it is not called loaded");
+            eq(P.storeLoaded(), false, "a storage with nothing in it is not called loaded");
+            P.whenStoreReady(function () { ready += 1; readAtReady = JSON.stringify(P.readStore("myapp.save")); });
+            clock.pass(POLL * 4);
+            eq(ready, 1, "whenStoreReady waits");
+            ok(clock.running() > 0, "(and this page can see the module's timers)");
+            // the game's script gives the page its first entry a moment later
             window.STORAGE.set("notifications", {});
-            eq(P.storeLoaded(), true, "the game's script gives it its first key a moment later, and no load is out");
-        });
+            eq(P.storeLoaded(), true);
+            clock.pass(POLL);
+            eq(ready, 2); eq(readAtReady, "null", "and there is nothing of the app's to read, which is the truth on a new file");
 
-        await scene("storeLoaded: a storage that keeps no count of its requests is loaded as soon as it has a key, as it always was", FILE, async function () {
+            // no storage at all, and a stand-in for one, as test pages and previews have
+            window.STORAGE = undefined;
+            eq(P.storeLoaded(), false);
             const map = {};
-
             window.STORAGE = { get size() { return Object.keys(map).length; }, get: function (key) { return map[key]; }, set: function (key, value) { map[key] = value; }, save: function () { return undefined; } };
             eq(P.storeLoaded(), false);
             map.anything = 1;
             eq(P.storeLoaded(), true);
-
-            // a count that says a load is out while nothing at all is awaited is not believed
-            window.STORAGE = { size: 2, get: function () { return undefined; }, set: function () { return undefined; }, save: function () { return undefined; },
-                Client: { queue: { UIStorageRequestStorage: 1 }, pendingHandlers: new Set() } };
-            eq(P.storeLoaded(), true);
-            // and one whose client has no list of awaited answers goes by the count alone
-            window.STORAGE = { size: 2, get: function () { return undefined; }, set: function () { return undefined; }, save: function () { return undefined; },
-                Client: { queue: { UIStorageRequestStorage: 1 } } };
-            eq(P.storeLoaded(), false);
-            window.STORAGE.Client.queue = {};
-            eq(P.storeLoaded(), true);
-        });
-
-        await scene("storeLoaded: a load that never finishes holds it back for a while, not for ever; a page that stood still has not been waiting", FILE, async function (game, clock, store) {
-            const before = logged("the load has still not been answered: going by the keys");
-            /** Ask every 50 ms, as a waiter does: how many askings until it says yes (0: it never did). */
-            const askings = function (most) {
-                let n = 0;
-
-                while (n < most) { clock.pass(POLL); n += 1; if (P.storeLoaded()) { return n; } }
-
-                return 0;
-            };
-
-            game.silent = true;
-            game.waiting.length = 0;
-            store.set("notifications", {});
-            eq(P.storeLoaded(), false);
-            // the page stands still for a minute: that counts as a quarter of a second of waiting, not as a minute
-            clock.standstill(60000);
-            eq(P.storeLoaded(), false, "a minute with no frame did not use the wait up");
-            // 800 ms of being asked in all: the 250 the standstill counted for, then 550 more, and the asking after that says yes
-            eq(askings(40), 12, "held back for the rest of its 800 ms, and not a moment longer");
-            eq(logged("the load has still not been answered: going by the keys"), before + 1, "and says so");
-            eq(P.storeLoaded(), true, "for the rest of the page");
         });
 
         await scene("writeStore: a value the storage cannot keep is refused before it is set, said once; what it can keep is written as before", FILE, async function (game, clock, store) {
@@ -374,8 +325,11 @@ window.STORAGE = (function () {
             eq(game.file["myapp.null"], "null");
         });
 
-        await scene("updateStore: waits for the contents, hands the change a copy of what is stored, and is done when the game has the save", FILE, async function (game, clock, store) {
+        await scene("updateStore: hands the change a copy of what is stored, and is done when the game has the save", FILE, async function (game, clock, store) {
             let handed = null;
+
+            // the game takes its time over this one save, so that what happens before its answer can be seen
+            game.late = true;
             const seen = watch(P.updateStore("myapp.save", function (save) {
                 handed = save;
                 save.laps += 1;
@@ -383,28 +337,28 @@ window.STORAGE = (function () {
                 return save;
             }));
 
-            store.set("notifications", {});
-            await settle();
-            clock.pass(POLL * 3);
-            eq(handed, null, "the change is not asked for while the contents are on their way");
-            eq(game.sent.length, 0);
-            game.answer();
-            clock.pass(POLL);
-            await settle();
-            eq(JSON.stringify(handed), "{\"laps\":8,\"best\":\"1:41.2\"}", "it was handed what the player had (and has changed it)");
-            eq(game.sent.length, 1, "saved");
+            eq(JSON.stringify(handed), "{\"laps\":8,\"best\":\"1:41.2\"}", "the change has run before updateStore returned, on what the player had");
+            eq(game.sent.length, 1, "and the save has gone");
             eq(game.sent[0].key, "myapp.save");
             eq(game.sent[0].keys.join(","), "hudlayout,notifications,myapp.save", "through the game's own save, which sends every key");
-            eq(seen.state, "waiting", "not done until the game has answered");
             ok(store.get("myapp.save") !== handed, "the storage holds a copy of its own");
             handed.laps = 99;
             eq(store.get("myapp.save").laps, 8, "which the app changing its object afterwards does not touch");
+            await settle();
+            eq(seen.state, "waiting", "not done until the game has answered");
             game.answer();
             await settle();
             eq(seen.state, "done");
             eq(JSON.stringify(seen.value), "{\"laps\":8,\"best\":\"1:41.2\"}", "fulfilled with what was written");
             ok(seen.value !== store.get("myapp.save") && seen.value !== handed, "as a copy again");
             eq(game.file["myapp.save"], "{\"laps\":8,\"best\":\"1:41.2\"}", "and the game has it");
+
+            // as the game is: answered inside the call, and done a moment later
+            game.late = false;
+            const quick = watch(P.updateStore("myapp.save", function (save) { save.laps = 9; return save; }));
+            eq(game.file["myapp.save"], "{\"laps\":9,\"best\":\"1:41.2\"}", "the game has it before the call returned");
+            await settle();
+            eq(quick.state, "done");
         });
 
         await scene("updateStore: a change made in place, a key with nothing stored, a forgotten return, and big numbers", FILE, async function (game, clock, store) {
@@ -540,6 +494,7 @@ window.STORAGE = (function () {
 
             // a save answered after a standstill longer than the limit still counts
             game.silent = false;
+            game.late = true;
             seen = watch(P.updateStore("myapp.save", function (save) { save.laps = 12; return save; }));
             await settle();
             clock.standstill(60000);
@@ -552,7 +507,7 @@ window.STORAGE = (function () {
             eq(seen.state, "done"); eq(seen.value.laps, 12);
         });
 
-        await scene("updateStore: contents that never arrive fail it in its time, with nothing changed; a storage whose save says nothing is done at once", {}, async function (game, clock, store) {
+        await scene("updateStore: a storage that stays empty fails it in its time, with nothing changed; a storage whose save says nothing is done at once", {}, async function (game, clock, store) {
             let asked = 0;
             const seen = watch(P.updateStore("myapp.save", function () { asked += 1; return { laps: 1 }; }, { timeoutMs: 1000 }));
 
@@ -561,7 +516,7 @@ window.STORAGE = (function () {
             eq(seen.state, "waiting");
             clock.pass(1); await settle();
             eq(seen.state, "failed"); eq(seen.value.code, "not-loaded");
-            eq(seen.value.message, "the game's storage had not loaded within 1000 ms: myapp.save was not changed");
+            eq(seen.value.message, "the game's storage had nothing in it within 1000 ms: myapp.save was not changed");
             eq(asked, 0, "the change was never asked for");
             eq(store.has("myapp.save"), false); eq(game.sent.length, 0);
             eq(clock.running(), 0, "and it is no longer looking for the contents");
@@ -661,18 +616,19 @@ window.STORAGE = (function () {
             eq(seen.state, "done"); eq(fresh.file["myapp.save"], "{\"laps\":1}");
         });
 
-        await scene("updateStore: a page that stands still while the contents are on their way does not fail it", FILE, async function (game, clock, store) {
-            const seen = watch(P.updateStore("myapp.save", function (save) { save.laps += 1; return save; }));
+        await scene("updateStore: a page that stands still while a new storage has nothing in it yet does not fail it", {}, async function (game, clock, store) {
+            let handed = "unset";
+            const seen = watch(P.updateStore("myapp.save", function (save) { handed = save; return { laps: 1 }; }));
 
-            store.set("notifications", {});
             await settle();
+            eq(handed, "unset", "nothing in the storage: waiting");
             clock.standstill(60000);
             await settle();
             eq(seen.state, "waiting", "a minute with no frame, longer than its limit, and it has not given up");
-            game.answer();
+            store.set("notifications", {});
             clock.pass(POLL); await settle();
-            game.answer(); await settle();
-            eq(seen.state, "done"); eq(seen.value.laps, 8);
+            eq(handed, null);
+            eq(seen.state, "done"); eq(seen.value.laps, 1); eq(game.file["myapp.save"], "{\"laps\":1}");
         });
     };
 

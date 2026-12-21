@@ -1955,11 +1955,13 @@ const CapabilitiesProbe = (function () {
     };
 
     /**
-     * How the loader tells that the storage's contents are in: the game's script keeps a count
-     * of its requests that are out (`STORAGE.Client.queue`, by request name) and the answers it
-     * awaits (`STORAGE.Client.pendingHandlers`). `ACEUIAppLoader.persist.storeLoaded()` goes by
-     * the count for the load; where there is no such count it can only go by "it has a key".
-     * This row says which of the two it is on this page. A read only.
+     * The game's script keeps a count of its storage requests that are out
+     * (`STORAGE.Client.queue`, by request name) and of the answers it awaits
+     * (`STORAGE.Client.pendingHandlers`). It raises the count after it has sent a request and
+     * lowers it when the answer comes, so a count found raised with no answer awaited is the
+     * mark of an answer that came inside the call: that is how the game was found to answer
+     * (2026-12-21), and why the count is no guide to whether a request is out. This row shows
+     * the two, beside what `ACEUIAppLoader.persist.storeLoaded()` says. A read only.
      */
     const storageCountCheck = function () {
         const store = gameStorage();
@@ -1977,7 +1979,7 @@ const CapabilitiesProbe = (function () {
                 status: PARTIAL,
                 detail: "the storage keeps no count of its requests here (Client: " + typeof client + ", queue: " + (queue === null ? "null" : typeof queue)
                     + ", pendingHandlers: " + (waiting && typeof waiting.size === "number" ? "counted" : typeof waiting)
-                    + "): the loader can only go by whether it has a key. " + says
+                    + "). " + says
             };
         }
 
@@ -1985,8 +1987,8 @@ const CapabilitiesProbe = (function () {
 
         return {
             status: YES,
-            detail: "the game's script counts its requests: " + (out.length ? out.length + " out now (" + namesOf(out) + ")" : "none out now") + ", "
-                + waiting.size + " answer(s) awaited; the load is " + (queue[STORAGE_REQUEST] > 0 ? "still out" : "answered") + ". " + says
+            detail: "the game's script counts " + (out.length ? out.length + " request(s) as out (" + namesOf(out) + ")" : "no request as out") + " and awaits "
+                + waiting.size + " answer(s)" + (out.length && waiting.size === 0 ? ": counted after they were answered, so the answers came inside the calls" : "") + ". " + says
         };
     };
 

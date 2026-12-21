@@ -27,10 +27,6 @@ ACEUIAppLoader.persist = (function () {
 
     const log = ACEUIAppLoader.log;
 
-    /** The game's storage: the request its script loads it with, and how long a load that never finishes holds `storeLoaded` back. */
-    const LOAD_REQUEST = "UIStorageRequestStorage";
-    const LOAD_STUCK_MS = 800;
-    const LOAD_STEP_MAX_MS = 250;
     /** Text the game's script reads back as a BigInt: digits and an "n". */
     const BIG_TEXT = /^\d+n$/;
     /** `updateStore`: its time limit, the longest a caller may ask for, and the steps the limit is counted in. */
@@ -129,9 +125,9 @@ ACEUIAppLoader.persist = (function () {
      *
      * Values go through JSON, so plain data only. Two things to know:
      *
-     *   - it fills in asynchronously. `STORAGE` itself exists from the engine's Init,
-     *     but its contents arrive a moment later, so a read before `storeLoaded()` sees
-     *     nothing. Poll it (a frame loop is the natural place) rather than reading once.
+     *   - check `storeLoaded()` before a read. In the game the contents are in as soon as
+     *     `STORAGE` exists (see `storeLoaded`); a new file, a preview page or a test page
+     *     may have nothing yet.
      *   - `save` re-serialises and sends *every* key, not only yours. Write rarely and
      *     keep values small: the whole file is around 17 kB before we add anything.
      */
@@ -143,87 +139,18 @@ ACEUIAppLoader.persist = (function () {
     };
 
     /**
-     * Whether the page's request for the storage's contents is still out, as the game's own
-     * script counts it: true, false, or null where the storage keeps no such count (a stand-in
-     * for it in a test page or a preview, or a game whose script has changed).
+     * True once the container has contents and a read is meaningful: it has at least one key.
      *
-     * The storage is a `StorageManager` whose `Client` is the script's `MessageHandler`. That
-     * keeps `queue[<request name>]`, a count of the requests of each name that are out, and
-     * `pendingHandlers`, the answers it is waiting for; the count for the load goes back to 0
-     * only after the script's own callback has put the answer into the map. Run against a
-     * verbatim copy of both classes (2026-12-21): 1 from the moment the page asks until the
-     * answer is in, 0 after, and 1 again for the moment of a later `STORAGE.load()`.
-     */
-    const loadOut = function (store) {
-        const client = store.Client;
-        const queue = client && client.queue;
-
-        if (!queue || typeof queue !== "object") { return null; }
-
-        const waiting = client.pendingHandlers;
-
-        // nothing awaited at all: whatever the count says, no answer is coming that would fill the map
-        if (waiting && typeof waiting.size === "number" && waiting.size === 0) { return false; }
-
-        return queue[LOAD_REQUEST] > 0;
-    };
-
-    /** What is known of the storage's load, for the storage object it was seen on (a page has one; a test page swaps them). */
-    const load = { store: null, done: false, heldMs: 0, lastHeld: 0, heldKeys: 0, since: Date.now() };
-
-    /**
-     * True once the engine has handed the container its contents and a read is meaningful.
-     *
-     * "It has a key" is not enough, though for years it was the rule here: the game's script
-     * gives a page's components their containers when their templates load, not when the
-     * storage does, so a key can be there (`notifications`, on every page) while the contents
-     * are still on their way. A read then finds nothing; an app that takes that for "nothing
-     * stored" writes its defaults over what the player had. So while the script's own count
-     * says the load is out, this says no.
-     *
-     * Once it has been seen loaded it stays so for the page: a mod that loads the storage
-     * again puts the count back up for a moment, and the map it replaces is one that was
-     * already filled. And a count that never comes down (the script's load callback threw) is
-     * not waited on for ever: after LOAD_STUCK_MS of being asked, the old rule is back. That is
-     * shorter than the shortest wait the library itself has on this (a second, before a menu
-     * page loads its apps), and many times what a load takes (3 to 42 ms over 100 page loads).
+     * The game answers a request for its storage INSIDE the call that asks (measured in the
+     * game with the Capabilities Probe, 2026-12-21), and its script asks the moment it makes
+     * `STORAGE`: by the time any other script can look, what the file held is in the map. So
+     * this is false only where there is no storage, or where it holds nothing at all -- a
+     * new file, until the game's script has given the page its first entry.
      */
     const storeLoaded = function () {
         const store = storeApi();
 
-        if (!store || !(store.size > 0)) { return false; }
-
-        if (load.store !== store) {
-            load.store = store;
-            load.done = false;
-            load.heldMs = 0;
-            load.lastHeld = 0;
-            load.heldKeys = 0;
-        }
-
-        if (load.done) { return true; }
-
-        if (loadOut(store) === true && load.heldMs < LOAD_STUCK_MS) {
-            const now = Date.now();
-
-            // time is counted as it is seen to pass: a page that stood still has not been waiting on the game
-            if (load.lastHeld) { load.heldMs += Math.min(now - load.lastHeld, LOAD_STEP_MAX_MS); }
-
-            load.lastHeld = now;
-            load.heldKeys = store.size;
-
-            return false;
-        }
-
-        load.done = true;
-
-        if (load.lastHeld) {
-            log("[persist] game storage: " + load.heldKeys + " key(s) were there before its load was answered; "
-                + (loadOut(store) === true ? "the load has still not been answered: going by the keys" : "waited for it")
-                + " (about " + Math.round(load.heldMs) + " ms, " + (Date.now() - load.since) + " ms after the library started)");
-        }
-
-        return true;
+        return Boolean(store) && store.size > 0;
     };
 
     /** A value as the game's script writes it out: JSON, a BigInt as its digits and an "n". Throws where that does. */
@@ -460,8 +387,8 @@ ACEUIAppLoader.persist = (function () {
      *     }).then(function (written) { ... }, function (error) { me.log("not saved (" + error.code + "): " + error.message); });
      *
      * What it does that set-then-save does not:
-     *   - it waits until the storage's contents are in (`storeLoaded`), so `change` is never
-     *     handed "nothing" for a key that has a value on disk;
+     *   - it waits until the storage has contents (`storeLoaded`); in the game that is at once,
+     *     on a new file a moment later;
      *   - `change(current)` gets a COPY of what is stored (null when nothing is), and what it
      *     returns is stored as a copy too: the storage never holds an object the app goes on
      *     changing. A `change` that was handed an object or a list may change it in place and
@@ -479,7 +406,7 @@ ACEUIAppLoader.persist = (function () {
      * It fails with an Error whose `code` says why:
      *   "bad-key"        the key is not text
      *   "no-store"       this page has no game storage
-     *   "not-loaded"     the storage's contents did not arrive in time; nothing was changed
+     *   "not-loaded"     the storage had nothing in it in time; nothing was changed
      *   "change-failed"  `change` threw, or handed nothing back with nothing to change in
      *                    place; nothing was changed
      *   "unsaveable"     the value cannot be kept; nothing was changed
@@ -594,7 +521,7 @@ ACEUIAppLoader.persist = (function () {
             cancelLimit = patiently(limitMs, function () {
                 cancelLimit = null;
                 end(reject, waiting
-                    ? fail("not-loaded", "the game's storage had not loaded within " + limitMs + " ms: " + key + " was not changed")
+                    ? fail("not-loaded", "the game's storage had nothing in it within " + limitMs + " ms: " + key + " was not changed")
                     : fail("timeout", "the game did not answer the save of " + key + " within " + limitMs + " ms"));
             });
             cancelWait = whenTrue(storeLoaded, function () {

@@ -39,7 +39,7 @@ GAME = os.path.join(ROOT, "tests", "lib", "game.html")
 GAME_MIN_CASES = 33
 # the game's storage: when it is loaded, what it will keep, and persist.updateStore
 STORE = os.path.join(ROOT, "tests", "lib", "store.html")
-STORE_MIN_CASES = 14
+STORE_MIN_CASES = 11
 # whole apps going wrong, from the game's list to ready: statuses, the log lines the checker reads, and what
 # the loader does when ready callbacks throw or a script takes its name
 APP_FAILURES = os.path.join(ROOT, "tests", "lib", "app-failures.html")
