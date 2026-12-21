@@ -273,4 +273,4 @@ me.mount(attach, detach);                              // the drawer starts and 
 me.toggle(function () { return options.toggleKey; });  // a hotkey that respects typing
 ```
 
-Start with **[`docs/writing-an-app.md`](docs/writing-an-app.md)**. If you already have a mod that replaces the HUD page or `cohtml.js`, **[`docs/existing-mods.md`](docs/existing-mods.md)** is how to make it work beside the loader.
+Start with **[Your first app](docs/getting-started/your-first-app.md)**. If you already have a mod that replaces the HUD page or `cohtml.js`, **[`docs/existing-mods.md`](docs/existing-mods.md)** is how to make it work beside the loader.

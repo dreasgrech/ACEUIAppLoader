@@ -57,7 +57,7 @@ ran both, which is why `install_app.py` clears every old layout it finds.
 | `tools/new_mod.py` | `tools/new_app.py` |
 | `tools/modkit.py`, `ModTests` | `tools/appkit.py`, `AppTests` |
 | `tests/test_mod.py` | `tests/test_app.py` |
-| `docs/writing-a-mod.md` | `docs/writing-an-app.md` |
+| `docs/writing-a-mod.md` | `docs/writing-an-app.md` (since split into `docs/getting-started/`) |
 
 The registry had to move out of the way: `ACEUIAppLoader.apps` is now the list of loaded
 apps, which is what anyone typing it into the dev console expects, so what one app offers

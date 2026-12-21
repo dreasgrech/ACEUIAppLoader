@@ -17,11 +17,23 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(W.target("library.md#asking-the-game"), "The-library#asking-the-game")
         self.assertEqual(W.target("pages.md"), "Changing-the-game's-menus")
 
+    def test_a_link_is_read_from_the_folder_its_page_is_in(self):
+        here = "getting-started/your-first-app.md"
+        self.assertEqual(W.target("app-json.md", here), "The-app.json-file")
+        self.assertEqual(W.target("../library.md#asking-the-game", here), "The-library#asking-the-game")
+        self.assertEqual(W.target("getting-started/app-json.md", "library.md"), "The-app.json-file")
+        self.assertEqual(W.target("../style.md", here), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md")
+        self.assertEqual(W.target("../../README.md", here), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/README.md")
+
+    def test_a_picture_points_at_the_file_itself_so_that_it_is_drawn(self):
+        self.assertEqual(W.target("images/drawer.png"), "https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader/main/docs/images/drawer.png")
+        self.assertEqual(W.target("../images/Drawer.GIF", "getting-started/your-first-app.md"),
+                         "https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader/main/docs/images/Drawer.GIF")
+
     def test_a_link_to_a_page_that_stays_in_the_repository_points_at_the_repository(self):
         self.assertEqual(W.target("style.md"), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md")
         self.assertEqual(W.target("testing.md#x"), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/testing.md#x")
         self.assertEqual(W.target("../README.md"), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/README.md")
-        self.assertEqual(W.target("images/shot.png"), "https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/images/shot.png")
 
     def test_a_link_out_or_within_the_page_is_left_as_it_is(self):
         for link in ("https://example.org/a.md", "mailto:someone@example.org", "#three-places-to-keep-state"):
@@ -30,6 +42,7 @@ class LinkTests(unittest.TestCase):
     def test_a_page_is_converted_whole(self):
         text = "# T\r\n\r\nSee [`library.md`](library.md#x), [style](style.md) and [here](#t).\r\n\r\n"
         out = W.convert(text, "t.md")
+        self.assertEqual(W.convert("[x](../library.md)", "getting-started/t.md"), "[x](The-library)\n\n" + W.MARK + "\n")
         self.assertEqual(out, "# T\n\nSee [`library.md`](The-library#x), [style](https://github.com/dreasgrech/ACEUIAppLoader/blob/main/docs/style.md)"
                               " and [here](#t).\n\n" + W.MARK + "\n")
 
@@ -67,6 +80,34 @@ class RealPagesTests(unittest.TestCase):
             entry = "[" + title + "](" + W.page_name(title) + ")"
             self.assertIn(entry, self.files[W.HOME])
             self.assertIn(entry, self.files[W.SIDEBAR])
+        for group, _ in W.GROUPS:
+            self.assertIn("## " + group, self.files[W.HOME])
+            self.assertIn("**" + group + "**", self.files[W.SIDEBAR])
+
+    def test_titles_are_unique_since_a_wiki_has_no_folders(self):
+        titles = [title for _, title in W.PAGES]
+        self.assertEqual(len(titles), len(set(titles)))
+
+    def test_a_page_that_has_been_split_is_short(self):
+        """The pages of every group but the one still to be split: nobody reads a wall of text."""
+        for group, pages in W.GROUPS:
+            if "being split" in group:
+                continue
+            for source, title in pages:
+                with open(os.path.join(ROOT, "docs", source), encoding="utf-8") as handle:
+                    text = handle.read()
+                self.assertLessEqual(len(text.split()), 650, source + " is too long: split it")
+                fenced = False
+                for line in text.splitlines():
+                    if line.lstrip().startswith("```"):
+                        fenced = not fenced
+                    elif fenced:
+                        continue
+                    elif line.startswith("|"):
+                        self.assertLessEqual(max(len(cell.split()) for cell in line.split("|")), 22, source + ": a table cell is a wall: " + line[:80])
+                    else:
+                        # a paragraph or a list item is one line in these files
+                        self.assertLessEqual(len(line.split()), 45, source + ": a paragraph of " + str(len(line.split())) + " words: " + line[:80])
 
     def test_every_file_says_where_it_comes_from_and_has_unix_line_ends(self):
         for name, text in self.files.items():

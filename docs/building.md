@@ -3,7 +3,7 @@
 Everything the README leaves out, for anyone building the loader rather than installing it.
 Installing is one file in a folder; this is the rest.
 
-[`writing-an-app.md`](writing-an-app.md) is the guide to writing an app against the library --
+[Your first app](getting-started/your-first-app.md) is where the guide to writing an app against the library starts --
 that needs none of this, because an app is loose files and no build step.
 
 ## Commands

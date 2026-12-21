@@ -1,0 +1,41 @@
+# The app.json file
+
+The one file that describes an app. It holds only what cannot be worked out from the folder.
+
+```json
+{ "version": "0.4.0", "styles": ["myapp.css"], "scripts": ["myapp.js"] }
+```
+
+## Keys
+
+| Key | What it is | Default |
+| --- | --- | --- |
+| `version` | the app's version | |
+| `scripts` | script files, run in order | |
+| `styles` | stylesheets | none |
+| `title` | the prefix of the app's log lines | the folder's name |
+| `pages` | the pages to load on; `"*"` means every page | `["hud.html"]` |
+| `files` | other files the app fetches itself, such as a `.wasm` | none |
+| `root` | `false` for no root element | a root is made |
+| `developer` | `true` for a tool, shown only with DEVELOPER APPS on | `false` |
+| `name` | must equal the folder's name if given | the folder's name |
+
+## Good to know
+
+- **Scripts are classic scripts.** They run in the order listed, and the loader waits for each before adding the next.
+- **`files` are copied by the install tool and never loaded for you.** Fetch them yourself from `me.base`.
+
+## Never request a URL that could be a folder
+
+The game accepts a folder as a file and then crashes opening it. Three launches proved it.
+
+- Fetch `me.base + "name.ext"` and nothing else.
+- Never build a path from anything a player could have typed.
+- Never ask for a name without an extension.
+
+A missing file is harmless: one warning in the log. A folder is fatal. The loader itself only ever asks for the plain file names an `app.json` lists, and refuses any name with a separator in it.
+
+## See also
+
+- [Your first app](your-first-app.md)
+- [Changing the game's menus](../pages.md) for apps that run on pages other than the HUD

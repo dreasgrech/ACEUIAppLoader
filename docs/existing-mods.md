@@ -1,6 +1,6 @@
 # Making an existing mod work with the loader
 
-For authors of a UI mod that already works on its own, by replacing the game's HUD page or `cohtml.js`, and who want it to run beside ACE UI App Loader. If you are starting a new app, read [`writing-an-app.md`](writing-an-app.md) instead: it is shorter.
+For authors of a UI mod that already works on its own, by replacing the game's HUD page or `cohtml.js`, and who want it to run beside ACE UI App Loader. If you are starting a new app, read [Your first app](getting-started/your-first-app.md) instead: it is shorter.
 
 ## Why the two clash
 

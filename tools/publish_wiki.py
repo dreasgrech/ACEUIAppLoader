@@ -13,7 +13,7 @@ Clone the wiki once, next to this repository:
 
     git clone https://github.com/dreasgrech/ACEUIAppLoader.wiki.git
 
-What it writes: one page per entry of PAGES, Home.md and _Sidebar.md. Every file it writes
+What it writes: one page per entry of GROUPS, Home.md and _Sidebar.md. Every file it writes
 ends with MARK, and only files that carry MARK (or are named here) are ever replaced or
 removed: a page somebody wrote in the wiki by hand is left alone.
 """
@@ -25,18 +25,31 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 DEFAULT_WIKI = os.path.join(os.path.dirname(ROOT), "ACEUIAppLoader.wiki")
 REPO_URL = "https://github.com/dreasgrech/ACEUIAppLoader"
+RAW_URL = "https://raw.githubusercontent.com/dreasgrech/ACEUIAppLoader"
 BRANCH = "main"
 
-# docs file -> the wiki page's title, in the order of the sidebar. A wiki page's file name
-# is its title with spaces as hyphens.
-PAGES = (
-    ("writing-an-app.md", "Writing an app"),
-    ("library.md", "The library"),
-    ("ui.md", "The surfaces the loader draws"),
-    ("pages.md", "Changing the game's menus"),
-    ("existing-mods.md", "Making an existing mod work with the loader"),
-    ("how-it-works.md", "How it works"),
+# The wiki's pages, in the groups and the order of its sidebar: (group, ((docs file, page title), ...)).
+# A wiki has no folders: a page's file name is its title with spaces as hyphens, so titles are unique.
+GROUPS = (
+    ("Getting started", (
+        ("getting-started/your-first-app.md", "Your first app"),
+        ("getting-started/app-json.md", "The app.json file"),
+        ("getting-started/the-app-lifecycle.md", "The app lifecycle"),
+        ("getting-started/the-app-handle.md", "The app handle"),
+        ("getting-started/what-the-library-already-does.md", "What the library already does"),
+        ("getting-started/naming-work-for-the-profiler.md", "Naming work for the profiler"),
+    )),
+    # the long pages still to be split into short ones
+    ("Reference, being split into shorter pages", (
+        ("library.md", "The library"),
+        ("ui.md", "The surfaces the loader draws"),
+        ("pages.md", "Changing the game's menus"),
+        ("existing-mods.md", "Making an existing mod work with the loader"),
+        ("how-it-works.md", "How it works"),
+    )),
 )
+PAGES = tuple(page for _, pages in GROUPS for page in pages)
+PICTURES = (".png", ".gif", ".jpg", ".jpeg", ".svg")
 HOME = "Home.md"
 SIDEBAR = "_Sidebar.md"
 MARK = "<!-- written by tools/publish_wiki.py from docs/: change it there, not here -->"
@@ -48,42 +61,59 @@ def page_name(title):
     return title.replace(" ", "-")
 
 
-def target(link, pages=PAGES):
-    """Where a link in a docs page points from the wiki: another wiki page, or the file in the repository."""
+def target(link, source="", pages=PAGES):
+    """
+    Where a link in the docs page `source` (its path under docs/) points from the wiki: another
+    wiki page, a picture as the repository serves it, or the file in the repository.
+    """
     if re.match(r"[a-z][a-z0-9+.-]*:", link) or link.startswith("#"):
         return link
     path, _, anchor = link.partition("#")
     tail = "#" + anchor if anchor else ""
+    # as written, the link is relative to the folder its page is in
+    in_docs = os.path.normpath(os.path.join(os.path.dirname(source), path)).replace("\\", "/")
     titles = dict(pages)
-    if path in titles:
-        return page_name(titles[path]) + tail
-    return REPO_URL + "/blob/" + BRANCH + "/" + os.path.normpath(os.path.join("docs", path)).replace("\\", "/") + tail
+    if in_docs in titles:
+        return page_name(titles[in_docs]) + tail
+    in_repo = os.path.normpath(os.path.join("docs", in_docs)).replace("\\", "/")
+    if in_repo.lower().endswith(PICTURES):
+        return RAW_URL + "/" + BRANCH + "/" + in_repo
+    return REPO_URL + "/blob/" + BRANCH + "/" + in_repo + tail
 
 
 def convert(text, source, pages=PAGES):
     """A docs page as a wiki page: its links rewritten, and a last line saying where it comes from."""
-    body = LINK.sub(lambda m: "](" + target(m.group(1), pages) + ")", text.replace("\r\n", "\n")).rstrip("\n")
+    body = LINK.sub(lambda m: "](" + target(m.group(1), source, pages) + ")", text.replace("\r\n", "\n")).rstrip("\n")
     return body + "\n\n" + MARK + "\n"
 
 
-def home(pages=PAGES):
+def listed(groups, heading):
+    """The groups as lists of links, each under `heading(group)`."""
+    lines = []
+    for group, pages in groups:
+        lines += [heading(group), ""] + ["- [" + title + "](" + page_name(title) + ")" for _, title in pages] + [""]
+    return lines
+
+
+def home(groups=GROUPS):
     lines = ["# ACE UI App Loader", "",
              "Support for custom UI apps in Assetto Corsa EVO. The loader, its downloads and how to install it are on the [repository's front page](" + REPO_URL + "#readme).",
-             "", "These pages are for people who write apps and mods for it:", ""]
-    lines += ["- [" + title + "](" + page_name(title) + ")" for _, title in pages]
-    lines += ["", "They are published from the `docs` folder of the repository, where the rest of the documentation is: [docs](" + REPO_URL + "/tree/" + BRANCH + "/docs).",
+             "", "These pages are for people who write apps and mods for it. New here? Start with [Your first app](Your-first-app).", ""]
+    lines += listed(groups, lambda group: "## " + group)
+    lines += ["They are published from the `docs` folder of the repository, where the rest of the documentation is: [docs](" + REPO_URL + "/tree/" + BRANCH + "/docs).",
               "", MARK, ""]
     return "\n".join(lines)
 
 
-def sidebar(pages=PAGES):
-    lines = ["- [Home](Home)"] + ["- [" + title + "](" + page_name(title) + ")" for _, title in pages] + ["", MARK, ""]
+def sidebar(groups=GROUPS):
+    lines = ["[Home](Home)", ""] + listed(groups, lambda group: "**" + group + "**") + [MARK, ""]
     return "\n".join(lines)
 
 
-def wanted(docs=DOCS, pages=PAGES):
+def wanted(docs=DOCS, groups=GROUPS):
     """Every file the wiki should hold, name -> text."""
-    files = {HOME: home(pages), SIDEBAR: sidebar(pages)}
+    pages = tuple(page for _, group in groups for page in group)
+    files = {HOME: home(groups), SIDEBAR: sidebar(groups)}
     for source, title in pages:
         with open(os.path.join(docs, source), encoding="utf-8", newline="") as handle:
             files[page_name(title) + ".md"] = convert(handle.read(), source, pages)
