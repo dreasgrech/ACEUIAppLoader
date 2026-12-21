@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACEUIAppLoader.nav: an app's own screen in the game's pad and keyboard navigation</title>
+<!-- The game's navigation here is a stand-in written after the library in the game's own script (components.js, game
+     0.10.2: js-spatial-navigation as the game changed it), and after ksUI.bindActions, which is how the game acts on a
+     menu action. ACEUIAppLoader.nav was run against a verbatim copy of that library on 2026-12-21, and in the game the
+     same day with a test screen on the main menu, the pit and pause menus and the HUD. What the stand-in keeps:
+       - a section is a selector; an element belongs to the FIRST section, in the order they were added, whose selector
+         it matches (so an element with the game's class "focusable" belongs to the game's own section);
+       - add() throws for a name it already has; clear() forgets every section; getSections() says what it holds;
+       - a move goes to the next element that way: within the section only ("self-only"), within it first and then to
+         any other section's ("self-first"), or anywhere ("none");
+       - the game acts on a menu action by calling move(), and when that did not move, focus() with nothing: the section
+         the focus was last in is then entered at its last-focused element where it has enterTo "last-focused", and
+         otherwise at its default element;
+       - Confirm is enter(), which sends "sn:enter-down" to the focused element;
+       - then the game sends window the event "ui.action" with the action's short name. Escape is Cancel and Menu at once;
+       - the loader's listener for the engine's menu actions was added first, so it is called before all of that.
+     Elements here stand one under the other, so "down" is the next element in the document and "up" the one before. -->
+<style>
+    body { margin: 0; background: #222; color: #ddd; font: 12px monospace; }
+    #results { white-space: pre; }
+    .mine, .focusable, ks-btnbasic { display: block; width: 40px; height: 10px; }
+</style>
+<script src="doubles.js"></script>
+<script>
+// one engine for the whole page, there before the library loads, as in the game: the library hooks it once
+window.__actionListeners = [];
+window.engine = { on: function (name, fn) { if (name === "UIExInputsAction") { window.__actionListeners.push(fn); } return { clear: function () { return undefined; } }; }, trigger: function () { return undefined; } };
+</script>
+<script src="lib.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const N = ACEUIAppLoader.nav;
+    const stage = document.getElementById("stage");
+    const captured = [];
+    const realSetTimeout = window.setTimeout, realClearTimeout = window.clearTimeout, realNow = Date.now;
+    const clearedTimers = [];
+
+    /** The game's navigation library, as far as an app's section meets it. `ready` false is a page that has not laid its new elements out yet. */
+    const makeNavigation = function () {
+        const made = { sections: {}, last: "", ready: true, calls: [] };
+        const list = function (selector) { return Array.prototype.slice.call(document.querySelectorAll(selector)); };
+        const sectionOf = function (element) {
+            return Object.keys(made.sections).filter(function (id) { return element.matches(made.sections[id].selector); })[0] || "";
+        };
+        const fire = function (element, type) { return element.dispatchEvent(new CustomEvent("sn:" + type, { bubbles: true, cancelable: true })); };
+        const focusElement = function (element, id) {
+            if (!made.ready || !element || !element.isConnected) { return false; }
+
+            fire(element, "willfocus");
+            element.focus();
+            fire(element, "focused");
+            made.sections[id].lastFocused = element;
+            made.last = id;
+
+            return document.activeElement === element;
+        };
+        const enterSection = function (id) {
+            const section = made.sections[id];
+            const all = list(section.selector).filter(function (el) { return sectionOf(el) === id; });
+            const chosen = section.defaultElement ? list(section.defaultElement)[0] : null;
+            const lastOne = section.lastFocused && section.lastFocused.isConnected ? section.lastFocused : null;
+            const next = section.enterTo === "last-focused" ? lastOne || chosen || all[0] : chosen || lastOne || all[0];
+
+            return next ? focusElement(next, id) : false;
+        };
+
+        made.lib = {
+            add: function (id, config) {
+                made.calls.push("add " + id);
+
+                if (made.sections[id]) { throw new Error("Section \"" + id + "\" has already existed!"); }
+
+                made.sections[id] = Object.assign({}, config);
+
+                return id;
+            },
+            remove: function (id) {
+                made.calls.push("remove " + id);
+
+                if (!made.sections[id]) { return false; }
+
+                delete made.sections[id];
+
+                if (made.last === id) { made.last = ""; }
+
+                return true;
+            },
+            clear: function () { made.sections = {}; made.last = ""; },
+            getSections: function () { return made.sections; },
+            makeFocusable: function (id) {
+                if (id && !made.sections[id]) { throw new Error("Section \"" + id + "\" doesn't exist!"); }
+
+                (id ? [id] : Object.keys(made.sections)).forEach(function (name) {
+                    // as the game's: buttons, links and inputs are left without one
+                    list(made.sections[name].selector).forEach(function (el) {
+                        if (!el.matches("a, input, select, textarea, button, iframe") && !el.getAttribute("tabindex")) { el.setAttribute("tabindex", "-1"); }
+                    });
+                });
+            },
+            focus: function (target) {
+                if (!target) {
+                    const range = (made.last ? [made.last] : []).concat(Object.keys(made.sections));
+                    let i;
+
+                    for (i = 0; i < range.length; i += 1) {
+                        if (made.sections[range[i]] && enterSection(range[i])) { return true; }
+                    }
+
+                    return false;
+                }
+
+                if (typeof target === "string") {
+                    if (made.sections[target]) { return enterSection(target); }
+
+                    const first = list(target)[0];
+
+                    return first ? focusElement(first, sectionOf(first)) : false;
+                }
+
+                const id = sectionOf(target);
+
+                return id ? focusElement(target, id) : false;
+            },
+            move: function (direction) {
+                const from = document.activeElement;
+                const id = from && from !== document.body ? sectionOf(from) : "";
+
+                if (!id) { return false; }
+
+                if (!fire(from, "willmove")) { return false; }
+
+                const restrict = made.sections[id].restrict || "self-first";
+                const way = direction === "down" ? 1 : -1;
+                const pick = function (pool) {
+                    const at = pool.indexOf(from);
+
+                    return at >= 0 ? pool[at + way] : null;
+                };
+                const own = list(made.sections[id].selector).filter(function (el) { return sectionOf(el) === id; });
+                const everything = list("#stage *").filter(function (el) { return sectionOf(el); });
+                const next = restrict === "self-only" ? pick(own) : restrict === "self-first" ? pick(own) || pick(everything) : pick(everything);
+
+                if (!next) { fire(from, "navigatefailed"); return false; }
+
+                return focusElement(next, sectionOf(next));
+            },
+            enter: function () {
+                const el = document.activeElement;
+
+                return el && el !== document.body ? fire(el, "enter-down") : true;
+            }
+        };
+
+        return made;
+    };
+
+    /** The game acting on a menu action, as ksUI.bindActions does. Escape is `press("Cancel")` and `press("Menu")`. */
+    const press = function (nav, action) {
+        let moved = true;
+
+        window.__actionListeners.forEach(function (fn) { fn({ action: "InputAction_UI_" + action }); });
+
+        if (action === "Up" || action === "Down") {
+            moved = nav.lib.move(action.toLowerCase());
+        } else if (action === "Confirm") {
+            moved = nav.lib.enter();
+        }
+
+        window.dispatchEvent(new CustomEvent("ui.action", { detail: action.toLowerCase() }));
+
+        if ((action === "Up" || action === "Down" || action === "Confirm") && !moved) { nav.lib.focus(); }
+
+        return moved;
+    };
+
+    /** A page with the game's navigation and a section of its own, as the game's pages have; `body(nav, el)` with el(id). */
+    const withPage = function (markup, body) {
+        const had = window.SpatialNavigation;
+        const nav = makeNavigation();
+
+        stage.innerHTML = markup;
+        window.SpatialNavigation = nav.lib;
+        nav.lib.add("KS-PAGE", { selector: ".focusable", enterTo: "last-focused", defaultElement: ".defaultfocus" });
+        nav.lib.makeFocusable();
+        nav.calls.length = 0;
+        captured.length = 0;
+        clearedTimers.length = 0;
+        window.setTimeout = function (fn, ms) { captured.push({ fn: fn, ms: ms, id: 5000 + captured.length }); return 5000 + captured.length - 1; };
+        // a timer that was called off still "fires" when a case calls its function: the module's own guards are what is under test
+        window.clearTimeout = function (id) { clearedTimers.push(id); };
+        try {
+            body(nav, function (id) { return document.getElementById(id); });
+        } finally {
+            // every case's sections are left by the app's name, as the loader leaves a stopped app's
+            N.names().slice().forEach(function (name) { N.leaveOwner(name.split(".")[1]); });
+            press(nav, "Down");     // and a menu action ends whatever moment a taken Back had begun
+            window.setTimeout = realSetTimeout;
+            window.clearTimeout = realClearTimeout;
+            Date.now = realNow;
+            window.SpatialNavigation = had;
+            stage.innerHTML = "";
+
+            if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); }
+        }
+    };
+    const at = function () { return (document.activeElement && document.activeElement.id) || "-"; };
+    const logged = function (text) { return window.__log.filter(function (line) { return line.indexOf(text) >= 0; }).length; };
+    const MINE = "<div id='mine'><div class='mine' id='a'></div><div class='mine' id='b'></div><div class='mine' id='c'></div></div>"
+        + "<div id='theirs'><div class='focusable' id='s1'></div><div class='focusable' id='s2'></div></div>";
+
+    t("nav: what the part offers; without the game's navigation, or without a name and a selector, nothing is made and nothing throws", function () {
+        eq(Object.keys(N).sort().join(","), "RESTRICTIONS,SECTION_PREFIX,available,leaveOwner,names,section");
+        eq(N.SECTION_PREFIX, "aceuiapploader."); eq(N.RESTRICTIONS.join(","), "self-first,self-only,none");
+
+        const had = window.SpatialNavigation;
+
+        window.SpatialNavigation = undefined;
+        try {
+            eq(N.available(), false);
+            // a section made where the game's navigation is not: kept, harmless, and every call answers no
+            const screen = N.section("lonely", { selector: "#nowhere .x" });
+
+            eq(screen.name, "aceuiapploader.lonely"); eq(screen.held(), false); eq(screen.focus(), false); eq(screen.refresh(), false);
+            eq(N.names().join(","), "aceuiapploader.lonely");
+            eq(screen.leave(), true); eq(N.names().length, 0);
+        } finally { window.SpatialNavigation = had; }
+
+        const before = logged("[nav] a section needs its app's name and a selector");
+
+        const refused = [];
+
+        [[undefined, { selector: ".x" }], ["", { selector: ".x" }], [7, { selector: ".x" }], ["app"], ["app", null], ["app", {}], ["app", { selector: "" }], ["app", { selector: 5 }]].forEach(function (args, i) {
+            let handle = null;
+            let thrown = null;
+
+            try { handle = N.section.apply(null, args); } catch (e) { thrown = e; }
+            eq(thrown, null, "arguments " + i + " did not throw");
+            refused.push(handle);
+            eq(handle.name, ""); eq(handle.focus(), false); eq(handle.refresh(), false); eq(handle.leave(), false); eq(handle.held(), false);
+        });
+        eq(logged("[nav] a section needs its app's name and a selector"), before + 8, "each said in the log");
+        eq(N.names().length, 0, "and none of them is a section");
+        ok(refused[0] !== refused[1], "each gets a handle of its own: nobody can change another's");
+        // what the part offers cannot be changed for everybody by one app
+        N.RESTRICTIONS.push("anything");
+        withPage(MINE, function (nav) {
+            N.section("meddler", { selector: "#mine .mine", restrict: "anything" });
+            eq(nav.sections["aceuiapploader.meddler"].restrict, "self-first", "the list an app can reach is a copy");
+        });
+        N.RESTRICTIONS.pop();
+    });
+
+    t("nav.section: a selector the engine does not take, or an id with a dot in it, never reaches the game's navigation", function () {
+        withPage(MINE, function (nav, el) {
+            const before = logged("is not a selector this engine takes: nothing made");
+            const bad = N.section("badapp", { selector: "#mine [[" });
+
+            eq(bad.name, ""); eq(bad.focus(), false);
+            eq(Object.keys(nav.sections).join(","), "KS-PAGE", "the game's library was never handed it");
+            eq(logged("[nav] badapp: \"#mine [[\" is not a selector this engine takes: nothing made"), before + 1);
+            // and the game's own menus still work: the library asks every section's selector of the element it moves from
+            nav.lib.focus(el("s1"));
+            eq(press(nav, "Down"), true); eq(at(), "s2");
+
+            eq(N.section("dotted", { selector: "#mine .mine", id: "a.b" }).name, "", "an id with a dot could be taken for another app's section");
+            eq(logged("[nav] dotted: a section's id has no \".\" in it: nothing made"), 1);
+            // a default element that is no selector is left out, the section is still made
+            N.section("half", { selector: "#mine .mine", defaultElement: "#mine [[" });
+            eq(nav.sections["aceuiapploader.half"].defaultElement, undefined);
+            eq(N.names().join(","), "aceuiapploader.half");
+        });
+    });
+
+    t("nav.section: the section the game's navigation is given, under a name of the loader's, and taken away again by leave", function () {
+        withPage(MINE, function (nav, el) {
+            eq(N.available(), true);
+            const screen = N.section("myapp", { selector: "#mine .mine" });
+
+            eq(screen.name, "aceuiapploader.myapp");
+            eq(JSON.stringify(nav.sections["aceuiapploader.myapp"]), JSON.stringify({ selector: "#mine .mine", restrict: "self-first", enterTo: "last-focused" }),
+                "self-first unless told, and entered where the focus last was, as the game's own sections are");
+            eq(el("a").getAttribute("tabindex"), "-1", "its elements can take focus");
+            eq(screen.held(), true); eq(N.names().join(","), "aceuiapploader.myapp");
+            eq(nav.calls.join(" | "), "add aceuiapploader.myapp");
+
+            eq(screen.leave(), true);
+            eq(nav.sections["aceuiapploader.myapp"], undefined, "gone from the game's navigation");
+            eq(screen.held(), false); eq(N.names().length, 0);
+            eq(screen.leave(), false, "a second leave has nothing to do");
+            eq(screen.focus(el("a")), false, "and a section that was left focuses nothing"); eq(screen.refresh(), false);
+            eq(captured.length, 0, "nor does it try again later");
+        });
+    });
+
+    t("nav.section: restrict, a default element and a second name; the same name again replaces the section before", function () {
+        withPage(MINE, function (nav) {
+            N.section("myapp", { selector: "#mine .mine", restrict: "self-only", defaultElement: "#a", id: "picker" });
+            eq(JSON.stringify(nav.sections["aceuiapploader.myapp.picker"]), JSON.stringify({ selector: "#mine .mine", restrict: "self-only", enterTo: "last-focused", defaultElement: "#a" }));
+            ["sideways", 5, null, "SELF-ONLY"].forEach(function (odd, i) {
+                N.section("odd" + i, { selector: "#mine .mine", restrict: odd });
+                eq(nav.sections["aceuiapploader.odd" + i].restrict, "self-first", "a restrict that is not one of the three is the default");
+            });
+            eq(N.section("none", { selector: "#mine .mine", restrict: "none" }).held(), true);
+            eq(nav.sections["aceuiapploader.none"].restrict, "none");
+
+            // the same name again
+            nav.calls.length = 0;
+            const first = N.section("twice", { selector: "#mine .mine" });
+            const second = N.section("twice", { selector: "#mine #b", restrict: "self-only" });
+
+            eq(nav.calls.join(" | "), "add aceuiapploader.twice | remove aceuiapploader.twice | add aceuiapploader.twice");
+            eq(nav.sections["aceuiapploader.twice"].selector, "#mine #b");
+            eq(N.names().filter(function (n) { return n === "aceuiapploader.twice"; }).length, 1, "one section of that name");
+            eq(first.leave(), false, "the one before was left when it was replaced"); eq(second.held(), true);
+        });
+    });
+
+    t("nav: focus takes at once where it can, tries again for a moment where the page is not ready, and gives up", function () {
+        withPage(MINE, function (nav, el) {
+            const screen = N.section("myapp", { selector: "#mine .mine", restrict: "self-only" });
+
+            eq(screen.focus(el("b")), true); eq(at(), "b"); eq(captured.length, 0, "focused at once: nothing more to try");
+            eq(screen.focus("#mine #c"), true, "by a selector"); eq(at(), "c");
+            el("a").focus();
+            eq(screen.focus(), true, "with nothing: the section, at the element it last had"); eq(at(), "c");
+            // only its own elements: not the game's, not another app's, not a word that is no element
+            eq(screen.focus(el("s1")), false); eq(screen.focus("#theirs .focusable"), false); eq(screen.focus("#nothing"), false); eq(screen.focus(true), false);
+            eq(at(), "c", "the focus stayed where it was"); eq(captured.length, 0, "and nothing is tried again for a target that is not the section's");
+
+            // a page that has not laid the element out yet
+            document.activeElement.blur();
+            nav.ready = false;
+            eq(screen.focus(el("a")), false, "not now");
+            eq(captured.length, 1); eq(captured[0].ms, 50);
+            captured[0].fn();
+            eq(at(), "-"); eq(captured.length, 2, "still not: again");
+            nav.ready = true;
+            captured[1].fn();
+            eq(at(), "a", "the moment it can be"); eq(captured.length, 2, "and then no more tries");
+
+            // one that never becomes ready: forty tries in all, then it stops
+            document.activeElement.blur();
+            nav.ready = false;
+            captured.length = 0;
+            eq(screen.focus(el("b")), false);
+            let tries = 0;
+            while (tries < captured.length && tries < 100) { captured[tries].fn(); tries += 1; }
+            eq(tries, 40, "forty tries, 50 ms apart: two seconds"); eq(at(), "-");
+
+            // asking again starts afresh and calls the tries before off; leaving calls them off too
+            captured.length = 0; clearedTimers.length = 0;
+            screen.focus(el("a"));
+            screen.focus(el("b"));
+            eq(clearedTimers.indexOf(captured[0].id) >= 0, true, "the first chain of tries was called off");
+            nav.ready = true;
+            captured[0].fn();
+            eq(at(), "-", "and its timer, were it to fire all the same, focuses nothing");
+
+            // the player uses the menu controls: no more tries at a focus they have moved on from
+            nav.ready = false;
+            press(nav, "Down");
+            nav.ready = true;
+            eq(clearedTimers.indexOf(captured[1].id) >= 0, true, "called off by the action");
+            captured[1].fn();
+            eq(at(), "-", "and it focuses nothing later");
+
+            // leaving calls the tries off too
+            nav.ready = false; captured.length = 0;
+            screen.focus(el("a"));
+            nav.ready = true;
+            screen.leave();
+            eq(clearedTimers.indexOf(captured[0].id) >= 0, true, "leave calls the tries off");
+            captured[0].fn();
+            eq(at(), "-");
+
+            // a library whose focus throws: said once, and not asked forty times
+            const before = logged("[nav] aceuiapploader.thrower: focus failed: Error: no focus today");
+            const thrower = N.section("thrower", { selector: "#mine .mine" });
+            const realFocus = nav.lib.focus;
+            nav.lib.focus = function () { throw new Error("no focus today"); };
+            captured.length = 0;
+            eq(thrower.focus(el("a")), false); eq(thrower.focus(el("b")), false);
+            eq(captured.length, 0, "no tries are started");
+            eq(logged("[nav] aceuiapploader.thrower: focus failed: Error: no focus today"), before + 1);
+            nav.lib.focus = realFocus;
+        });
+    });
+
+    t("nav: moves stay in a section restricted to itself, edge presses included; a self-first section is left when nothing is that way", function () {
+        withPage(MINE, function (nav, el) {
+            let screen = N.section("myapp", { selector: "#mine .mine", restrict: "self-only", defaultElement: "#a" });
+
+            screen.focus(el("b"));
+            press(nav, "Down"); eq(at(), "c");
+            press(nav, "Down");
+            eq(at(), "c", "a press at the edge stays where it is, though the section has a default element: the game then focuses 'the section'");
+            press(nav, "Up"); press(nav, "Up"); press(nav, "Up");
+            eq(at(), "a", "and at the top");
+            screen.leave();
+
+            screen = N.section("myapp", { selector: "#mine .mine" });
+            screen.focus(el("c"));
+            press(nav, "Down");
+            eq(at(), "s1", "self-first: on into the game's own elements");
+            press(nav, "Up");
+            eq(at(), "c", "and back");
+        });
+    });
+
+    t("nav: Confirm presses an ordinary element of a section once; one of the game's components answers for itself; onConfirm takes its place", function () {
+        withPage(MINE + "<div id='two'><ks-btnbasic class='two' id='k'></ks-btnbasic><div class='two' id='p'></div></div>", function (nav, el) {
+            const clicks = { c: 0, k: 0, p: 0, s1: 0 };
+
+            ["c", "k", "p", "s1"].forEach(function (id) { el(id).addEventListener("click", function () { clicks[id] += 1; }); });
+            const screen = N.section("myapp", { selector: "#mine .mine", restrict: "self-only" });
+
+            screen.focus(el("c"));
+            press(nav, "Confirm");
+            eq(clicks.c, 1, "pressed, once");
+            // an element that is no section's of ours: Confirm on it is none of the loader's business
+            nav.lib.focus(el("s1"));
+            press(nav, "Confirm");
+            eq(clicks.s1, 0);
+
+            // one of the game's components in a section: it listens for the event itself, and is not pressed a second time
+            const other = N.section("myapp", { selector: "#two .two", id: "two" });
+            other.focus(el("k"));
+            press(nav, "Confirm");
+            eq(clicks.k, 0, "left to the component");
+            other.focus(el("p"));
+            press(nav, "Confirm");
+            eq(clicks.p, 1, "the plain element beside it is pressed");
+
+            // a disabled element is not pressed
+            el("c").setAttribute("disabled", "");
+            screen.focus(el("c")); el("c").focus();
+            nav.lib.enter();
+            eq(clicks.c, 1);
+            el("c").removeAttribute("disabled");
+
+            // onConfirm in place of the press
+            const told = [];
+            const own = N.section("myapp", { selector: "#mine .mine", onConfirm: function (element) { told.push(element.id); } });
+            own.focus(el("b"));
+            press(nav, "Confirm");
+            let bClicks = 0;
+            el("b").addEventListener("click", function () { bClicks += 1; });
+            press(nav, "Confirm");
+            eq(told.join(","), "b,b"); eq(bClicks, 0, "and no press was sent");
+            // onConfirm is not called for one of the game's components either: it answers for itself
+            const kTold = [];
+            N.section("myapp", { selector: "#two .two", id: "two", onConfirm: function (element) { kTold.push(element.id); } }).focus(el("k"));
+            press(nav, "Confirm");
+            eq(kTold.join(","), "");
+            own.leave();
+            const before = logged("[nav] aceuiapploader.thrower onConfirm");
+            N.section("thrower", { selector: "#mine .mine", onConfirm: function () { throw new Error("my mistake"); } }).focus(el("a"));
+            press(nav, "Confirm");
+            eq(logged("[nav] aceuiapploader.thrower onConfirm"), before + 1, "a handler that throws is said in the log, not passed on");
+        });
+    });
+
+    t("nav: Back goes to the newest section that wants it, before the page; taken, the page hears neither it nor the Menu an Escape sends with it", function () {
+        withPage(MINE, function (nav) {
+            const page = [];
+            const order = [];
+            const pageListener = function (e) { page.push(e.detail); };
+            let now = 1000000;
+            let olderTakes = true;
+            let newerTakes = false;
+
+            Date.now = function () { return now; };
+            // the game's page, whose listener was added after the loader's
+            window.addEventListener("ui.action", pageListener);
+            try {
+                // no section: nothing is touched
+                press(nav, "Cancel"); press(nav, "Menu");
+                eq(page.join(","), "cancel,menu");
+                page.length = 0;
+
+                N.section("older", { selector: "#mine .mine", onCancel: function () { order.push("older"); return olderTakes; } });
+                N.section("quiet", { selector: "#mine #b", id: "q" });
+                N.section("newer", { selector: "#mine #c", onCancel: function () { order.push("newer"); return newerTakes; } });
+
+                // the newest first; it lets it pass, the older one takes it
+                press(nav, "Cancel"); press(nav, "Menu");
+                eq(order.join(","), "newer,older");
+                eq(page.join(","), "", "Escape closed the app's screen and nothing more: the page heard neither half");
+
+                // a Menu on its own, a moment later, is the game's
+                now += 51;
+                press(nav, "Menu");
+                eq(page.join(","), "menu");
+                page.length = 0; order.length = 0;
+
+                // taken, and the Menu comes late (not the same Escape): the page hears the Menu
+                press(nav, "Cancel");
+                now += 51;
+                press(nav, "Menu");
+                eq(page.join(","), "menu");
+                page.length = 0; order.length = 0;
+
+                // taken, then another action, then a Menu inside the moment: that Menu is not the Escape's
+                press(nav, "Cancel"); press(nav, "Down"); press(nav, "Menu");
+                eq(page.join(","), "down,menu");
+                page.length = 0; order.length = 0;
+
+                // taken, and the clock is then put back: a Menu at any later time is still the game's
+                press(nav, "Cancel"); now -= 5000; press(nav, "Menu");
+                eq(page.join(","), "menu");
+                now += 6000; page.length = 0; order.length = 0;
+
+                // taken, a Menu within the moment is kept back, and only that one
+                press(nav, "Cancel"); now += 50; press(nav, "Menu"); press(nav, "Menu");
+                eq(page.join(","), "menu", "one Menu goes with one Back");
+                page.length = 0; order.length = 0;
+
+                // the newest takes it: the older is not asked
+                newerTakes = true;
+                press(nav, "Cancel");
+                eq(order.join(","), "newer"); eq(page.join(","), "");
+                order.length = 0; now += 1000;
+
+                // nobody takes it: the page hears it, and the Menu with it
+                newerTakes = false; olderTakes = false;
+                press(nav, "Cancel"); press(nav, "Menu");
+                eq(order.join(","), "newer,older"); eq(page.join(","), "cancel,menu");
+                page.length = 0; order.length = 0;
+
+                // only true takes it; a handler that throws takes nothing and is said in the log
+                const before = logged("[nav] aceuiapploader.thrower onCancel failed: Error: my mistake");
+                N.section("truthy", { selector: "#mine #a", id: "t", onCancel: function () { order.push("truthy"); return 1; } });
+                N.section("thrower", { selector: "#mine #a", onCancel: function () { order.push("thrower"); throw new Error("my mistake"); } });
+                press(nav, "Cancel");
+                eq(order.join(","), "thrower,truthy,newer,older"); eq(page.join(","), "cancel");
+                eq(logged("[nav] aceuiapploader.thrower onCancel failed: Error: my mistake"), before + 1);
+                page.length = 0;
+
+                // other actions are never touched
+                press(nav, "Down"); press(nav, "Confirm");
+                eq(page.join(","), "down,confirm");
+            } finally { window.removeEventListener("ui.action", pageListener); }
+        });
+    });
+
+    t("nav: a section the game cleared away is put back before the game acts on the next action, and said once in the log", function () {
+        withPage(MINE, function (nav, el) {
+            const screen = N.section("myapp", { selector: "#mine .mine", restrict: "self-only" });
+            const before = logged("[nav] aceuiapploader.myapp: put back, the game's navigation no longer had it");
+
+            screen.focus(el("b"));
+            // what the game does on some page changes: every section gone, then its own again
+            nav.lib.clear();
+            nav.lib.add("KS-PAGE", { selector: ".focusable", enterTo: "last-focused" });
+            eq(screen.held(), false);
+            press(nav, "Down");
+            eq(screen.held(), true, "back in place");
+            eq(at(), "c", "and the very press that found it gone moved inside it");
+            eq(logged("[nav] aceuiapploader.myapp: put back, the game's navigation no longer had it"), before + 1);
+            press(nav, "Up");
+            eq(logged("[nav] aceuiapploader.myapp: put back, the game's navigation no longer had it"), before + 1, "nothing to say while it is there");
+
+            // refresh does it too, and makes elements added since able to take focus
+            nav.lib.clear();
+            const added = document.createElement("div");
+            added.className = "mine"; added.id = "d"; el("mine").appendChild(added);
+            eq(screen.refresh(), true); eq(screen.held(), true); eq(added.getAttribute("tabindex"), "-1");
+
+            // a library that cannot say what it holds: a second add is refused, and that means it is there
+            nav.lib.getSections = undefined;
+            const blind = N.section("blind", { selector: "#mine #a" });
+            eq(blind.held(), true, "it cannot be asked: what the attempt to put it there came to");
+            eq(blind.refresh(), true, "a second add is refused, which means it is there: nothing is logged as failed");
+            eq(logged("[nav] aceuiapploader.blind: the game's navigation did not take the section"), 0);
+        });
+    });
+
+    t("nav: a library that refuses a section is said once in the log, and the handle answers no", function () {
+        withPage(MINE, function (nav) {
+            nav.lib.add = function () { throw new Error("no more sections"); };
+            const screen = N.section("refused", { selector: "#mine .mine" });
+
+            eq(screen.held(), false); eq(screen.focus(), false); eq(screen.refresh(), false);
+            eq(logged("[nav] aceuiapploader.refused: the game's navigation did not take the section: Error: no more sections"), 1);
+            eq(captured.length, 1, "focus still tries again, in case it is taken later");
+            eq(N.names().join(","), "aceuiapploader.refused");
+        });
+    });
+
+    t("nav: an element with the game's own class belongs to the game's section, so restrict does not hold for it: said once", function () {
+        withPage("<div id='mine'><div class='mine' id='a'></div><div class='mine focusable' id='b'></div><div class='mine' id='c'></div></div><div class='focusable' id='s1'></div>", function (nav, el) {
+            const text = "[nav] aceuiapploader.mixed: 1 of its elements have the class \"focusable\", which puts them in the game's own section";
+            const before = logged(text);
+            const screen = N.section("mixed", { selector: "#mine .mine", restrict: "self-only" });
+
+            eq(logged(text), before + 1);
+            screen.refresh(); press(nav, "Down");
+            eq(logged(text), before + 1, "once a section");
+            // and it is so: from that element a move leaves the section that was to keep it
+            nav.lib.focus(el("b"));
+            press(nav, "Down"); press(nav, "Down");
+            eq(at(), "s1");
+
+            // a section whose elements do not have it says nothing
+            N.section("clean", { selector: "#mine #a" });
+            eq(logged("[nav] aceuiapploader.clean:"), 0);
+        });
+    });
+
+    t("nav: an engine that cannot say whether an element matches a selector is asked another way", function () {
+        withPage(MINE, function (nav, el) {
+            let clicks = 0;
+            const real = Element.prototype.matches;
+            const c = el("c");
+
+            c.addEventListener("click", function () { clicks += 1; });
+            N.section("myapp", { selector: "#mine .mine", restrict: "self-only" }).focus(c);
+            // only the loader's own asking is taken away: the stand-in for the game's library keeps its own
+            c.matches = undefined; c.webkitMatchesSelector = undefined; c.msMatchesSelector = undefined;
+            c.dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+            eq(clicks, 1, "found by looking the selector up in the document");
+            el("s1").matches = undefined; el("s1").webkitMatchesSelector = undefined; el("s1").msMatchesSelector = undefined;
+            el("s1").dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+            eq(clicks, 1, "and an element of no section of ours is still nobody's");
+            ok(real === Element.prototype.matches, "(the engine's own way of asking was not touched, only these two elements')");
+            // the stand-in for the game's library asks the same way: give the elements their own back before it is used again
+            delete c.matches; delete c.webkitMatchesSelector; delete c.msMatchesSelector;
+            delete el("s1").matches; delete el("s1").webkitMatchesSelector; delete el("s1").msMatchesSelector;
+        });
+    });
+
+    t("nav: Confirm is answered for the section an element belongs to by the library's own rule, the first that matches", function () {
+        withPage("<div id='mine'><div class='mine' id='a'></div><div class='mine focusable' id='g'></div></div><div id='other'><div class='theirs' id='o'></div></div><div class='focusable' id='s1'></div>", function (nav, el) {
+            const clicks = { a: 0, g: 0, o: 0 };
+            const told = [];
+
+            ["a", "g", "o"].forEach(function (id) { el(id).addEventListener("click", function () { clicks[id] += 1; }); });
+            // another app's section, which answers Confirm itself, as an app that did this by hand does
+            N.section("otherapp", { selector: "#other .theirs", onConfirm: function (element) { told.push("other:" + element.id); } });
+            // a later section whose selector is too wide and matches that app's element as well
+            N.section("greedy", { selector: "#stage div", onConfirm: function (element) { told.push("greedy:" + element.id); } });
+
+            nav.lib.focus(el("o"));
+            press(nav, "Confirm");
+            eq(told.join(","), "other:o", "the element is the first section's: the wide one is not asked, and nothing is pressed");
+            eq(clicks.o, 0);
+
+            // an element with the game's own class is the game's section's: not this part's to answer
+            nav.lib.focus(el("g"));
+            press(nav, "Confirm");
+            eq(clicks.g, 0); eq(told.join(","), "other:o");
+
+            // what only the wide section matches is its own
+            nav.lib.focus(el("a"));
+            press(nav, "Confirm");
+            eq(told.join(","), "other:o,greedy:a");
+        });
+    });
+
+    t("nav: a Back handler may leave sections, its own included; an Escape whose Back closed the screen still does nothing more", function () {
+        withPage(MINE, function (nav) {
+            const page = [];
+            const asked = [];
+            const pageListener = function (e) { page.push(e.detail); };
+            let first = null, second = null, third = null;
+
+            window.addEventListener("ui.action", pageListener);
+            try {
+                // the ordinary screen: Back closes it, which leaves its section, and takes the Back
+                first = N.section("closer", { selector: "#mine .mine", onCancel: function () { asked.push("closer"); first.leave(); return true; } });
+                press(nav, "Cancel"); press(nav, "Menu");
+                eq(asked.join(","), "closer"); eq(page.join(","), "", "the Menu half is kept back though no section is left by then");
+                eq(N.names().length, 0);
+                press(nav, "Cancel"); press(nav, "Menu");
+                eq(page.join(","), "cancel,menu", "and the next Escape is the game's");
+                page.length = 0; asked.length = 0;
+
+                // a handler that leaves the sections before it, and takes nothing: each is asked once at most, and nothing throws
+                first = N.section("one", { selector: "#mine #a", onCancel: function () { asked.push("one"); return false; } });
+                second = N.section("two", { selector: "#mine #b", onCancel: function () { asked.push("two"); return false; } });
+                third = N.section("three", { selector: "#mine #c", onCancel: function () { asked.push("three"); first.leave(); second.leave(); third.leave(); return false; } });
+                let thrown = null;
+                try { press(nav, "Cancel"); } catch (e) { thrown = e; }
+                eq(thrown, null);
+                eq(asked.join(","), "three", "the sections it left are not asked, and it is not asked twice");
+                eq(page.join(","), "cancel");
+            } finally { window.removeEventListener("ui.action", pageListener); }
+        });
+    });
+
+    t("nav: the loader leaves a stopped app's sections; elements the library gives no tabindex get one; a blind library is believed", function () {
+        withPage("<div id='mine'><button class='mine' id='btn'></button><div class='mine' id='a'></div></div>", function (nav, el) {
+            let asked = 0;
+
+            N.section("stopped", { selector: "#mine .mine", onCancel: function () { asked += 1; return true; } });
+            N.section("stopped", { selector: "#mine #a", id: "second" });
+            N.section("other", { selector: "#mine #btn" });
+            eq(N.leaveOwner("stopped"), 2, "both of its sections");
+            eq(N.names().join(","), "aceuiapploader.other", "and nobody else's");
+            eq(nav.sections["aceuiapploader.stopped"], undefined); eq(nav.sections["aceuiapploader.stopped.second"], undefined);
+            press(nav, "Cancel");
+            eq(asked, 0, "a section that was left takes no Back");
+            eq(N.leaveOwner("stopped"), 0); eq(N.leaveOwner("nobody"), 0);
+
+            // the game's library leaves buttons, links and inputs without a tabindex, and focuses only what has one
+            el("btn").removeAttribute("tabindex"); el("a").removeAttribute("tabindex");
+            N.section("buttons", { selector: "#mine .mine" });
+            eq(el("btn").getAttribute("tabindex"), "-1"); eq(el("a").getAttribute("tabindex"), "-1");
+            el("a").setAttribute("tabindex", "0");
+            N.section("buttons", { selector: "#mine .mine" });
+            eq(el("a").getAttribute("tabindex"), "0", "one that has a tabindex keeps it");
+        });
+    });
+
+    H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+}());
+</script>
+</body>
+</html>

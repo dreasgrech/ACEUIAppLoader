@@ -6418,6 +6418,44 @@ document.addEventListener("DOMContentLoaded", function () {
             ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(entry), 1);
         });
 
+        t("loader: stopping an app leaves the navigation sections made under its name, whatever its detach forgot", function () {
+            const N = ACEUIAppLoader.nav;
+            const root = document.createElement("div");
+            root.id = "navleft"; root.setAttribute("data-app", "navleft");
+            document.getElementById("center").appendChild(root);
+
+            const entry = { name: "navleft", info: { title: "Nav left" }, status: "loaded" };
+            const other = N.section("someoneelse", { selector: "#navleft" });
+
+            ACEUIAppLoader.loader.apps.push(entry);
+            // an app that makes two sections and whose detach throws before it gets to leaving them
+            entry.attach = function () {
+                N.section("navleft", { selector: "#navleft", onCancel: function () { return true; } });
+                N.section("navleft", { selector: "#navleft", id: "second" });
+
+                return {};
+            };
+            entry.detach = function () { throw new Error("forgot"); };
+            try {
+                eq(ACEUIAppLoader.loader.activate("navleft"), true);
+                eq(N.names().join(","), "aceuiapploader.someoneelse,aceuiapploader.navleft,aceuiapploader.navleft.second");
+                eq(ACEUIAppLoader.loader.deactivate("navleft"), true, "stopped");
+                eq(N.names().join(","), "aceuiapploader.someoneelse", "its sections are gone, and nobody else's");
+                // so its Back handler, which takes every Back, is no longer asked
+                let pageHeard = 0;
+                const page = function (e) { if (e.detail === "cancel") { pageHeard += 1; } };
+                window.addEventListener("ui.action", page);
+                window.dispatchEvent(new CustomEvent("ui.action", { detail: "cancel" }));
+                window.removeEventListener("ui.action", page);
+                eq(pageHeard, 1, "Back reaches the page again");
+            } finally {
+                other.leave();
+                N.leaveOwner("navleft");
+                root.remove();
+                ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(entry), 1);
+            }
+        });
+
         t("drawer: an app whose attach returns nothing can still be stopped and started again", function () {
             const d = ACEUIAppLoader.drawer;
             /* The loader took "attach returned something" as "running": an app returning nothing

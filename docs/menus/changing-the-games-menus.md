@@ -51,4 +51,5 @@ The game's stylesheets use fixed colours, not variables. A colour theme has to o
 - [The game's own controls](the-games-own-controls.md): buttons, sliders and toggles in the game's style
 - [A section on the UI APPS tab](a-section-on-the-ui-apps-tab.md)
 - [How the game's menus are built](how-the-games-menus-are-built.md)
+- [Joining the game's navigation](../guides/joining-the-games-navigation.md): for a screen of your own on a menu page
 - [pages reference](../reference/pages-reference.md)

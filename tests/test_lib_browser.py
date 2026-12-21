@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import headless  # noqa: E402
 
 HARNESS = os.path.join(ROOT, "tests", "lib", "harness.html")
-MIN_CASES = 323
+MIN_CASES = 324
 # the library loading on a fresh page, twice over: after Escape and resume (localStorage full,
 # no HUD store yet) and after a game restart (localStorage empty, the HUD store arriving later);
 # module state is per page, so these cannot be played inside the one big harness
@@ -32,11 +32,14 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 37
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 32
+CONTRACT_MIN_CASES = 33
 # ACEUIAppLoader.game (asking the game and waiting for its answer) and dom.press: the request answers with a
 # promise, so its cases need a page that can wait between steps, with time in the page's own hands
 GAME = os.path.join(ROOT, "tests", "lib", "game.html")
 GAME_MIN_CASES = 33
+# an app's own screen in the game's pad and keyboard navigation
+NAV = os.path.join(ROOT, "tests", "lib", "nav.html")
+NAV_MIN_CASES = 15
 # the game's storage: when it is loaded, what it will keep, and persist.updateStore
 STORE = os.path.join(ROOT, "tests", "lib", "store.html")
 STORE_MIN_CASES = 11
@@ -77,6 +80,9 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_asking_the_game_and_pressing_its_controls(self):
         headless.check_harness(self, GAME, GAME_MIN_CASES)
+
+    def test_an_apps_screen_joins_the_games_navigation(self):
+        headless.check_harness(self, NAV, NAV_MIN_CASES)
 
     def test_the_games_storage_is_read_and_changed_safely(self):
         headless.check_harness(self, STORE, STORE_MIN_CASES)

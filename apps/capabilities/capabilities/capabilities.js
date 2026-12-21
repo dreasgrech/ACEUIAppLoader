@@ -1539,8 +1539,19 @@ const CapabilitiesProbe = (function () {
 
             if (stopping) { e.stopImmediatePropagation(); }
         };
+        // the other way round: a plain listener added FIRST that stops the event, and one added after it
+        const early = function (e) {
+            if (!e || e.detail !== PROBE_ACTION) { return; }
+
+            heard.push("early");
+            e.stopImmediatePropagation();
+        };
+        const late = function (e) {
+            if (e && e.detail === PROBE_ACTION) { heard.push("late"); }
+        };
         let order = "";
         let stopped = "";
+        let earlyStops = "";
 
         try {
             window.addEventListener(UI_ACTION_EVENT, plain);
@@ -1551,19 +1562,31 @@ const CapabilitiesProbe = (function () {
             stopping = true;
             window.dispatchEvent(new CustomEvent(UI_ACTION_EVENT, { detail: PROBE_ACTION }));
             stopped = heard.join(",");
+            window.removeEventListener(UI_ACTION_EVENT, plain);
+            window.removeEventListener(UI_ACTION_EVENT, capture, true);
+            heard.length = 0;
+            window.addEventListener(UI_ACTION_EVENT, early);
+            window.addEventListener(UI_ACTION_EVENT, late);
+            window.dispatchEvent(new CustomEvent(UI_ACTION_EVENT, { detail: PROBE_ACTION }));
+            earlyStops = heard.join(",");
         } catch (e) {
             return { status: NO, detail: "threw: " + (e && e.message || e) };
         } finally {
             window.removeEventListener(UI_ACTION_EVENT, plain);
             window.removeEventListener(UI_ACTION_EVENT, capture, true);
+            window.removeEventListener(UI_ACTION_EVENT, early);
+            window.removeEventListener(UI_ACTION_EVENT, late);
         }
 
         const first = order === "capture,plain";
         const blocks = stopped === "capture";
+        const earlier = earlyStops === "early";
         const detail = "a capture listener added later heard the action " + (first ? "BEFORE" : order === "plain,capture" ? "AFTER" : "(" + (order || "nothing") + ") against")
-            + " a plain listener added earlier; stopping the event in it " + (blocks ? "kept it from the plain one" : "did not keep it from the plain one (" + (stopped || "nothing") + ")");
+            + " a plain listener added earlier; stopping the event in it " + (blocks ? "kept it from the plain one" : "did not keep it from the plain one (" + (stopped || "nothing") + ")")
+            + "; a listener added FIRST that stops the event " + (earlier ? "keeps it from one added after it" : "does NOT keep it from one added after it (" + (earlyStops || "nothing") + ")");
 
-        return { status: first && blocks ? YES : PARTIAL, detail: detail };
+        // yes when either way gives an app Back first: by capture, or by being added first (as the loader's own listener is)
+        return { status: (first && blocks) || earlier ? YES : PARTIAL, detail: detail };
     };
 
     /**
@@ -1597,6 +1620,8 @@ const CapabilitiesProbe = (function () {
         for (i = 0; i < NAV_ITEMS; i += 1) {
             items.push(document.createElement("div"));
             items[i].className = CLASS.navItem;
+            // the game draws its focus box round whatever its navigation focuses: not round these
+            items[i].setAttribute("no-extra-indicator", "");
             box.appendChild(items[i]);
         }
 
@@ -2452,6 +2477,7 @@ const CapabilitiesProbe = (function () {
         ] },
         { cat: "DOM & observers", checks: [
             p("MutationObserver", "MutationObserver"),
+            p("Element.matches", "Element.prototype.matches"),
             p("ResizeObserver", "ResizeObserver"),
             p("IntersectionObserver", "IntersectionObserver"),
             p("DOMParser", "DOMParser"),

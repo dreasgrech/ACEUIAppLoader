@@ -8,7 +8,7 @@ The findings themselves belong in the [`ACEGameInternals`](https://github.com/dr
 
 ## What it probes
 
-Thirteen categories, 160 checks:
+Thirteen categories, 161 checks:
 
 - **Language & engine** — WebAssembly (expected absent), `new Function`/eval, async
   functions, Promise, BigInt, Proxy, typed arrays, TextEncoder, `structuredClone`, Intl. Also how a library can keep a global: whether the engine takes a getter and setter on `window` (reads by the bare name included, and assignments that do not throw), and that a strict write to a read-only global does throw. The loader keeps its own name the first way because of the second.

@@ -1288,7 +1288,7 @@
     t("action listener order: whether a capture listener added later hears a menu action first, and can stop it", function () {
         /* Browsers differ on this very point for an event sent on window itself, which is why the row exists. So the
            row is played against a window whose "ui.action" listeners are called in an order this case chooses. */
-        const play = function (captureFirst) {
+        const play = function (captureFirst, deaf) {
             const realAdd = window.addEventListener, realRemove = window.removeEventListener, realDispatch = window.dispatchEvent;
             let listeners = [];
             let row = null;
@@ -1313,7 +1313,7 @@
                 let stopped = false;
                 const order = captureFirst ? listeners.filter(function (l) { return l.capture; }).concat(listeners.filter(function (l) { return !l.capture; })) : listeners.slice();
 
-                e.stopImmediatePropagation = function () { stopped = true; };
+                e.stopImmediatePropagation = function () { stopped = !deaf; };
                 order.forEach(function (l) { if (!stopped) { l.fn(e); } });
 
                 return true;
@@ -1327,13 +1327,22 @@
         let played = play(true);
 
         eq(played.row.status, "yes");
-        eq(played.row.detail, "a capture listener added later heard the action BEFORE a plain listener added earlier; stopping the event in it kept it from the plain one");
-        eq(played.left, 0, "both of its listeners are taken off again");
+        eq(played.row.detail, "a capture listener added later heard the action BEFORE a plain listener added earlier; stopping the event in it kept it from the plain one"
+            + "; a listener added FIRST that stops the event keeps it from one added after it");
+        eq(played.left, 0, "all four of its listeners are taken off again");
 
-        // a window on which capture means nothing: listeners in the order they were added, and stopping comes too late
+        // a window on which capture means nothing, as the game's was found: a later listener cannot stop the event for an
+        // earlier one, but one added first still can. That is a yes: it is how the loader's own listener gets Back first
         played = play(false);
+        eq(played.row.status, "yes");
+        eq(played.row.detail, "a capture listener added later heard the action AFTER a plain listener added earlier; stopping the event in it did not keep it from the plain one (plain,capture)"
+            + "; a listener added FIRST that stops the event keeps it from one added after it");
+        eq(played.left, 0);
+
+        // a window on which stopping an event does nothing at all: no way to Back first
+        played = play(false, true);
         eq(played.row.status, "partial");
-        eq(played.row.detail, "a capture listener added later heard the action AFTER a plain listener added earlier; stopping the event in it did not keep it from the plain one (plain,capture)");
+        ok(/a listener added FIRST that stops the event does NOT keep it from one added after it \(early,late\)$/.test(played.row.detail), played.row.detail);
         eq(played.left, 0);
 
         // on the real window of this browser: one of the two, and the made-up action is not counted as one of the game's

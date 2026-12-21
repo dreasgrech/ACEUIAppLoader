@@ -644,6 +644,9 @@ ACEUIAppLoader.loader = (function () {
             log("app " + name + " detach threw: " + ACEUIAppLoader.errorText(e));
         }
 
+        // whatever its detach forgot or never reached: a section left behind would go on taking Back on this page
+        if (ACEUIAppLoader.nav) { ACEUIAppLoader.nav.leaveOwner(name); }
+
         entry.instance = null;
 
         if (root) { root.removeAttribute(MOUNTED_ATTR); }

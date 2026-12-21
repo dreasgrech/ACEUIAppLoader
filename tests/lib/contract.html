@@ -127,6 +127,57 @@ document.addEventListener("DOMContentLoaded", function () {
         eq(presses, 1);
     });
 
+    t("contract: an app's own screen in the game's navigation (loader releases after 0.29.1)", function () {
+        const N = ACEUIAppLoader.nav;
+        const had = window.SpatialNavigation;
+        const held = {};
+        const box = document.createElement("div");
+        const item = document.createElement("div");
+        let backs = 0, presses = 0, pageHeard = 0;
+        const page = function (e) { if (e.detail === "cancel") { pageHeard += 1; } };
+
+        eq(typeof N.section, "function"); eq(typeof N.available, "function"); eq(typeof N.names, "function"); eq(typeof N.leaveOwner, "function");
+        eq(N.RESTRICTIONS.join(","), "self-first,self-only,none");
+        // it never throws, and always hands back a handle with the same four calls
+        [N.section(), N.section("x"), N.section("x", { selector: "" })].forEach(function (handle) {
+            eq(["focus", "refresh", "leave", "held"].map(function (name) { return typeof handle[name]; }).join(","), "function,function,function,function");
+            eq(handle.focus(), false); eq(handle.leave(), false);
+        });
+
+        box.id = "contractnav"; item.className = "contractnav-item"; box.appendChild(item); document.body.appendChild(box);
+        item.addEventListener("click", function () { presses += 1; });
+        window.SpatialNavigation = {
+            add: function (id, config) { if (held[id]) { throw new Error("has already existed"); } held[id] = config; },
+            remove: function (id) { delete held[id]; },
+            getSections: function () { return held; },
+            makeFocusable: function () { item.setAttribute("tabindex", "-1"); },
+            focus: function (target) { (target === item || typeof target === "string" ? item : target).focus(); return true; }
+        };
+        window.addEventListener("ui.action", page);
+        try {
+            const screen = N.section("contractnav", { selector: "#contractnav .contractnav-item", restrict: "self-only", onCancel: function () { backs += 1; return backs === 1; } });
+
+            eq(screen.name, "aceuiapploader.contractnav", "the section's name in the game's navigation");
+            eq(held[screen.name].selector, "#contractnav .contractnav-item"); eq(held[screen.name].restrict, "self-only");
+            eq(screen.held(), true); eq(screen.focus(item), true);
+            // Confirm on one of its elements is a press
+            item.dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+            eq(presses, 1);
+            // Back: asked first; taken, the page does not hear it; not taken, it does
+            window.dispatchEvent(new CustomEvent("ui.action", { detail: "cancel" }));
+            eq(backs, 1); eq(pageHeard, 0);
+            window.dispatchEvent(new CustomEvent("ui.action", { detail: "cancel" }));
+            eq(backs, 2); eq(pageHeard, 1);
+            eq(screen.leave(), true); eq(held[screen.name], undefined); eq(screen.leave(), false);
+            window.dispatchEvent(new CustomEvent("ui.action", { detail: "cancel" }));
+            eq(backs, 2, "and a section that was left is asked nothing");
+        } finally {
+            window.removeEventListener("ui.action", page);
+            window.SpatialNavigation = had;
+            box.remove();
+        }
+    });
+
     t("contract: changing the game's storage (loader releases after 0.29.1)", function () {
         const had = window.STORAGE;
         const map = { there: 1 };

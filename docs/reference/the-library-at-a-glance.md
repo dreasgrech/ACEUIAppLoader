@@ -14,6 +14,7 @@ One global, `ACEUIAppLoader` (also `window.ACEUIAppLoader`), with one part per s
 | `.loop` | the frame loop and fixed-rate sampling | [loop](loop-reference.md) |
 | `.shared` | what one app offers another | [shared](shared-reference.md) |
 | `.game` | asking the game something | [game](game-reference.md) |
+| `.nav` | an app's own screen in the game's pad navigation | [nav](nav-reference.md) |
 | `.pages` | changing the game's own menus | [pages](pages-reference.md) |
 | `.loader` | finding, loading and starting apps | [loader](loader-reference.md) |
 | `.uiapps` | the loader's section on the UI APPS tab | [uiapps](uiapps-reference.md) |
