@@ -1848,6 +1848,198 @@ const CapabilitiesProbe = (function () {
         });
     };
 
+    // ---- the game's storage -----------------------------------------------------------
+
+    /**
+     * The game's own key/value storage (`window.STORAGE`, kept in ui_storage.uistorage), which
+     * apps keep things in beside the game's HUD layouts and server passwords. Each page holds a
+     * copy of all of it, and every save, by anyone, sends every key. So one value that cannot
+     * be written out stops every save on the page, the HUD layout's included (read from the
+     * game's script, and tried against a copy of it, 2026-12-21). These two rows only read.
+     */
+    const STORAGE_REQUEST = "UIStorageRequestStorage";
+    const STORAGE_OK = "UIStorageCommandsResponse_OK";
+    const STORAGE_NAMES_SHOWN = 6;
+    const STORAGE_WALK_MAX = 20000;
+    const BIG_LOOKALIKE = /^\d+n$/;
+
+    /** The game's storage on this page, or null when there is none of the shape these rows read. */
+    const gameStorage = function () {
+        const store = window.STORAGE;
+
+        return store && typeof store.get === "function" && store.keys && typeof store.keys[Symbol.iterator] === "function" ? store : null;
+    };
+
+    /** A value as the game's script writes it out: JSON, with a BigInt as its digits and an "n". */
+    const storageText = function (value) {
+        return JSON.stringify(value, function (key, inner) { return typeof inner === "bigint" ? inner.toString() + "n" : inner; });
+    };
+
+    /** How many text values inside `value` the game's script will hand back as a BigInt (digits followed by "n"). */
+    const bigLookalikes = function (value) {
+        const todo = [value];
+        let found = 0;
+        let seen = 0;
+
+        while (todo.length && seen < STORAGE_WALK_MAX) {
+            const item = todo.pop();
+
+            seen += 1;
+
+            if (typeof item === "string") {
+                if (BIG_LOOKALIKE.test(item)) { found += 1; }
+            } else if (item && typeof item === "object") {
+                Object.keys(item).forEach(function (key) { todo.push(item[key]); });
+            }
+        }
+
+        return found;
+    };
+
+    const namesOf = function (names) {
+        return names.slice(0, STORAGE_NAMES_SHOWN).join(", ") + (names.length > STORAGE_NAMES_SHOWN ? " and " + (names.length - STORAGE_NAMES_SHOWN) + " more" : "");
+    };
+
+    /** What this page's copy of the storage holds, by key, and whether all of it can be saved. Names and sizes only: never a value. */
+    const gameStorageCheck = function () {
+        const store = gameStorage();
+
+        if (!store) { return { status: WARN, detail: "no game storage on this page" }; }
+
+        const keys = Array.from(store.keys);
+        const unsaveable = [];
+        const valueless = [];
+        let chars = 0;
+        let largest = "";
+        let largestChars = -1;
+        let lookalikes = 0;
+
+        if (!keys.length) { return { status: WARN, detail: "the game's storage has no keys on this page (not loaded yet, or a new file)" }; }
+
+        keys.forEach(function (key) {
+            const value = store.get(key);
+            let text = "";
+
+            try {
+                text = storageText(value);
+            } catch (e) {
+                unsaveable.push(String(key));
+
+                return;
+            }
+
+            if (typeof text !== "string") { valueless.push(String(key)); return; }
+
+            chars += text.length;
+
+            if (text.length > largestChars) { largestChars = text.length; largest = String(key); }
+
+            // a circular value never gets here, so the walk ends
+            lookalikes += bigLookalikes(value);
+        });
+
+        const summary = keys.length + " keys, " + chars + " characters in all, sent whole at every save; largest: " + largest + " (" + largestChars + ")"
+            + (lookalikes ? "; " + lookalikes + " text value(s) of digits and an n, which come back as BigInt" : "");
+
+        if (unsaveable.length) {
+            return { status: NO, detail: "cannot be written out: " + namesOf(unsaveable) + ". No save of ANY key works on this page while it is there, the HUD layout's included. " + summary };
+        }
+
+        if (valueless.length) {
+            return { status: PARTIAL, detail: "hold nothing that can be written (undefined or a function), and are sent to the game with no value: " + namesOf(valueless) + ". " + summary };
+        }
+
+        return { status: YES, detail: summary };
+    };
+
+    /** The read from the game that is out, if one is: detach stops its answer being reported. */
+    const reading = { busy: false, stop: null };
+
+    const stopReading = function () {
+        if (reading.stop) { reading.stop(); }
+    };
+
+    /** What the game's answer says against this page's copy: the same keys or not, and which values differ. */
+    const storageReadVerdict = function (answer, pageKeys, pageTextOf, ms) {
+        const list = answer && answer.storage ? answer.storage.storage : undefined;
+
+        if (!answer || answer.response !== STORAGE_OK) {
+            return { status: PARTIAL, detail: "answered in " + ms + " ms with " + String(answer && answer.response) + ": no storage to read (a new file?)" };
+        }
+
+        if (!Array.isArray(list)) {
+            return { status: PARTIAL, detail: "answered in " + ms + " ms, but not with the list the game's script reads: " + (list === null ? "null" : typeof list) };
+        }
+
+        const gameKeys = list.map(function (entry) { return String(entry && entry.key); });
+        const onlyGame = gameKeys.filter(function (key) { return pageKeys.indexOf(key) < 0; });
+        const onlyPage = pageKeys.filter(function (key) { return gameKeys.indexOf(key) < 0; });
+        const changed = list.filter(function (entry) {
+            const key = String(entry && entry.key);
+
+            return pageKeys.indexOf(key) >= 0 && pageTextOf(key) !== entry.value;
+        }).map(function (entry) { return String(entry.key); });
+        const head = "answered in " + ms + " ms with " + gameKeys.length + " keys";
+
+        if (!onlyGame.length && !onlyPage.length && !changed.length) { return { status: YES, detail: head + ": this page's copy holds the same keys and values" }; }
+
+        return {
+            status: PARTIAL,
+            detail: head + "; this page's copy differs"
+                + (onlyGame.length ? "; only in the game's: " + namesOf(onlyGame) : "")
+                + (onlyPage.length ? "; only on this page (set, not saved yet): " + namesOf(onlyPage) : "")
+                + (changed.length ? "; other value on this page (changed, not saved yet): " + namesOf(changed) : "")
+        };
+    };
+
+    /**
+     * Ask the game for its storage, as its own script does at every page load, and hold the
+     * answer against this page's copy. A read only: nothing is set, and `STORAGE` is not told to
+     * load again (that would throw away what the page has changed and not saved yet, a moved
+     * HUD element for one).
+     */
+    const storageReadProbe = function (setResult) {
+        const game = ACEUIAppLoader.game;
+        const store = gameStorage();
+
+        if (!game || typeof game.request !== "function") { setResult(WARN, "this loader has no game.request"); return; }
+
+        if (!store) { setResult(WARN, "no game storage on this page"); return; }
+
+        if (!game.available()) { setResult(NO, "no engine to ask"); return; }
+
+        if (reading.busy) { setResult(WARN, "the read from the run before is still out: re-run in a moment"); return; }
+
+        const began = Date.now();
+        let stopped = false;
+        const done = function () {
+            reading.busy = false;
+            reading.stop = null;
+        };
+
+        reading.busy = true;
+        reading.stop = function () {
+            stopped = true;
+            done();
+        };
+        game.request(STORAGE_REQUEST, {}, { timeoutMs: REQUEST_WAIT_MS }).then(function (answer) {
+            if (stopped) { return; }
+
+            done();
+
+            const verdict = storageReadVerdict(answer, Array.from(store.keys).map(String), function (key) {
+                try { return storageText(store.get(key)); } catch (e) { return undefined; }
+            }, Date.now() - began);
+
+            setResult(verdict.status, verdict.detail);
+        }, function (error) {
+            if (stopped) { return; }
+
+            done();
+            setResult(error && error.code === "timeout" ? WARN : NO, "game.request failed (" + (error && error.code) + "): " + (error && error.message || error));
+        });
+    };
+
     // ---- the battery ---------------------------------------------------------------
 
     const CATEGORIES = [
@@ -1900,7 +2092,9 @@ const CapabilitiesProbe = (function () {
             p("sessionStorage", "sessionStorage"),
             p("indexedDB", "indexedDB"),
             p("CacheStorage", "caches"),
-            f("document.cookie", cookie)
+            f("document.cookie", cookie),
+            f("game storage (this page's copy)", gameStorageCheck),
+            active("game storage read from the game", "asking the game for its storage, as its own script does...", storageReadProbe)
         ] },
         { cat: "Network", checks: [
             p("fetch", "fetch"),
@@ -3212,6 +3406,7 @@ const CapabilitiesProbe = (function () {
         unwatchActions(state);
         stopPressing();
         stopAsking();
+        stopReading();
 
         // last, and guarded: the final summary walks the models, and a throw there must not leave the
         // listeners and the fixture behind (second review, 2026-09-24)
@@ -3236,6 +3431,9 @@ const CapabilitiesProbe = (function () {
         listenerClearProbe: listenerClearProbe,
         loaderRequestProbe: loaderRequestProbe,
         loaderRequestVerdict: loaderRequestVerdict,
+        storageReadProbe: storageReadProbe,
+        storageReadVerdict: storageReadVerdict,
+        reading: reading,
         pressing: pressing,
         asking: asking,
         describe: describe,

@@ -4,7 +4,7 @@
 
 - New: `ACEUIAppLoader.game.request(name, payload)` asks the game something and returns a promise of its answer, with a time limit, an `error.code` on failure and one request per answer name at a time; `game.send` and `game.ok` with it.
 - New: `ACEUIAppLoader.dom.press(element)` presses one of the game's own controls from code.
-- UI Capabilities Probe 0.7.0: 16 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions.
+- UI Capabilities Probe 0.7.0: 18 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions; and two read-only checks of the game's storage.
 - Fixed: a script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
 - The 15 s wait for an app file is counted in one-second steps with a last look at the end, so that a page that stood still (a loading screen) uses up one step of it and not the whole wait. Not measured in the game.
 - `check_ingame_log.py` reports a file that never answered, a silent script, a `ready` callback that threw and a taken name.

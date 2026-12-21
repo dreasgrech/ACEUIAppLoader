@@ -1079,6 +1079,107 @@
         eq(V([1, 2], [4, 9], 3, [true, true]).status, "partial", "or heard one too many");
     });
 
+    /** The game's storage as a page holds it: a Map behind get and keys, as the game's own. */
+    const makeStorage = function (values) {
+        const map = new Map(Object.keys(values).map(function (key) { return [key, values[key]]; }));
+
+        return { map: map, get: function (key) { return map.get(key); }, get keys() { return map.keys(); } };
+    };
+
+    t("game storage, this page's copy: what it holds, and what in it would stop every save", function () {
+        const row = function (values) {
+            return withGlobals({ STORAGE: values === null ? undefined : makeStorage(values) }, function () { return check("game storage (this page's copy)"); });
+        };
+        const loop = {};
+
+        loop.self = loop;
+        eq(row(null).status, "warn"); eq(row(null).detail, "no game storage on this page");
+        eq(row({}).status, "warn"); eq(row({}).detail, "the game's storage has no keys on this page (not loaded yet, or a new file)");
+
+        let said = row({ hudlayout: { x: 1 }, small: 7 });
+        eq(said.status, "yes");
+        eq(said.detail, "2 keys, 8 characters in all, sent whole at every save; largest: hudlayout (7)");
+
+        // a BigInt is written out by the game's script, so it is fine; text of digits and an n is counted, wherever it sits
+        said = row({ big: { id: BigInt(12) }, text: { lap: "123n", deep: [{ a: "4n" }], name: "12n3" } });
+        eq(said.status, "yes");
+        ok(/^2 keys, \d+ characters in all, sent whole at every save; largest: text \(\d+\); 2 text value\(s\) of digits and an n, which come back as BigInt$/.test(said.detail), said.detail);
+
+        // a value that cannot be written out: a no, by name, and the rest is still described; its value is never shown
+        said = row({ hudlayout: { secret: "hunter2" }, broken: loop });
+        eq(said.status, "no");
+        eq(said.detail, "cannot be written out: broken. No save of ANY key works on this page while it is there, the HUD layout's included. "
+            + "2 keys, 20 characters in all, sent whole at every save; largest: hudlayout (20)");
+        ok(said.detail.indexOf("hunter2") < 0, "no value in the row");
+
+        // a key holding nothing that can be written: said, as partial
+        said = row({ nothing: undefined, fn: function () { return 1; }, fine: 1 });
+        eq(said.status, "partial");
+        eq(said.detail, "hold nothing that can be written (undefined or a function), and are sent to the game with no value: nothing, fn. "
+            + "3 keys, 1 characters in all, sent whole at every save; largest: fine (1)");
+
+        // many names: the first six, and how many more
+        const many = {};
+        ["a", "b", "c", "d", "e", "f", "g", "h"].forEach(function (name) { many[name] = undefined; });
+        ok(row(many).detail.indexOf("with no value: a, b, c, d, e, f and 2 more. ") > 0, row(many).detail);
+    });
+
+    t("game storage read from the game: what the answer says against this page's copy", function () {
+        const V = CapabilitiesProbe.storageReadVerdict;
+        const page = { hudlayout: "{\"x\":1}", mine: "5" };
+        const textOf = function (key) { return page[key]; };
+        const answer = function (entries, response) {
+            return { response: response || "UIStorageCommandsResponse_OK", storage: { storage: entries } };
+        };
+        let said = V(answer([{ key: "hudlayout", value: "{\"x\":1}" }, { key: "mine", value: "5" }]), ["hudlayout", "mine"], textOf, 4);
+
+        eq(said.status, "yes"); eq(said.detail, "answered in 4 ms with 2 keys: this page's copy holds the same keys and values");
+
+        said = V(answer([{ key: "hudlayout", value: "{\"x\":2}" }, { key: "theirs", value: "1" }]), ["hudlayout", "mine"], textOf, 4);
+        eq(said.status, "partial");
+        eq(said.detail, "answered in 4 ms with 2 keys; this page's copy differs; only in the game's: theirs; only on this page (set, not saved yet): mine; "
+            + "other value on this page (changed, not saved yet): hudlayout");
+        ok(said.detail.indexOf("{") < 0, "names only, never a value");
+
+        said = V({ response: "UIStorageCommandsResponse_KEY_NOT_FOUND" }, [], textOf, 9);
+        eq(said.status, "partial"); eq(said.detail, "answered in 9 ms with UIStorageCommandsResponse_KEY_NOT_FOUND: no storage to read (a new file?)");
+        said = V(undefined, [], textOf, 9);
+        eq(said.status, "partial");
+        said = V(answer({ hudlayout: "x" }), ["hudlayout"], textOf, 2);
+        eq(said.status, "partial"); eq(said.detail, "answered in 2 ms, but not with the list the game's script reads: object");
+        said = V(answer(null), [], textOf, 2);
+        ok(/the game's script reads: null$/.test(said.detail), said.detail);
+    });
+
+    t("game storage read from the game: what stops it before it asks", function () {
+        const R = CapabilitiesProbe.reading;
+        const had = ACEUIAppLoader.game;
+        let said = null;
+
+        ACEUIAppLoader.game = undefined;
+        try { said = settle(CapabilitiesProbe.storageReadProbe); } finally { ACEUIAppLoader.game = had; }
+        eq(said[0].status, "warn"); eq(said[0].detail, "this loader has no game.request");
+        said = withGlobals({ STORAGE: undefined }, function () { return settle(CapabilitiesProbe.storageReadProbe); });
+        eq(said[0].status, "warn"); eq(said[0].detail, "no game storage on this page");
+        said = withGlobals({ STORAGE: makeStorage({ a: 1 }), engine: undefined }, function () { return settle(CapabilitiesProbe.storageReadProbe); });
+        eq(said[0].status, "no"); eq(said[0].detail, "no engine to ask");
+        R.busy = true;
+        try {
+            said = withGlobals({ STORAGE: makeStorage({ a: 1 }), engine: makeEngine().engine }, function () { return settle(CapabilitiesProbe.storageReadProbe); });
+        } finally { R.busy = false; }
+        eq(said[0].status, "warn"); eq(said[0].detail, "the read from the run before is still out: re-run in a moment");
+
+        // a detach stops a read that is out
+        let stops = 0;
+        const rootS = document.createElement("div");
+
+        rootS.id = "capabilitiesS"; document.getElementById("center").appendChild(rootS);
+        const stateS = withGlobals({ engine: undefined, STORAGE: undefined }, function () { return CapabilitiesProbe.attach(rootS); });
+        R.stop = function () { stops += 1; R.stop = null; };
+        try { CapabilitiesProbe.detach(stateS); } finally { R.stop = null; rootS.remove(); }
+        eq(stops, 1, "told to stop at detach");
+    });
+
     /** The game.request row answers through promises: these cases wait for it, with the page's real timers. */
     const waitFor = function (said) {
         return new Promise(function (resolve) {
@@ -1091,6 +1192,73 @@
 
             look();
         });
+    };
+    const readFromGame = async function () {
+        const R = CapabilitiesProbe.reading;
+        const results = { sent: [], setCalls: 0 };
+        const hadEngine = window.engine;
+        const hadStorage = window.STORAGE;
+        const listeners = [];
+        let answering = true;
+        const engine = {
+            whenReady: Promise.resolve(),
+            on: function (name, fn) {
+                const entry = { name: name, fn: fn };
+
+                listeners.push(entry);
+
+                return { clear: function () { if (listeners.indexOf(entry) >= 0) { listeners.splice(listeners.indexOf(entry), 1); } } };
+            },
+            trigger: function (channel, name, payload) {
+                results.sent.push(channel + " " + name + " " + JSON.stringify(payload));
+
+                if (!answering) { return; }
+
+                listeners.slice().forEach(function (l) {
+                    if (l.name === "UIStorageResponseStorage") {
+                        l.fn({ response: "UIStorageCommandsResponse_OK", storage: { storage: [{ key: "hudlayout", value: "{\"x\":1}" }, { key: "big", value: "{\"id\":\"12n\"}" }] } });
+                    }
+                });
+            }
+        };
+        const storage = makeStorage({ hudlayout: { x: 1 }, big: { id: BigInt(12) } });
+        const run = async function () {
+            const said = [];
+
+            CapabilitiesProbe.storageReadProbe(function (status, detail) { said.push({ status: status, detail: detail, busy: R.busy }); });
+            await waitFor(said);
+
+            return said;
+        };
+
+        storage.set = function () { results.setCalls += 1; };
+        window.engine = engine;
+        window.STORAGE = storage;
+        try {
+            results.same = await run();
+            results.sameBusy = results.same.length ? results.same[0].busy : true;
+            await new Promise(function (resolve) { window.setTimeout(resolve, 20); });
+
+            engine.trigger = function () { throw new Error("not bound yet"); };
+            results.failed = await run();
+            await new Promise(function (resolve) { window.setTimeout(resolve, 20); });
+
+            // out at detach: stopped, and its late answer is not reported
+            let late = null;
+            engine.trigger = function () { late = listeners.slice(); };
+            results.stopped = [];
+            CapabilitiesProbe.storageReadProbe(function (status, detail) { results.stopped.push({ status: status, detail: detail }); });
+            await new Promise(function (resolve) { window.setTimeout(resolve, 20); });
+            R.stop();
+            results.stoppedBusy = R.busy;
+            (late || []).forEach(function (l) { l.fn({ response: "UIStorageCommandsResponse_OK", storage: { storage: [] } }); });
+            await new Promise(function (resolve) { window.setTimeout(resolve, 30); });
+        } finally {
+            window.engine = hadEngine;
+            window.STORAGE = hadStorage;
+        }
+
+        return results;
     };
     const askThroughLoader = async function () {
         const A = CapabilitiesProbe.asking;
@@ -1146,6 +1314,22 @@
         });
     }, function (e) {
         t("game.request row: the cases ran to their end", function () { throw e; });
+    }).then(function () {
+        return readFromGame();
+    }).then(function (r) {
+        t("game storage read from the game: asked as the game's script asks, compared with the page's copy, and silent after a detach", function () {
+            eq(r.sent.length, 1, "asked once");
+            eq(r.sent[0], "OnUICommand UIStorageRequestStorage {\"__Type\":\"UIStorageRequestStorage\"}", "with the bare command the game's own script sends");
+            eq(r.same.length, 1); eq(r.same[0].status, "yes");
+            ok(/^answered in \d+ ms with 2 keys: this page's copy holds the same keys and values$/.test(r.same[0].detail), r.same[0].detail);
+            eq(r.sameBusy, false, "no longer out when it answers");
+            eq(r.setCalls, 0, "nothing was set on the page's storage");
+            eq(r.failed.length, 1); eq(r.failed[0].status, "no"); eq(r.failed[0].detail, "game.request failed (engine): Error: not bound yet");
+            eq(r.stopped.length, 0, "a read that was out at detach says nothing when its answer comes");
+            eq(r.stoppedBusy, false);
+        });
+    }, function (e) {
+        t("game storage read from the game: the cases ran to their end", function () { throw e; });
     }).then(function () { H.finish(); });
 }());
 </script>
