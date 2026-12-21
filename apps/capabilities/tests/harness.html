@@ -1285,6 +1285,183 @@
         } finally { rootL.remove(); }
     });
 
+    t("action listener order: whether a capture listener added later hears a menu action first, and can stop it", function () {
+        /* Browsers differ on this very point for an event sent on window itself, which is why the row exists. So the
+           row is played against a window whose "ui.action" listeners are called in an order this case chooses. */
+        const play = function (captureFirst) {
+            const realAdd = window.addEventListener, realRemove = window.removeEventListener, realDispatch = window.dispatchEvent;
+            let listeners = [];
+            let row = null;
+
+            window.addEventListener = function (type, fn, capture) {
+                if (type !== "ui.action") { return realAdd.call(window, type, fn, capture); }
+
+                listeners.push({ fn: fn, capture: Boolean(capture) });
+
+                return undefined;
+            };
+            window.removeEventListener = function (type, fn, capture) {
+                if (type !== "ui.action") { return realRemove.call(window, type, fn, capture); }
+
+                listeners = listeners.filter(function (l) { return !(l.fn === fn && l.capture === Boolean(capture)); });
+
+                return undefined;
+            };
+            window.dispatchEvent = function (e) {
+                if (e.type !== "ui.action") { return realDispatch.call(window, e); }
+
+                let stopped = false;
+                const order = captureFirst ? listeners.filter(function (l) { return l.capture; }).concat(listeners.filter(function (l) { return !l.capture; })) : listeners.slice();
+
+                e.stopImmediatePropagation = function () { stopped = true; };
+                order.forEach(function (l) { if (!stopped) { l.fn(e); } });
+
+                return true;
+            };
+            try { row = check("action listener order"); } finally {
+                window.addEventListener = realAdd; window.removeEventListener = realRemove; window.dispatchEvent = realDispatch;
+            }
+
+            return { row: row, left: listeners.length };
+        };
+        let played = play(true);
+
+        eq(played.row.status, "yes");
+        eq(played.row.detail, "a capture listener added later heard the action BEFORE a plain listener added earlier; stopping the event in it kept it from the plain one");
+        eq(played.left, 0, "both of its listeners are taken off again");
+
+        // a window on which capture means nothing: listeners in the order they were added, and stopping comes too late
+        played = play(false);
+        eq(played.row.status, "partial");
+        eq(played.row.detail, "a capture listener added later heard the action AFTER a plain listener added earlier; stopping the event in it did not keep it from the plain one (plain,capture)");
+        eq(played.left, 0);
+
+        // on the real window of this browser: one of the two, and the made-up action is not counted as one of the game's
+        const before = CapabilitiesProbe.actions.uiTotal;
+        const real = check("action listener order");
+
+        ok(real.status === "yes" || real.status === "partial", real.status + ": " + real.detail);
+        window.dispatchEvent(new CustomEvent("ui.action", { detail: CapabilitiesProbe.PROBE_ACTION }));
+        eq(CapabilitiesProbe.actions.uiTotal, before);
+    });
+
+    t("navigation section of its own: focus, moves, a move with nowhere to go, enter and a move while paused", function () {
+        const made = { sections: {}, paused: false, calls: [] };
+        const fire = function (el, type) { return el.dispatchEvent(new CustomEvent("sn:" + type, { bubbles: true, cancelable: true })); };
+        const itemsOf = function () { return Array.prototype.slice.call(document.querySelectorAll(".cp-nav-item")); };
+        const focusOn = function (el, silent) {
+            const was = document.activeElement;
+
+            if (!silent && was && was !== document.body) { fire(was, "willunfocus"); fire(was, "unfocused"); }
+
+            if (!silent) { fire(el, "willfocus"); }
+
+            el.focus();
+
+            if (!silent) { fire(el, "focused"); }
+
+            return document.activeElement === el;
+        };
+        // the game's library, as far as the row uses it: a section of elements one under the other
+        const sn = {
+            add: function (id, config) { made.calls.push("add " + id + " " + config.selector + " " + config.restrict); made.sections[id] = config; },
+            remove: function (id) { made.calls.push("remove " + id); delete made.sections[id]; },
+            makeFocusable: function (id) { itemsOf().forEach(function (el) { el.setAttribute("tabindex", "-1"); }); },
+            focus: function (el) { return focusOn(el, made.paused); },
+            move: function (direction) {
+                const items = itemsOf();
+                const at = items.indexOf(document.activeElement);
+                const next = items[at + (direction === "down" ? 1 : -1)];
+
+                if (at < 0) { return false; }
+
+                if (!made.paused && !fire(items[at], "willmove")) { return false; }
+
+                if (!next) { if (!made.paused) { fire(items[at], "navigatefailed"); } return false; }
+
+                return focusOn(next, made.paused);
+            },
+            enter: function () { return fire(document.activeElement, "enter-down"); },
+            pause: function () { made.paused = true; },
+            resume: function () { made.paused = false; }
+        };
+        let said = withGlobals({ SpatialNavigation: undefined }, function () { return settle(CapabilitiesProbe.navigationProbe); });
+
+        eq(said[0].status, "warn"); eq(said[0].detail, "no SpatialNavigation of the game's on this page");
+
+        // what the game's own listeners on window would do with these events must never be reached
+        let reached = 0;
+        const onWindow = function () { reached += 1; };
+        ["sn:willmove", "sn:focused", "sn:enter-down", "sn:navigatefailed"].forEach(function (name) { window.addEventListener(name, onWindow); });
+        const prior = document.createElement("input");
+        document.body.appendChild(prior); prior.focus();
+        try {
+            withGlobals({ SpatialNavigation: sn }, function () {
+                said = settle(CapabilitiesProbe.navigationProbe);
+                eq(said.length, 0, "nothing said until the elements have been laid out");
+                eq(captured.length, 1); eq(captured[0].ms, 400);
+                eq(document.querySelectorAll(".cp-nav-fixture").length, 1); eq(itemsOf().length, 3);
+                eq(CapabilitiesProbe.pressing.length, 1, "known to the probe, so a detach takes it away");
+                fireTimers();
+            });
+            eq(said.length, 1); eq(said[0].status, "yes");
+            eq(said[0].detail, "focus: true, focus on element 1 (willfocus@1 focused@1); "
+                + "two moves down: true to 2, true to 3 (willmove@1 willunfocus@1 unfocused@1 willfocus@2 focused@2 willmove@2 willunfocus@2 unfocused@2 willfocus@3 focused@3); "
+                + "a move with nowhere to go, in a section restricted to itself: false, focus on 3 (willmove@3 navigatefailed@3); "
+                + "enter: true (enter-down@3); "
+                + "a move while paused: true, focus on 2 (no events); "
+                + "controller mode (body class spatialnav) off before, off after");
+            eq(made.calls.join(" | "), "add capabilitiesprobe .cp-nav-item self-only | remove capabilitiesprobe", "its own section, restricted to itself, and taken away");
+            eq(made.paused, false, "the navigation is not left paused");
+            eq(document.querySelectorAll(".cp-nav-fixture").length, 0, "the elements are gone");
+            eq(document.activeElement, prior, "and the focus is back where it was");
+            eq(reached, 0, "none of the navigation's events reached window");
+            eq(CapabilitiesProbe.pressing.length, 0);
+
+            // a library that throws half way: a no, and still nothing left paused or behind
+            sn.enter = function () { made.paused = true; throw new Error("no enter today"); };
+            withGlobals({ SpatialNavigation: sn }, function () { said = settle(CapabilitiesProbe.navigationProbe); fireTimers(); });
+            eq(said[0].status, "no"); ok(/threw: no enter today$/.test(said[0].detail), said[0].detail);
+            eq(document.querySelectorAll(".cp-nav-fixture").length, 0); eq(Object.keys(made.sections).length, 0);
+
+            // a library whose move throws while it is paused: a no, and the navigation is not left paused
+            const realMove = sn.move;
+            sn.enter = function () { return true; };
+            sn.move = function (direction) { if (made.paused) { throw new Error("not while paused"); } return realMove(direction); };
+            made.paused = false;
+            withGlobals({ SpatialNavigation: sn }, function () { said = settle(CapabilitiesProbe.navigationProbe); fireTimers(); });
+            eq(said[0].status, "no"); ok(/threw: not while paused$/.test(said[0].detail), said[0].detail);
+            eq(made.paused, false, "resumed, though the row never got to its own resume");
+
+            // a library that will not move: said as partial, with what it did do
+            sn.move = function () { return false; };
+            withGlobals({ SpatialNavigation: sn }, function () { said = settle(CapabilitiesProbe.navigationProbe); fireTimers(); });
+            eq(said[0].status, "partial");
+            ok(said[0].detail.indexOf("two moves down: false to 1, false to 1 (no events)") > 0, said[0].detail);
+            sn.move = realMove;
+
+            // elements that cannot be focused yet: inconclusive
+            sn.focus = function () { return false; };
+            sn.enter = function () { return true; };
+            made.paused = false;
+            withGlobals({ SpatialNavigation: sn }, function () { said = settle(CapabilitiesProbe.navigationProbe); fireTimers(); });
+            eq(said[0].status, "warn"); ok(/inconclusive: the first element could not be focused/.test(said[0].detail), said[0].detail);
+            eq(made.paused, false);
+
+            // a detach during the wait takes the fixture away, and nothing is said
+            withGlobals({ SpatialNavigation: sn }, function () { said = settle(CapabilitiesProbe.navigationProbe); });
+            const rootN = document.createElement("div");
+            rootN.id = "capabilitiesN"; document.getElementById("center").appendChild(rootN);
+            const stateN = withGlobals({ engine: undefined, STORAGE: undefined, SpatialNavigation: undefined }, function () { return CapabilitiesProbe.attach(rootN); });
+            try { CapabilitiesProbe.detach(stateN); } finally { rootN.remove(); }
+            eq(document.querySelectorAll(".cp-nav-fixture").length, 0); eq(said.length, 0);
+            captured.length = 0;
+        } finally {
+            ["sn:willmove", "sn:focused", "sn:enter-down", "sn:navigatefailed"].forEach(function (name) { window.removeEventListener(name, onWindow); });
+            prior.remove();
+        }
+    });
+
     t("game storage answer timing: inside the call, after it, or never; and nothing is left behind", function () {
         const T = CapabilitiesProbe.timing;
         const makeBridge = function (how) {

@@ -138,6 +138,21 @@ body.hide-hud .ace-capabilities {
     font-size: 0.72rem;
 }
 
+/* The navigation check's three elements. The game's navigation only takes an element that is on
+   the screen, has a size and is visible, so these are in the top left corner, a few pixels of
+   nothing, one under the other so that "down" has somewhere to go. */
+.cp-nav-fixture {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0.2rem;
+}
+
+.cp-nav-item {
+    width: 0.2rem;
+    height: 0.2rem;
+}
+
 /* on the game's other pages the probe only listens: nothing of it is drawn */
 .cp-listening {
     display: none;

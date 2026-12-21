@@ -110,7 +110,9 @@ const CapabilitiesProbe = (function () {
         peProbe: "cp-pe-probe",
         peStrip: "cp-pe-strip",
         peControl: "cp-pe-control",
-        peControlStrip: "cp-pe-control-strip"
+        peControlStrip: "cp-pe-control-strip",
+        navFixture: "cp-nav-fixture",
+        navItem: "cp-nav-item"
     };
 
     const STATUS_CLASS = {};
@@ -1165,6 +1167,11 @@ const CapabilitiesProbe = (function () {
     const ENTER_EVENT = "sn:enter-down";
     const ACTION_EVENT = "UIExInputsAction";
     const UI_ACTION_EVENT = "ui.action";
+    /** A made-up action no page of the game's knows: its own listeners look at the detail and let it pass. */
+    const PROBE_ACTION = "capabilitiesprobe";
+    const NAV_SECTION = "capabilitiesprobe";
+    const NAV_ITEMS = 3;
+    const NAV_EVENT_PREFIX = "sn:";
     const ACTION_PREFIX = "InputAction_UI_";
     const REQUEST_NAME = "SettingsRequestVideoPresetList";
     const RESPONSE_NAME = "SettingsResponseVideoPresetList";
@@ -1407,6 +1414,9 @@ const CapabilitiesProbe = (function () {
     const onUiAction = function (e) {
         const name = String(e && e.detail);
 
+        // the probe's own made-up action (see listenerOrderCheck) is not one of the game's
+        if (name === PROBE_ACTION) { return; }
+
         actions.uiTotal += 1;
         actions.uiNames[name] = (actions.uiNames[name] || 0) + 1;
     };
@@ -1506,6 +1516,174 @@ const CapabilitiesProbe = (function () {
             detail: "ksUI.spatialNavigationActive is " + String(ui.spatialNavigationActive)
                 + "; body class spatialnav " + (document.body && document.body.classList.contains("spatialnav") ? "on" : "off")
                 + "; SpatialNavigation " + (nav ? "pause " + typeof nav.pause + ", resume " + typeof nav.resume + ", move " + typeof nav.move : "not on window") };
+    };
+
+    /**
+     * Who hears a menu action first. The game sends each one as a "ui.action" event on window,
+     * and its own pages listen for it there to go back on "cancel". An app with a screen of its
+     * own open wants Back first. Can it get that by listening, or only by replacing the game's
+     * function, as one app does? A plain listener is added, then a capture listener after it, and
+     * a made-up action is sent twice: once to see the order, once with the capture listener
+     * stopping the event, to see whether the plain one still hears it.
+     */
+    const listenerOrderCheck = function () {
+        const heard = [];
+        let stopping = false;
+        const plain = function (e) {
+            if (e && e.detail === PROBE_ACTION) { heard.push("plain"); }
+        };
+        const capture = function (e) {
+            if (!e || e.detail !== PROBE_ACTION) { return; }
+
+            heard.push("capture");
+
+            if (stopping) { e.stopImmediatePropagation(); }
+        };
+        let order = "";
+        let stopped = "";
+
+        try {
+            window.addEventListener(UI_ACTION_EVENT, plain);
+            window.addEventListener(UI_ACTION_EVENT, capture, true);
+            window.dispatchEvent(new CustomEvent(UI_ACTION_EVENT, { detail: PROBE_ACTION }));
+            order = heard.join(",");
+            heard.length = 0;
+            stopping = true;
+            window.dispatchEvent(new CustomEvent(UI_ACTION_EVENT, { detail: PROBE_ACTION }));
+            stopped = heard.join(",");
+        } catch (e) {
+            return { status: NO, detail: "threw: " + (e && e.message || e) };
+        } finally {
+            window.removeEventListener(UI_ACTION_EVENT, plain);
+            window.removeEventListener(UI_ACTION_EVENT, capture, true);
+        }
+
+        const first = order === "capture,plain";
+        const blocks = stopped === "capture";
+        const detail = "a capture listener added later heard the action " + (first ? "BEFORE" : order === "plain,capture" ? "AFTER" : "(" + (order || "nothing") + ") against")
+            + " a plain listener added earlier; stopping the event in it " + (blocks ? "kept it from the plain one" : "did not keep it from the plain one (" + (stopped || "nothing") + ")");
+
+        return { status: first && blocks ? YES : PARTIAL, detail: detail };
+    };
+
+    /**
+     * A navigation section of the probe's own, driven from code: what an app would need to let a
+     * pad move between its own elements. Three tiny, empty elements are put in the top left
+     * corner (the game's navigation only takes elements that are on the screen and visible), in
+     * a section restricted to itself. Then, all in one go: focus the first, move down twice, move
+     * down once more with nowhere to go, send Confirm, and move while the navigation is paused.
+     * The section, the elements and the focus are taken away again.
+     *
+     * The navigation's own events are stopped at the fixture, so the game's listeners on window
+     * (one of which switches the page to controller mode when a move begins) never see them.
+     */
+    const navigationProbe = function (setResult) {
+        const sn = window.SpatialNavigation;
+
+        if (!sn || ["add", "remove", "makeFocusable", "focus", "move", "enter", "pause", "resume"].some(function (name) { return typeof sn[name] !== "function"; })) {
+            setResult(WARN, "no SpatialNavigation of the game's on this page");
+
+            return;
+        }
+
+        const fixture = { button: document.createElement("div"), timer: 0 };
+        const box = fixture.button;
+        const items = [];
+        const events = [];
+        let i;
+
+        box.className = CLASS.navFixture;
+
+        for (i = 0; i < NAV_ITEMS; i += 1) {
+            items.push(document.createElement("div"));
+            items[i].className = CLASS.navItem;
+            box.appendChild(items[i]);
+        }
+
+        NAV_EVENTS.forEach(function (name) {
+            box.addEventListener(name, function (e) {
+                events.push(name.slice(NAV_EVENT_PREFIX.length) + "@" + (items.indexOf(e.target) + 1));
+                e.stopPropagation();
+            });
+        });
+        document.body.appendChild(box);
+        pressing.push(fixture);
+        // a new element has no size until the page has laid it out, and one without a size cannot be focused
+        fixture.timer = window.setTimeout(function () {
+            const before = document.activeElement;
+            const mode = document.body.classList.contains("spatialnav");
+            const at = function () { return items.indexOf(document.activeElement) + 1; };
+            const since = function (from) { return events.slice(from).join(" ") || "no events"; };
+            const parts = [];
+            let added = false;
+            let paused = false;
+            let status = PARTIAL;
+
+            if (pressing.indexOf(fixture) >= 0) { pressing.splice(pressing.indexOf(fixture), 1); }
+
+            try {
+                sn.add(NAV_SECTION, { selector: "." + CLASS.navItem, restrict: "self-only" });
+                added = true;
+                sn.makeFocusable(NAV_SECTION);
+
+                const focused = sn.focus(items[0]);
+                const onFirst = at() === 1;
+
+                parts.push("focus: " + focused + ", focus on element " + at() + " (" + since(0) + ")");
+
+                let mark = events.length;
+                const moves = [sn.move("down"), at(), sn.move("down"), at()];
+
+                parts.push("two moves down: " + moves[0] + " to " + moves[1] + ", " + moves[2] + " to " + moves[3] + " (" + since(mark) + ")");
+                mark = events.length;
+
+                const beyond = sn.move("down");
+
+                parts.push("a move with nowhere to go, in a section restricted to itself: " + beyond + ", focus on " + at() + " (" + since(mark) + ")");
+                mark = events.length;
+
+                const entered = sn.enter();
+
+                parts.push("enter: " + entered + " (" + since(mark) + ")");
+                mark = events.length;
+                sn.pause();
+                paused = true;
+
+                const whilePaused = sn.move("up");
+
+                parts.push("a move while paused: " + whilePaused + ", focus on " + at() + " (" + since(mark) + ")");
+                sn.resume();
+                paused = false;
+                parts.push("controller mode (body class spatialnav) " + (mode ? "on" : "off") + " before, " + (document.body.classList.contains("spatialnav") ? "on" : "off") + " after");
+
+                if (!onFirst) {
+                    status = WARN;
+                    parts.push("inconclusive: the first element could not be focused (not laid out " + PRESS_SETTLE_MS + " ms after it was made, or the page refuses focus); re-run");
+                } else if (moves[1] === 2 && moves[3] === NAV_ITEMS && at() >= 1) {
+                    status = YES;
+                }
+            } catch (e) {
+                status = NO;
+                parts.push("threw: " + (e && e.message || e));
+            } finally {
+                // whatever happened: the navigation is not left paused by this, nor the section and the focus behind
+                if (paused) { try { sn.resume(); } catch (ignore) { /* nothing more to do */ } }
+
+                try {
+                    if (items.indexOf(document.activeElement) >= 0) { document.activeElement.blur(); }
+
+                    if (before && before !== document.body && typeof before.focus === "function" && before.isConnected) { before.focus(); }
+                } catch (e) {
+                    log("giving the focus back threw: " + (e && e.message || e));
+                }
+
+                if (added) { try { sn.remove(NAV_SECTION); } catch (e) { log("removing the probe's navigation section threw: " + (e && e.message || e)); } }
+
+                removeNode(box);
+            }
+
+            setResult(status, parts.join("; "));
+        }, PRESS_SETTLE_MS);
     };
 
     /** A stock element by its tag: there or not on this page. */
@@ -2322,6 +2500,8 @@ const CapabilitiesProbe = (function () {
             f("stock navigation switch", stockNavigationCheck),
             f("stock dialog on this page", onThisPage("ks-modaldialog", "the game's dialog")),
             f("stock notifications on this page", onThisPage("ks-notificationpanel", "the game's notification panel")),
+            f("action listener order", listenerOrderCheck),
+            active("navigation section of its own", "three hidden elements in a section of the probe's own, moved between from code...", navigationProbe),
             f("engine.on handle", listenerHandleCheck),
             active("request and answer", "asking the game for its video preset list, twice...", requestProbe),
             active("taking a listener off", "four listeners, one taken off beforehand and one during the answer...", listenerClearProbe),
@@ -3694,6 +3874,8 @@ const CapabilitiesProbe = (function () {
         storageReadProbe: storageReadProbe,
         storageAnswerProbe: storageAnswerProbe,
         listensOn: listensOn,
+        navigationProbe: navigationProbe,
+        PROBE_ACTION: PROBE_ACTION,
         listen: listen,
         LISTEN_REPORT_MS: LISTEN_REPORT_MS,
         logSummary: logSummary,
