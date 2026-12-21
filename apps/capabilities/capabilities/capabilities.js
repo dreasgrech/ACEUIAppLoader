@@ -1988,6 +1988,90 @@ const CapabilitiesProbe = (function () {
         };
     };
 
+    /**
+     * WHEN the game answers a request for its storage: before the call that asked has returned,
+     * or some time after. The game's script raises its count of requests that are out after it
+     * has sent one, and lowers it when the answer comes; a count found raised with no answer
+     * awaited (2026-12-21) says the answer came first, inside the call. This row asks, as that
+     * script does, and says which it is. It also times a promise callback, which is what the
+     * script's "data loaded" line in the log waits for. A read only.
+     */
+    const timing = { stop: null };
+
+    const stopTiming = function () {
+        if (timing.stop) { timing.stop(); }
+    };
+
+    const storageAnswerProbe = function (setResult) {
+        const bridge = window.engine;
+
+        if (!bridge || typeof bridge.on !== "function" || typeof bridge.trigger !== "function") { setResult(NO, "no engine to ask"); return; }
+
+        if (timing.stop) { setResult(WARN, "the question from the run before is still out: re-run in a moment"); return; }
+
+        const began = Date.now();
+        let handle = null;
+        let timer = 0;
+        let inCall = false;
+        let heardInCall = false;
+        let heardMs = -1;
+        let promiseMs = -1;
+        let settled = false;
+        const tidy = function () {
+            timing.stop = null;
+            window.clearTimeout(timer);
+
+            if (handle && typeof handle.clear === "function") {
+                try { handle.clear(); } catch (e) { log("clearing a storage answer listener threw: " + (e && e.message || e)); }
+            }
+
+            handle = null;
+        };
+        const finishProbe = function () {
+            if (settled) { return; }
+
+            settled = true;
+            tidy();
+
+            const promise = promiseMs < 0 ? "a promise callback had not run yet" : "a promise callback ran " + promiseMs + " ms later";
+
+            if (heardInCall) { setResult(YES, "answered before the call that asked had returned: the game answers its storage inside the call; " + promise); return; }
+
+            if (heardMs >= 0) { setResult(YES, "answered " + heardMs + " ms after the call that asked had returned; " + promise); return; }
+
+            setResult(WARN, "no answer in " + REQUEST_WAIT_MS + " ms (inconclusive); " + promise);
+        };
+
+        timing.stop = function () {
+            if (settled) { return; }
+
+            settled = true;
+            tidy();
+        };
+
+        try {
+            handle = bridge.on("UIStorageResponseStorage", function () {
+                if (heardInCall || heardMs >= 0) { return; }
+
+                if (inCall) { heardInCall = true; return; }
+
+                heardMs = Date.now() - began;
+                // the answer is in: the promise callback has had its chance by the time this timer runs
+                timer = window.setTimeout(finishProbe, 0);
+            });
+            Promise.resolve().then(function () { promiseMs = Date.now() - began; });
+            inCall = true;
+            bridge.trigger("OnUICommand", STORAGE_REQUEST, { __Type: STORAGE_REQUEST });
+            inCall = false;
+            timer = window.setTimeout(finishProbe, heardInCall ? 0 : REQUEST_WAIT_MS);
+        } catch (e) {
+            inCall = false;
+            settled = true;
+            tidy();
+            setResult(NO, "threw: " + (e && e.message || e));
+        }
+    };
+
     /** The read from the game that is out, if one is: detach stops its answer being reported. */
     const reading = { busy: false, stop: null };
 
@@ -2131,6 +2215,7 @@ const CapabilitiesProbe = (function () {
             f("document.cookie", cookie),
             f("game storage (this page's copy)", gameStorageCheck),
             f("game storage request count", storageCountCheck),
+            active("game storage answer timing", "asking the game for its storage and watching when the answer comes...", storageAnswerProbe),
             active("game storage read from the game", "asking the game for its storage, as its own script does...", storageReadProbe)
         ] },
         { cat: "Network", checks: [
@@ -3444,6 +3529,7 @@ const CapabilitiesProbe = (function () {
         stopPressing();
         stopAsking();
         stopReading();
+        stopTiming();
 
         // last, and guarded: the final summary walks the models, and a throw there must not leave the
         // listeners and the fixture behind (second review, 2026-09-24)
@@ -3469,6 +3555,8 @@ const CapabilitiesProbe = (function () {
         loaderRequestProbe: loaderRequestProbe,
         loaderRequestVerdict: loaderRequestVerdict,
         storageReadProbe: storageReadProbe,
+        storageAnswerProbe: storageAnswerProbe,
+        timing: timing,
         storageReadVerdict: storageReadVerdict,
         reading: reading,
         pressing: pressing,

@@ -1164,6 +1164,87 @@
         ok(/this loader has no persist\.storeLoaded$/.test(said.detail), said.detail);
     });
 
+    t("game storage answer timing: inside the call, after it, or never; and nothing is left behind", function () {
+        const T = CapabilitiesProbe.timing;
+        const makeBridge = function (how) {
+            const made = { listeners: [], sent: [], cleared: 0 };
+
+            made.engine = {
+                on: function (name, fn) {
+                    const entry = { name: name, fn: fn };
+
+                    made.listeners.push(entry);
+
+                    return { clear: function () { made.cleared += 1; made.listeners.splice(made.listeners.indexOf(entry), 1); } };
+                },
+                trigger: function (channel, name, payload) {
+                    made.sent.push(channel + " " + name + " " + JSON.stringify(payload));
+
+                    if (how === "throws") { throw new Error("not bound yet"); }
+
+                    if (how === "inside") { made.say(); }
+                }
+            };
+            made.say = function () { made.listeners.slice().forEach(function (l) { if (l.name === "UIStorageResponseStorage") { l.fn({ response: "OK" }); } }); };
+
+            return made;
+        };
+        let said = withGlobals({ engine: undefined }, function () { return settle(CapabilitiesProbe.storageAnswerProbe); });
+
+        eq(said[0].status, "no"); eq(said[0].detail, "no engine to ask");
+
+        // answered inside the call
+        let bridge = makeBridge("inside");
+        said = withGlobals({ engine: bridge.engine }, function () { return settle(CapabilitiesProbe.storageAnswerProbe); });
+        eq(bridge.sent.join("|"), "OnUICommand UIStorageRequestStorage {\"__Type\":\"UIStorageRequestStorage\"}", "asked as the game's script asks");
+        eq(said.length, 0, "said a turn later, so the promise callback has had its chance");
+        eq(captured.length, 1); eq(captured[0].ms, 0);
+        fireTimers();
+        eq(said.length, 1); eq(said[0].status, "yes");
+        ok(said[0].detail.indexOf("answered before the call that asked had returned: the game answers its storage inside the call; ") === 0, said[0].detail);
+        eq(bridge.listeners.length, 0, "its listener is off"); eq(T.stop, null);
+
+        // answered after the call: the wait is the whole wait until the answer, then a turn
+        bridge = makeBridge("later");
+        said = withGlobals({ engine: bridge.engine }, function () { return settle(CapabilitiesProbe.storageAnswerProbe); });
+        eq(captured.length, 1); eq(captured[0].ms, 3000);
+        capturing(function () { bridge.say(); });
+        eq(said.length, 0); eq(captured.length, 2); eq(captured[1].ms, 0);
+        capturing(function () { bridge.say(); });
+        eq(captured.length, 2, "a second answer of the name changes nothing");
+        capturing(function () { captured[1].fn(); });
+        eq(said.length, 1); eq(said[0].status, "yes");
+        ok(/^answered \d+ ms after the call that asked had returned; /.test(said[0].detail), said[0].detail);
+        eq(bridge.listeners.length, 0);
+        captured[0].fn();
+        eq(said.length, 1, "the long wait, were it to run out all the same, says nothing more");
+        captured.length = 0;
+
+        // never answered: inconclusive; asked again meanwhile: refused
+        bridge = makeBridge("never");
+        said = withGlobals({ engine: bridge.engine }, function () { return settle(CapabilitiesProbe.storageAnswerProbe); });
+        const again = withGlobals({ engine: bridge.engine }, function () { return settle(CapabilitiesProbe.storageAnswerProbe); });
+        eq(again[0].status, "warn"); eq(again[0].detail, "the question from the run before is still out: re-run in a moment");
+        eq(bridge.sent.length, 1, "and nothing more was asked");
+        // (settle's second run cleared the captured list: stop it as a detach does)
+        const rootA = document.createElement("div");
+        rootA.id = "capabilitiesA"; document.getElementById("center").appendChild(rootA);
+        const stateA = withGlobals({ engine: undefined, STORAGE: undefined }, function () { return CapabilitiesProbe.attach(rootA); });
+        try { CapabilitiesProbe.detach(stateA); } finally { rootA.remove(); }
+        eq(T.stop, null, "a detach stops it"); eq(bridge.listeners.length, 0, "and takes its listener off");
+        eq(said.length, 0, "without a word");
+        said = withGlobals({ engine: bridge.engine }, function () { return settle(CapabilitiesProbe.storageAnswerProbe); });
+        fireTimers();
+        eq(said.length, 1); eq(said[0].status, "warn");
+        ok(said[0].detail.indexOf("no answer in 3000 ms (inconclusive); ") === 0, said[0].detail);
+
+        // an engine that throws when asked
+        bridge = makeBridge("throws");
+        said = withGlobals({ engine: bridge.engine }, function () { return settle(CapabilitiesProbe.storageAnswerProbe); });
+        eq(said.length, 1); eq(said[0].status, "no"); eq(said[0].detail, "threw: not bound yet");
+        eq(bridge.listeners.length, 0); eq(T.stop, null);
+    });
+
     t("game storage read from the game: what the answer says against this page's copy", function () {
         const V = CapabilitiesProbe.storageReadVerdict;
         const page = { hudlayout: "{\"x\":1}", mine: "5" };

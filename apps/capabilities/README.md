@@ -8,14 +8,14 @@ The findings themselves belong in the [`ACEGameInternals`](https://github.com/dr
 
 ## What it probes
 
-Thirteen categories, 157 checks:
+Thirteen categories, 158 checks:
 
 - **Language & engine** — WebAssembly (expected absent), `new Function`/eval, async
   functions, Promise, BigInt, Proxy, typed arrays, TextEncoder, `structuredClone`, Intl. Also how a library can keep a global: whether the engine takes a getter and setter on `window` (reads by the bare name included, and assignments that do not throw), and that a strict write to a read-only global does throw. The loader keeps its own name the first way because of the second.
 - **Timing & scheduling** — timers, `requestAnimationFrame`, `queueMicrotask`,
   `performance.now`, `MessageChannel`.
 - **Storage** — `localStorage` (known good — the loader persists panel positions
-  through it), `sessionStorage`, IndexedDB, CacheStorage, cookies. And the game's own storage (`window.STORAGE`, kept in `ui_storage.uistorage`), which apps keep things in beside the game's HUD layouts, read only: how many keys this page's copy holds and how large they are (every save, by anyone, sends all of them), whether any value in it cannot be written out, which stops every save on the page, whether the game's script keeps the count of requests the loader's loaded signal goes by, and an active read from the game compared with the page's copy. Names and sizes only, never a value.
+  through it), `sessionStorage`, IndexedDB, CacheStorage, cookies. And the game's own storage (`window.STORAGE`, kept in `ui_storage.uistorage`), which apps keep things in beside the game's HUD layouts, read only: how many keys this page's copy holds and how large they are (every save, by anyone, sends all of them), whether any value in it cannot be written out, which stops every save on the page, whether the game's script keeps the count of requests the loader's loaded signal goes by, whether the game answers a request for its storage inside the call that asks or some time after, and an active read from the game compared with the page's copy. Names and sizes only, never a value.
 - **Network** — `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`,
   the Fetch plumbing, plus an active `fetch("data:...")` round-trip. This is the big
   unknown that decides whether networked overlays are possible at all.
