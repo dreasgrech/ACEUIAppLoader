@@ -4,6 +4,9 @@
 
 - New: `ACEUIAppLoader.game.request(name, payload)` asks the game something and returns a promise of its answer, with a time limit, an `error.code` on failure and one request per answer name at a time; `game.send` and `game.ok` with it.
 - New: `ACEUIAppLoader.dom.press(element)` presses one of the game's own controls from code.
+- New: `ACEUIAppLoader.persist.updateStore(key, change)` changes one key of the game's storage safely and returns a promise that is done when the game has the save.
+- Fixed: `persist.storeLoaded()` and `whenStoreReady` could say the game's storage was loaded when it only had a key; they now wait for its contents.
+- Changed: `persist.writeStore` returns false, with nothing set, for a value that cannot be written out (kept, it stopped every save on the page) or that has nothing to write.
 - UI Capabilities Probe 0.7.0: 18 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions; and two read-only checks of the game's storage.
 - Fixed: a script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
 - The 15 s wait for an app file is counted in one-second steps with a last look at the end, so that a page that stood still (a loading screen) uses up one step of it and not the whole wait. Not measured in the game.

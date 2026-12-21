@@ -127,6 +127,31 @@ document.addEventListener("DOMContentLoaded", function () {
         eq(presses, 1);
     });
 
+    t("contract: changing the game's storage (loader releases after 0.29.1)", function () {
+        const had = window.STORAGE;
+        const map = { there: 1 };
+        const loop = {};
+
+        loop.self = loop;
+        eq(typeof A.persist.updateStore, "function");
+        eq(typeof A.persist.UPDATE_TIMEOUT_MS, "number"); eq(typeof A.persist.UPDATE_TIMEOUT_MAX_MS, "number");
+        // updateStore always hands back a promise, whatever it is given
+        [A.persist.updateStore(), A.persist.updateStore("k"), A.persist.updateStore(5, function () { return 1; })].forEach(function (refused) {
+            eq(typeof refused.then, "function"); eq(typeof refused.catch, "function");
+            refused.catch(function () { return undefined; });
+        });
+        window.STORAGE = { get size() { return Object.keys(map).length; }, get: function (key) { return map[key]; }, set: function (key, value) { map[key] = value; }, save: function () { return undefined; } };
+        try {
+            eq(A.persist.storeLoaded(), true, "a storage with a key and no count of its requests is loaded, as it always was");
+            // a value the storage cannot keep is refused by writeStore, with nothing set; anything else is written as before
+            eq(A.persist.writeStore("contract.loop", loop), false);
+            eq(A.persist.writeStore("contract.nothing", undefined), false);
+            eq(Object.keys(map).join(","), "there", "nothing was set");
+            eq(A.persist.writeStore("contract.big", { id: BigInt(5) }), true, "a BigInt is something the game's script writes out");
+            eq(A.persist.writeStore("contract.fine", { a: 1, gone: undefined }), true);
+        } finally { window.STORAGE = had; }
+    });
+
     t("contract: persist", function () {
         shape(A.persist, "persist", { readStore: "function", writeStore: "function", storeLoaded: "function", whenStoreReady: "function",
             readLocal: "function", writeLocal: "function", removeLocal: "function", readHud: "function", writeHud: "function",

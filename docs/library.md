@@ -16,7 +16,7 @@ app -- are in [`ui.md`](ui.md); the app lifecycle is in [`writing-an-app.md`](wr
 | `src/ACEUIAppLoader.dom.js` | `ACEUIAppLoader.dom` | `make(tag, props, text)` / `div`, `css`, `setClass`, `clear`, `on(target, type, fn)` returning its own undo, `press(element)` (presses a control from code by the `click` event the game's controls listen for: elements here have no `click()`; false, and no press, for a control disabled by attribute, property or class; true means the event was sent, not that the control did anything; releases after 0.29.1), `listeners()` -- a bag whose `off()` drops every listener it added -- and `THEME`, the one palette every loader-drawn surface uses |
 | `src/ACEUIAppLoader.keys.js` | `ACEUIAppLoader.keys` | `is(e, name)` (matches `code`, the character `key` sends, and the legacy `keyCode` the stock bundle reads), `nameOf(e)`, `isTyping(e)`, `bind(keyOrGetter, handler)` -> unbind: a hotkey that follows a key kept in settings and never fires while the player is typing; `CODES`, `ALIASES` |
 | `src/ACEUIAppLoader.scroll.js` | `ACEUIAppLoader.scroll` | `attach({body, track, thumb, follow, nofitClass, draggingClass, onFollow})`: the wheel (whose sign Cohtml inverts), a thumb written only when its geometry changes, click-to-jump on the track, drag on the window (both the left button only), and the follow-the-newest rule; `sync`, `scrollBy`, `toBottom`, `setFollow`, `invalidate`, `detach` |
-| `src/ACEUIAppLoader.persist.js` | `ACEUIAppLoader.persist` | three stores: the stock HUD layout store (`HUD.elementModified` / `HUD.StoredData`, saved by the game on HUD close), `localStorage`, and the engine's own key/value container under a top-level key of the app's choosing: `readHud`, `readLayout(id)` (a HUD layout record read straight from the game's storage, racing layout first, then free roam's: reaches it from a menu page or the other HUD; read only), `writeHud` (false when the store is not there or throws, logged once per record when it throws; `save` and the loader's own writers also write localStorage, which keeps the change), `hudAvailable`, `readLocal`, `writeLocal`, `removeLocal`, `save(hudId, key, data)`, `whenHudReady(cb, {pollMs, waitMs, onTimeout})`, `whenTrue(ready, cb, {pollMs, waitMs, onTimeout})` (the same poll for any condition; returns a cancel), `storeLoaded`, `readStore`, `writeStore`, `removeStore`, `whenStoreReady(cb, {pollMs, waitMs, onTimeout})`, `storePresent` |
+| `src/ACEUIAppLoader.persist.js` | `ACEUIAppLoader.persist` | three stores: the stock HUD layout store (`HUD.elementModified` / `HUD.StoredData`, saved by the game on HUD close), `localStorage`, and the engine's own key/value container under a top-level key of the app's choosing: `readHud`, `readLayout(id)` (a HUD layout record read straight from the game's storage, racing layout first, then free roam's: reaches it from a menu page or the other HUD; read only), `writeHud` (false when the store is not there or throws, logged once per record when it throws; `save` and the loader's own writers also write localStorage, which keeps the change), `hudAvailable`, `readLocal`, `writeLocal`, `removeLocal`, `save(hudId, key, data)`, `whenHudReady(cb, {pollMs, waitMs, onTimeout})`, `whenTrue(ready, cb, {pollMs, waitMs, onTimeout})` (the same poll for any condition; returns a cancel), `storeLoaded` (true once the storage's contents are in, not merely once it has a key), `readStore`, `writeStore` (false, with nothing set, for a value the storage cannot keep), `updateStore(key, change, {timeoutMs})` -> a promise (waits for the contents, hands `change` a copy, refuses what cannot be kept, sends the save before it returns where the storage has loaded, and is done when the game has the save; releases after 0.29.1), `removeStore`, `whenStoreReady(cb, {pollMs, waitMs, onTimeout})`, `storePresent` |
 | `src/ACEUIAppLoader.panel.js` | `ACEUIAppLoader.panel` | `attach(root, {hudId, storageKey, log, onSaved, onRightClick, settle, placed})`: drag inside the HUD container with the left button (a window moved within `DRAG_SLOP_PX` is a click and goes back), clamped; `settle` (windows) shows the root once laid out and keeps it on screen as it grows, and at its share of the screen when that is resized; `placed` (an owner-placed spot) restores only a position the player dragged to, which `savePosition(panel, dragged)` marks `dragged` (it stores nothing and returns null while the container has no size, the UI hidden), and places afresh otherwise; `moveTo` returns the `{ x, y }` it wrote; position persisted as screen fractions; hidden until the stored position is applied (immediate `localStorage`, then the HUD store has the last word in `update(panel, now)`; a window prefers a position the player dragged it to, from either store); `data-nodrag` on descendants that must not start a drag; a right-button press calls `onRightClick(e)` except inside `data-noright` (`NO_RIGHT_ATTR`, the root included), after a `preventDefault` inside the panel, or while the left button is held (`leftHeld()`), and keeps a browser's menu off only when `onRightClick` returned true or the left button is held; the click after the release of a middle or right press made on the panel presses nothing inside it (outside `data-noright`), and `guardClicks(root)` gives another element that rule (the app drawer), returning a release that works once; `detach` |
 | `src/ACEUIAppLoader.loop.js` | `ACEUIAppLoader.loop` | `start(onFrame)` / `stop(handle)`; `sampler(hz, maxGapMs)` + `advance(sampler, now, onSample)` for fixed-rate sampling independent of frame rate, returning the 0..1 fraction towards the next sample |
 | `src/ACEUIAppLoader.shared.js` | `ACEUIAppLoader.shared` | what one app offers another: `register(name, api)`, `unregister`, `get(name)` (null when that app is not there), `has`, `names()`. A table rather than a global each, because the names collide -- `ACEUIAppLoader.console` is this library's console hook, so the dev console could never have had it. An app is registered only while it is loaded and switched on, so `has` is the only honest way to ask |
@@ -73,19 +73,55 @@ The stock managers (`GAMEMODESELECTION.save()`, `VEHICLES.setCurrent()`, `ksUI.r
 |---|---|---|---|
 | `localStorage` | yes | **no** | anything, read synchronously |
 | HUD layout container (`readHud` / `writeHud`) | yes | yes | a position, a switch, a handful of values |
-| engine key/value container (`readStore` / `writeStore`) | yes | yes | state too big for the HUD layout |
+| engine key/value container (`readStore` / `updateStore`) | yes | yes | state too big for the HUD layout |
 
 The first two are what most apps need. The third exists because the HUD layout is one key
 *inside* the engine's own container (`window.STORAGE`), and that container also takes
 top-level keys of our own:
 
 ```js
+ACEUIAppLoader.persist.updateStore("myapp.save", function (save) {   // a copy of what is stored, or null
+    save = save || { v: 1, laps: 0 };
+    save.laps += 1;
+    return save;
+}).then(function (written) {
+    // the game has it
+}, function (error) {
+    me.log("not saved (" + error.code + "): " + error.message);
+});
+
 if (ACEUIAppLoader.persist.storeLoaded()) {                 // it fills in asynchronously
     const mine = ACEUIAppLoader.persist.readStore("acedoom.saves");
 }
 ACEUIAppLoader.persist.writeStore("acedoom.saves", { v: 1, slots: {} });
 ACEUIAppLoader.persist.removeStore("acedoom.saves");
 ```
+
+`updateStore` is the one to use for a change (releases after 0.29.1). It exists because every app that kept something here met the same things:
+
+- **A read before the contents are in finds nothing.** An app that takes that for "nothing stored" writes its defaults over what the player had. `updateStore` waits; `change` is handed what is really stored, or `null` when nothing is (or when what is there cannot be read as a value).
+- **`storeLoaded()` used to mean "it has a key".** The game's script gives a page's components their own entries when their templates load, not when the storage does, so a key can be there while the contents are still on their way. `storeLoaded()` and `whenStoreReady` now go by the game's own count of the load that is out. Should the game never answer that load, they go by the keys again after a short wait.
+- **What you read is the storage's own object.** Change it and you have changed what the next save, by anyone, writes. `change` gets a copy, and what it returns is stored as a copy. A `change` that was handed an object or a list may change it in place and return nothing. With anything else (`null`, text, a number) it must return the new value: nothing returned there is a forgotten `return`, and fails as `"change-failed"`.
+- **One value that cannot be written out stops every save on the page**, the HUD layout's included: a save writes out every key, and an object that contains itself makes that throw. `updateStore` and `writeStore` refuse such a value before anything is set, and likewise one with nothing in it to write (`undefined`, a function), which would go to the game as an entry with no value.
+- **A change made as the page is about to go must not be left waiting.** On a storage that has loaded, `change` runs and the save goes to the game before `updateStore` returns.
+- **A save sends everything**, every key the game has, each time. Change the storage when something happened, not every frame.
+- **`writeStore` says true when it has sent the save, not when the game has it.** `updateStore`'s promise is fulfilled, with a copy of what was written, when the game has answered OK.
+
+It fails with an Error whose `code` says why. Go by the code, not the message:
+
+| `error.code` | what happened | was anything changed |
+| --- | --- | --- |
+| `"bad-key"` | the key is not text | no |
+| `"no-store"` | this page has no game storage | no |
+| `"not-loaded"` | the storage's contents did not arrive within the time limit | no |
+| `"change-failed"` | `change` threw, is not a function, or returned nothing with no object to change in place | no |
+| `"unsaveable"` | the value cannot be kept | no |
+| `"refused"` | the save was not taken: the game answered other than OK, or the storage's own save failed (another key in it that cannot be written out does that) | as a rule, in this page's copy only |
+| `"timeout"` | the game did not answer the save within the time limit | in this page's copy only |
+
+After `"refused"` and `"timeout"` the value goes out again with the next save of anything, and a second try is handed the changed value, not the old one: a change that adds one would add another.
+
+The time limit is 4 seconds from the call unless `timeoutMs` says otherwise, a minute at most. Two more things to know about what comes back: text made of digits and an `n` (`"123n"`) is read back as a BigInt, because that is how the game's script writes a BigInt out; and keys are shared with the game and every other app, so name yours after your app.
 
 Everything in it is written to `ui_storage.uistorage` in `Saved Games/ACE`, which is how a
 DOOM saved game survives closing the game. Two things to know: it **fills in

@@ -40,9 +40,13 @@
         return new Promise(function (resolve) { realSetTimeout(resolve, 0); });
     };
 
+    // One run of ids for every case's clock: the rest of the library sets timers through these stand-ins too, keeps
+    // their ids, and may call one off while a later case is running. An id used twice would call off that case's timer.
+    let nextFakeId = FIRST_FAKE_ID;
+
     /** Time in the case's hands: timers fire only when `pass(ms)` says that much time went by. */
     const makeClock = function () {
-        const clock = { now: 0, timers: [], nextId: FIRST_FAKE_ID };
+        const clock = { now: 0, timers: [] };
 
         clock.install = function () {
             window.setTimeout = function (fn, ms) {
@@ -51,9 +55,9 @@
                 // the ones the module under test set itself are this page's to count. The caller is the third line
                 // of the stack: "Error", this function, then whoever called setTimeout.
                 const caller = String(new Error().stack).split("\n")[2] || "";
-                const timer = { id: clock.nextId, at: clock.now + (ms > 0 ? ms : 0), fn: fn, mine: caller.indexOf("ACEUIAppLoader.game.js") >= 0 };
+                const timer = { id: nextFakeId, at: clock.now + (ms > 0 ? ms : 0), fn: fn, mine: caller.indexOf("ACEUIAppLoader.game.js") >= 0 };
 
-                clock.nextId += 1;
+                nextFakeId += 1;
                 clock.timers.push(timer);
 
                 return timer.id;
