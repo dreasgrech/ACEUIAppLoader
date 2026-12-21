@@ -2,7 +2,7 @@
 
 `ACEUIAppLoader.pages` changes the game's own menus: the pause menu, Settings, the server list, any page. Source: `src/ACEUIAppLoader.pages.js`.
 
-Start with [Changing the game's menus](../pages.md).
+Start with [Changing the game's menus](../menus/changing-the-games-menus.md).
 
 ## The hook
 
@@ -32,5 +32,5 @@ The button, slider and toggle can be focused by controller and keyboard.
 
 ## See also
 
-- [Changing the game's menus](../pages.md)
+- [Changing the game's menus](../menus/changing-the-games-menus.md)
 - [The library at a glance](the-library-at-a-glance.md)

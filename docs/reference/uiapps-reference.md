@@ -21,5 +21,5 @@ Apply calls `drawer.setSwitches`. Cancel puts the sliders back.
 
 ## See also
 
-- [Changing the game's menus](../pages.md)
+- [Changing the game's menus](../menus/changing-the-games-menus.md)
 - [The library at a glance](the-library-at-a-glance.md)

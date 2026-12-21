@@ -91,7 +91,7 @@ Not every "mod" in this code was wrong, and a search-and-replace would have brok
 - **`ACEUIModLoaderMods\`** and **`ACEUIModLoaderApps\`** inside `install_app.py` and its
   tests: those are names on disk, not names in the code. They have to keep matching what
   an old install actually left behind.
-- **`docs/how-it-works.md`** and everything in ACEGameInternals describing how the game
+- **`docs/internals/`** and everything in ACEGameInternals describing how the game
   merges packages: that is mod territory throughout.
 - **`ACEGameInternals/docs/investigation-log.md`** and the dated reports beside it, which
   record what the files were called on the day. A log that gets retro-edited stops being

@@ -40,7 +40,7 @@
 
 The drawer is styled with inline styles.
 
-- The loader reaches the page by overriding a game file. Every file the package adds changes which layouts win that override. See [How it works](../how-it-works.md).
+- The loader reaches the page by overriding a game file. Every file the package adds changes which layouts win that override. See [How it works](../internals/how-it-works.md).
 - A `<style>` element made by a script is unproven in this engine.
 - An inline `transition` still animates the slide.
 

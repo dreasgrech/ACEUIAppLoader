@@ -58,7 +58,7 @@ Load into a car. To pick up a change, install again, then press Escape and resum
 ## Good to know
 
 - **`ACEPedalGraph` is the reference app.** `apps/devconsole` and `apps/profiler` in the loader's repository have the same shape.
-- **Already have a mod that replaces the HUD page or `cohtml.js`?** Start at [Making an existing mod work with the loader](../existing-mods.md).
+- **Already have a mod that replaces the HUD page or `cohtml.js`?** Start at [Making an existing mod work with the loader](../existing-mods/making-an-existing-mod-work-with-the-loader.md).
 
 ## See also
 

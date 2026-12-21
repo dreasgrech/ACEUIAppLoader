@@ -38,4 +38,4 @@ A missing file is harmless: one warning in the log. A folder is fatal. The loade
 ## See also
 
 - [Your first app](your-first-app.md)
-- [Changing the game's menus](../pages.md) for apps that run on pages other than the HUD
+- [Changing the game's menus](../menus/changing-the-games-menus.md) for apps that run on pages other than the HUD

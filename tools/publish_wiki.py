@@ -47,6 +47,12 @@ GROUPS = (
         ("guides/taking-the-keyboard.md", "Taking the keyboard"),
         ("guides/how-keyboard-capture-works.md", "How keyboard capture works"),
     )),
+    ("Changing the game's menus", (
+        ("menus/changing-the-games-menus.md", "Changing the game's menus"),
+        ("menus/the-games-own-controls.md", "The game's own controls"),
+        ("menus/a-section-on-the-ui-apps-tab.md", "A section on the UI APPS tab"),
+        ("menus/how-the-games-menus-are-built.md", "How the game's menus are built"),
+    )),
     ("The app drawer, windows and settings", (
         ("surfaces/the-app-drawer.md", "The app drawer"),
         ("surfaces/the-app-drawers-own-settings.md", "The app drawer's own settings"),
@@ -80,11 +86,30 @@ GROUPS = (
         ("surfaces/window-reference.md", "window reference"),
         ("surfaces/settings-reference.md", "settings reference"),
     )),
-    # the long pages still to be split into short ones
-    ("Long pages, being split into shorter ones", (
-        ("pages.md", "Changing the game's menus"),
-        ("existing-mods.md", "Making an existing mod work with the loader"),
-        ("how-it-works.md", "How it works"),
+    ("For authors of existing mods", (
+        ("existing-mods/making-an-existing-mod-work-with-the-loader.md", "Making an existing mod work with the loader"),
+        ("existing-mods/keeping-your-files-in-your-own-package.md", "Keeping your files in your own package"),
+        ("existing-mods/keeping-the-loaders-name-free.md", "Keeping the loader's name free"),
+        ("existing-mods/if-your-mod-installs-or-carries-the-loader.md", "If your mod installs or carries the loader"),
+        ("existing-mods/reading-which-loader-is-installed.md", "Reading which loader is installed"),
+        ("existing-mods/useful-things-for-an-existing-mod.md", "Useful things for an existing mod"),
+        ("existing-mods/two-mods-that-depend-on-each-other.md", "Two mods that depend on each other"),
+        ("existing-mods/what-this-engine-does-not-do.md", "What this engine does not do"),
+        ("existing-mods/testing-your-mod.md", "Testing your mod"),
+        ("existing-mods/reading-the-log.md", "Reading the log"),
+        ("existing-mods/what-we-promise.md", "What we promise"),
+    )),
+    ("How the loader works", (
+        ("internals/how-it-works.md", "How it works"),
+        ("internals/why-an-override-is-a-coin-toss.md", "Why an override is a coin toss"),
+        ("internals/what-makes-the-override-reliable.md", "What makes the override reliable"),
+        ("internals/how-reliable-the-override-is.md", "How reliable the override is"),
+        ("internals/the-first-measurement.md", "The first measurement"),
+        ("internals/finding-the-apps.md", "Finding the apps"),
+        ("internals/rules-that-cost-a-launch-to-learn.md", "Rules that cost a launch to learn"),
+        ("internals/what-the-game-provides-for-mods.md", "What the game provides for mods"),
+        ("internals/when-the-game-updates.md", "When the game updates"),
+        ("internals/builds-that-come-out-the-same.md", "Builds that come out the same"),
     )),
 )
 PAGES = tuple(page for _, pages in GROUPS for page in pages)

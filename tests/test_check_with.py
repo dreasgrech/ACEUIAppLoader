@@ -46,7 +46,7 @@ class CheckWithTests(unittest.TestCase):
         self.assertEqual(ways[pk.normalize(bl.PAGE_PATH)], rows[PAGE], "and both halves of the report agree on who")
         text = "\n".join(cw.describe(result, "loader.zip", {PAGE: "uiresources\\hud.html"}))
         self.assertIn("both replace: uiresources\\hud.html", text)
-        self.assertIn("docs/existing-mods.md", text)
+        self.assertIn("docs/existing-mods/", text)
 
     def test_duplicate_records_are_one_file_not_many(self):
         """A package repeats an override's hash once per extra record; that is still one file."""

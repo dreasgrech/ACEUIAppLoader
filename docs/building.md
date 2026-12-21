@@ -27,7 +27,7 @@ python tools/publish_wiki.py                         # write the wiki's pages fr
 
 **After a game patch, run `post_update.py`.** A patch moves the stock files the package carries and changes the hash set the override is measured against, so the package quietly stops being the one the game picks and the symptom is that nothing appears. That tool rebuilds, re-measures when something it depends on has moved, reinstalls, and then replays the lookup over the packages actually in your mods folder to say whether both ways in still resolve to it.
 
-**`--dups=auto` reads a measurement, not a constant.** How many table records the overrides carry is chosen by `tune_dups.py` and recorded in `dups.json` behind a fingerprint of the package's file set; the build refuses to use a measurement taken for a different set. Why any of that is necessary is [`how-it-works.md`](how-it-works.md).
+**`--dups=auto` reads a measurement, not a constant.** How many table records the overrides carry is chosen by `tune_dups.py` and recorded in `dups.json` behind a fingerprint of the package's file set; the build refuses to use a measurement taken for a different set. Why any of that is necessary is [`internals/how-reliable-the-override-is.md`](internals/how-it-works.md).
 
 **The wiki is a copy of some of `docs/`.** The pages for app authors (`PAGES` in `tools/publish_wiki.py`) are published to the repository's wiki; the docs stay here, where they change with the code and tests read them. Clone the wiki once next to this repository (`git clone https://github.com/dreasgrech/ACEUIAppLoader.wiki.git`), run `python tools/publish_wiki.py` after changing a published page, then review, commit and push from the wiki's folder. `--check` says whether the wiki is behind. A page written in the wiki by hand is left alone.
 
@@ -45,7 +45,7 @@ contents of `Saved Games\ACE` -- `mods\ACEUIAppLoader.kspkg` plus an empty
 `mods\uiresources\ACEUIAppLoader\` holding a `PUT APPS HERE.txt` -- named after the loader
 version and the game build it was made for. Then it does the same for the **alternate**
 package (`--alternate`: the same files with the other measured record count, which loses
-the game's lookup on different folders; see `how-it-works.md`), as `…-alternate.zip`. Both
+the game's lookup on different folders; see `internals/how-reliable-the-override-is.md`), as `…-alternate.zip`. Both
 go on the release page; the README sends a player to the alternate only when the primary
 lost. The version goes on the zip, never on the
 package: the padding was planned under the exact name `ACEUIAppLoader.kspkg` and the scan

@@ -146,7 +146,7 @@ def describe(result, loader_label, names=None):
             lines.append(f"      ... and {len(lost) - MAX_LISTED} more")
     if result["shared"]:
         both = ", ".join(names.get(h, hex(h)) for h in result["shared"])
-        lines.append(f"  both replace: {both}. One of them always loses each of these; the mod should leave them out when the loader is installed (docs/existing-mods.md)")
+        lines.append(f"  both replace: {both}. One of them always loses each of these; the mod should leave them out when the loader is installed (docs/existing-mods/)")
     if any(winner == GAME for rows in result["others"].values() for _, winner in rows):
         lines.append("  a file lost to the game's own copy is not the loader's doing: a single record for a replaced file loses that sort about half the time")
     else:

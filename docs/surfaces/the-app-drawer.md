@@ -18,7 +18,7 @@ The drawer is part of the loader, not an app, because the loader is the only thi
 
 The drawer is built on the HUD, never on a menu page, and it lists only the apps that run on the HUD.
 
-In the menus the same switches are on the **UI APPS** tab in Settings > Gameplay. See [Changing the game's menus](../pages.md).
+In the menus the same switches are on the **UI APPS** tab in Settings > Gameplay. See [Changing the game's menus](../menus/changing-the-games-menus.md).
 
 ## Let the drawer really stop your app
 

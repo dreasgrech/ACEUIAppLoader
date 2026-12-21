@@ -118,10 +118,8 @@ class RealPagesTests(unittest.TestCase):
         self.assertEqual(len(titles), len(set(titles)))
 
     def test_a_page_that_has_been_split_is_short(self):
-        """The pages of every group but the one still to be split: nobody reads a wall of text."""
+        """Nobody reads a wall of text: a page, a paragraph and a table cell each have a length they stay under."""
         for group, pages in W.GROUPS:
-            if "being split" in group:
-                continue
             for source, title in pages:
                 with open(os.path.join(ROOT, "docs", source), encoding="utf-8") as handle:
                     text = handle.read()

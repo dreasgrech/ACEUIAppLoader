@@ -589,7 +589,7 @@ class SecondEntryPointTests(unittest.TestCase):
                         "the stamp must be inside the guard, or a second load would reset it")
 
     def test_the_package_says_which_loader_it_is_where_installers_are_told_to_look(self):
-        """docs/existing-mods.md tells programs that install or carry the loader to read the version,
+        """docs/existing-mods/reading-which-loader-is-installed.md tells programs that install or carry the loader to read the version,
         the game build and the record count from the bootstrap file. Those lines are a promise:
         every release since 0.24.0 has them, and tools/loader_version.py reads them the same way."""
         import loader_version
