@@ -178,6 +178,31 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
+    t("contract: a line in the game's notifications (loader releases after 0.29.1)", function () {
+        const N = A.notify;
+        const panel = document.createElement("ks-notificationpanel");
+        const got = [];
+
+        eq(typeof N.show, "function"); eq(typeof N.available, "function");
+        ["DEFAULT_MS", "MIN_MS", "MAX_MS", "MAX_TEXT", "MAX_LABEL", "WAIT_MS", "WINDOW_MS", "MAX_IN_WINDOW", "REPEAT_MS"].forEach(function (name) { eq(typeof N[name], "number", name); });
+        eq(N.PRIORITIES.join(","), "low,normal,high,maximum");
+        eq(typeof A.app("contractnotify").notify, "function");
+        // refused: false, and never a throw
+        eq(N.show(), false); eq(N.show(""), false); eq(N.show("text", { priority: "urgent" }), false); eq(N.show("text", 5), false);
+
+        panel.listNotifications = document.createElement("div");
+        panel.appendChild(panel.listNotifications);
+        panel.handleMessage = function (message) { got.push(message); panel.listNotifications.appendChild(document.createElement("div")); };
+        document.body.appendChild(panel);
+        try {
+            eq(N.available(), true);
+            eq(N.show("contract notice one", { label: "Contract", ms: 9000 }), true);
+            eq(JSON.stringify(got[0]), JSON.stringify({ type: "UIInternalNotification_Simple", value: "contract notice one", extra: "Contract", time_to_hide: 9000 }));
+            eq(A.app("contractnotify").notify("contract notice two"), true);
+            eq(got[1].extra, A.app("contractnotify").title); eq(got[1].priority, undefined, "no priority unless one is asked for");
+        } finally { panel.remove(); }
+    });
+
     t("contract: changing the game's storage (loader releases after 0.29.1)", function () {
         const had = window.STORAGE;
         const map = { there: 1 };

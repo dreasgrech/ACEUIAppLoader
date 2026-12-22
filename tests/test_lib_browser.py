@@ -32,7 +32,7 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 37
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 33
+CONTRACT_MIN_CASES = 34
 # ACEUIAppLoader.game (asking the game and waiting for its answer) and dom.press: the request answers with a
 # promise, so its cases need a page that can wait between steps, with time in the page's own hands
 GAME = os.path.join(ROOT, "tests", "lib", "game.html")
@@ -40,6 +40,9 @@ GAME_MIN_CASES = 33
 # an app's own screen in the game's pad and keyboard navigation
 NAV = os.path.join(ROOT, "tests", "lib", "nav.html")
 NAV_MIN_CASES = 15
+# a line of text in the game's own notifications
+NOTIFY = os.path.join(ROOT, "tests", "lib", "notify.html")
+NOTIFY_MIN_CASES = 21
 # the game's storage: when it is loaded, what it will keep, and persist.updateStore
 STORE = os.path.join(ROOT, "tests", "lib", "store.html")
 STORE_MIN_CASES = 11
@@ -83,6 +86,9 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_an_apps_screen_joins_the_games_navigation(self):
         headless.check_harness(self, NAV, NAV_MIN_CASES)
+
+    def test_an_app_shows_a_line_in_the_games_notifications(self):
+        headless.check_harness(self, NOTIFY, NOTIFY_MIN_CASES)
 
     def test_the_games_storage_is_read_and_changed_safely(self):
         headless.check_harness(self, STORE, STORE_MIN_CASES)

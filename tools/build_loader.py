@@ -80,6 +80,7 @@ LIB_ORDER = [
     "ACEUIAppLoader.shared.js",
     "ACEUIAppLoader.game.js",
     "ACEUIAppLoader.nav.js",
+    "ACEUIAppLoader.notify.js",
     "ACEUIAppLoader.pages.js",
     "ACEUIAppLoader.loader.js",
     "ACEUIAppLoader.drawer.js",

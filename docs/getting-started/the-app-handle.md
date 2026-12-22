@@ -54,6 +54,14 @@ me.log("hello");            // [My App] hello
 | `recall(key, fallback)` | reads it back |
 | `forget(key)` | removes it |
 
+## Telling the player something
+
+| Call | What it does |
+| --- | --- |
+| `notify(text, options)` | a line in the game's own notifications, with the app's title above it |
+
+See [Showing a notification](../guides/showing-a-notification.md). In loader releases after 0.29.1.
+
 ## For apps with their own settings screen or widgets
 
 | Call | What it does |

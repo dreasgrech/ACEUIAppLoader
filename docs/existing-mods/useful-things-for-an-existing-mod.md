@@ -42,6 +42,7 @@ if (ACEUIAppLoader.game) { ... }
 | `game.request(name, payload)` | asks the game something; a promise of its answer | after 0.29.1 |
 | `dom.press(element)` | presses one of the game's own controls from code | after 0.29.1 |
 | `nav.section(owner, options)` | lets the pad drive a screen of your own, with Back first | after 0.29.1 |
+| `me.notify(text, options)` | shows a line in the game's own notifications | after 0.29.1 |
 | `ACEUIAppLoader.pages` | hooks into the game's menu pages | 0.28.0 |
 
 Read the warning about payloads before using `game.request`: a field of the wrong type crashes the game.
@@ -51,5 +52,6 @@ Read the warning about payloads before using `game.request`: a field of the wron
 - [Keeping state](../guides/keeping-state.md)
 - [Asking the game](../guides/asking-the-game.md)
 - [Joining the game's navigation](../guides/joining-the-games-navigation.md)
+- [Showing a notification](../guides/showing-a-notification.md)
 - [Changing the game's menus](../menus/changing-the-games-menus.md)
 - [Two mods that depend on each other](two-mods-that-depend-on-each-other.md)

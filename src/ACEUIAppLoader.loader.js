@@ -1108,6 +1108,34 @@ ACEUIAppLoader.loader = (function () {
             }
         };
 
+        /**
+         * A line in the game's own notifications with this app's title above it (see
+         * ACEUIAppLoader.notify). `label` in the options says another, or none with "".
+         * A label that is not set (undefined, null) is the title. Never throws.
+         */
+        const notify = function (text, options) {
+            const own = String(title);
+
+            if (!ACEUIAppLoader.notify) { return false; }
+
+            try {
+                if (options === undefined || options === null) { return ACEUIAppLoader.notify.show(text, { label: own }); }
+
+                // anything that is not an object is for the call itself to refuse and say
+                if (typeof options !== "object") { return ACEUIAppLoader.notify.show(text, options); }
+
+                return ACEUIAppLoader.notify.show(text, {
+                    label: options.label === undefined || options.label === null ? own : options.label,
+                    priority: options.priority,
+                    ms: options.ms
+                });
+            } catch (e) {
+                log("notify failed: " + ACEUIAppLoader.errorText(e));
+
+                return false;
+            }
+        };
+
         return {
             name: name,
             title: title,
@@ -1135,6 +1163,7 @@ ACEUIAppLoader.loader = (function () {
             panel: panelFor,
             options: optionsFor,
             widgets: widgetsFor,
+            notify: notify,
             mount: mount
         };
     };

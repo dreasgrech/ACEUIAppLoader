@@ -5,6 +5,7 @@
 - New: `ACEUIAppLoader.game.request(name, payload)` asks the game something and returns a promise of its answer, with a time limit, an `error.code` on failure and one request per answer name at a time; `game.send` and `game.ok` with it.
 - New: `ACEUIAppLoader.dom.press(element)` presses one of the game's own controls from code.
 - New: `ACEUIAppLoader.nav.section(owner, options)` puts an app's own screen into the game's pad and keyboard navigation: moves, Confirm, and Back to the app first.
+- New: `me.notify(text, options)` and `ACEUIAppLoader.notify.show` show a line of text in the game's own notifications.
 - Tools: `publish_wiki.py` writes the wiki's pages for app authors from `docs/`.
 - New: `ACEUIAppLoader.persist.updateStore(key, change)` changes one key of the game's storage safely and returns a promise that is done when the game has the save.
 - Changed: `persist.writeStore` returns false, with nothing set, for a value that cannot be written out (kept, it stopped every save on the page) or that has nothing to write.

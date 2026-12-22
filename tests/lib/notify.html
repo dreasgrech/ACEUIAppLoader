@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACEUIAppLoader.notify: a line of text in the game's own notifications</title>
+<!-- The panel here is a stand-in written after the game's own (components.js, game 0.10.2: NotificationPanel), and it
+     was checked against the game with a test screen on 2026-12-21. What it keeps:
+       - handleMessage drops a message whose priority is below the player's lowest, by looking both up in a table of
+         numbers: so a message with NO priority, or with one the table does not know, passes (undefined < n is false);
+       - a message that passes becomes a new element at the top of the panel's list, and the panel keeps the message
+         object itself on that element;
+       - the list comes with the panel's template: until then the panel is on the page, handleMessage is a function,
+         and calling it throws. -->
+<style>
+    body { margin: 0; background: #222; color: #ddd; font: 12px monospace; }
+    #results { white-space: pre; }
+</style>
+<script src="doubles.js"></script>
+<script>
+window.__triggered = [];
+window.engine = {
+    on: function () { return { clear: function () { return undefined; } }; },
+    off: function () { return undefined; },
+    trigger: function (name) { window.__triggered.push(name); },
+    call: function () { return Promise.resolve(null); }
+};
+</script>
+<script src="lib.js"></script>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const N = ACEUIAppLoader.notify;
+    const SIMPLE = "UIInternalNotification_Simple";
+    const VALUE = { UINotificationPriorityType_Null: 0, UINotificationPriorityType_Low: 1, UINotificationPriorityType_Normal: 2, UINotificationPriorityType_High: 3, UINotificationPriorityType_Maximum: 4 };
+    const realSetTimeout = window.setTimeout, realClearTimeout = window.clearTimeout, realNow = Date.now;
+    const clock = { now: 1000000, timers: [], cleared: [], ids: 7000 };
+
+    const logged = function (text) { return window.__log.filter(function (line) { return line.indexOf(text) >= 0; }).length; };
+
+    /** The game's panel. `ready` false is one whose template has not loaded: no list yet. */
+    const makePanel = function (ready) {
+        const panel = document.createElement("ks-notificationpanel");
+
+        panel.got = [];
+        panel.Config = { min_priority: "UINotificationPriorityType_Low" };
+        panel.load = function () {
+            panel.listNotifications = document.createElement("div");
+            panel.appendChild(panel.listNotifications);
+        };
+        panel.handleMessage = function (message) {
+            panel.got.push(message);
+
+            if (VALUE[message.priority] < VALUE[panel.Config.min_priority]) { return; }
+
+            panel.addNotification(message);
+        };
+        panel.addNotification = function (message) {
+            const item = document.createElement("div");
+
+            item.Message = message;
+
+            if (panel.listNotifications.hasChildNodes()) { panel.listNotifications.insertBefore(item, panel.listNotifications.firstElementChild); } else { panel.listNotifications.appendChild(item); }
+        };
+
+        if (ready !== false) { panel.load(); }
+
+        document.body.appendChild(panel);
+
+        return panel;
+    };
+
+    const shown = function (panel) { return Array.prototype.map.call(panel.listNotifications.children, function (item) { return item.Message; }); };
+
+    /** One case on a clock of its own, well after the last one, and with the panel (if any) taken away afterwards. */
+    const play = function (ready, fn) {
+        const panel = ready === null ? null : makePanel(ready);
+
+        clock.now += 1000000;
+        clock.timers = [];
+        Date.now = function () { return clock.now; };
+        window.setTimeout = function (run, ms) { clock.ids += 1; clock.timers.push({ run: run, ms: ms, id: clock.ids }); return clock.ids; };
+        clock.cleared = [];
+        window.clearTimeout = function (id) { clock.cleared.push(id); clock.timers = clock.timers.filter(function (timer) { return timer.id !== id; }); };
+        window.__triggered.length = 0;
+        try {
+            fn(panel);
+            eq(window.__triggered.length, 0, "nothing was sent through engine.trigger");
+        } finally {
+            // what is still waiting is let run out, so the next case starts with nothing held
+            for (let i = 0; i < 100 && clock.timers.length; i++) { step(); }
+            Date.now = realNow; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout;
+            Array.prototype.slice.call(document.querySelectorAll("ks-notificationpanel")).forEach(function (el) { el.remove(); });
+        }
+    };
+
+    /** The module's own timers still waiting: other parts of the library (the console's, on a log line) use the page's timers too. */
+    const waiting = function () { return clock.timers.filter(function (timer) { return timer.ms === 100; }).length; };
+
+    /** The next timer comes due. */
+    const step = function () {
+        const next = clock.timers.shift();
+
+        if (!next) { return; }
+
+        clock.now += next.ms;
+        next.run();
+    };
+
+    t("a plain notice: the game's simple type, the text, and nothing else; true when the panel's list took it", function () {
+        play(true, function (panel) {
+            eq(N.available(), true);
+            eq(N.show("Lap saved"), true);
+            eq(JSON.stringify(panel.got), JSON.stringify([{ type: SIMPLE, value: "Lap saved" }]));
+            eq(shown(panel).length, 1);
+            eq(clock.timers.length, 0, "nothing waits");
+        });
+    });
+
+    t("a label goes with the text as the game's `extra` (the game shows it on a line of its own above); a time is the game's time_to_hide", function () {
+        play(true, function (panel) {
+            eq(N.show("Fuel for 3 laps", { label: "My App", ms: 9000 }), true);
+            eq(JSON.stringify(panel.got[0]), JSON.stringify({ type: SIMPLE, value: "Fuel for 3 laps", extra: "My App", time_to_hide: 9000 }));
+            eq(N.show("no label", { label: "" }), true); eq(panel.got[1].extra, undefined);
+            eq(N.show("blank label", { label: "   " }), true); eq(panel.got[2].extra, undefined);
+            eq(N.show("null label and time", { label: null, ms: null, priority: null }), true);
+            eq(JSON.stringify(panel.got[3]), JSON.stringify({ type: SIMPLE, value: "null label and time" }));
+        });
+    });
+
+    t("the time is held between MIN_MS and MAX_MS: the game ignores one under a second", function () {
+        play(true, function (panel) {
+            eq(N.MIN_MS, 1500); eq(N.MAX_MS, 30000); eq(N.DEFAULT_MS, 5000);
+            ok(N.MIN_MS > 1000, "the game takes a time only when it is over 1000");
+            N.show("short", { ms: 200 }); eq(panel.got[0].time_to_hide, 1500);
+            N.show("long", { ms: 999999 }); eq(panel.got[1].time_to_hide, 30000);
+            N.show("uneven", { ms: 9000.4 }); eq(panel.got[2].time_to_hide, 9000);
+            N.show("negative", { ms: -5 }); eq(panel.got[3].time_to_hide, 1500);
+        });
+    });
+
+    t("no priority by default, so the player's filter lets it pass as it does the game's own; a priority is the player's to filter", function () {
+        play(true, function (panel) {
+            panel.Config.min_priority = "UINotificationPriorityType_Maximum";
+            eq(N.show("no priority"), true, "shown whatever the player's filter");
+            eq(panel.got[0].priority, undefined);
+            eq(N.show("normal", { priority: "normal" }), false, "the player's filter dropped it, and the call says so");
+            eq(panel.got[1].priority, "UINotificationPriorityType_Normal");
+            eq(N.show("maximum", { priority: "maximum" }), true);
+            eq(panel.got[2].priority, "UINotificationPriorityType_Maximum");
+            eq(shown(panel).length, 2);
+            panel.Config.min_priority = "UINotificationPriorityType_Low";
+            eq(N.show("low", { priority: "low" }), true); eq(panel.got[3].priority, "UINotificationPriorityType_Low");
+            eq(N.show("high", { priority: "high" }), true); eq(panel.got[4].priority, "UINotificationPriorityType_High");
+            eq(N.PRIORITIES.join(","), "low,normal,high,maximum");
+        });
+    });
+
+    t("a priority the game does not know is refused: it would pass the player's filter by accident", function () {
+        play(true, function (panel) {
+            const before = logged("[notify] a notice's priority is one of low, normal, high, maximum; got urgent");
+
+            panel.Config.min_priority = "UINotificationPriorityType_Maximum";
+            eq(N.show("typo", { priority: "urgent" }), false);
+            eq(N.show("the game's own name", { priority: "UINotificationPriorityType_Normal" }), false);
+            eq(N.show("a name every object has", { priority: "toString" }), false);
+            eq(N.show("a number", { priority: 4 }), false);
+            eq(panel.got.length, 0, "the panel was not handed any of them");
+            eq(logged("[notify] a notice's priority is one of low, normal, high, maximum; got urgent"), before + 1, "said in the log, once");
+        });
+    });
+
+    t("what is not a notice is refused and said once: no text, options that are not an object, a label or a time of the wrong kind", function () {
+        play(true, function (panel) {
+            const count = function () { return logged("[notify] a notice needs a text") + logged("[notify] a notice's options are an object") + logged("[notify] a notice's label is a text") + logged("[notify] a notice's time is a number"); };
+            const before = count();
+
+            [undefined, null, "", "   ", 5, {}, ["a"]].forEach(function (text) { eq(N.show(text), false); });
+            eq(N.show("text", "options"), false); eq(N.show("text", 5), false);
+            eq(N.show("text", { label: 5 }), false); eq(N.show("text", { label: {} }), false);
+            eq(N.show("text", { ms: "9000" }), false); eq(N.show("text", { ms: NaN }), false); eq(N.show("text", { ms: Infinity }), false);
+            eq(panel.got.length, 0);
+            eq(count(), before + 4, "one line for each kind, however often");
+            eq(N.show("a good one afterwards"), true);
+        });
+    });
+
+    t("nothing of the caller's object reaches the game: the type is fixed, and only the known options are read", function () {
+        play(true, function (panel) {
+            const options = { label: "App", type: "UINotificationType_SessionPenalty", tuples: [1], icon: "$", extraCSSclass: "x", value: "other", __Type: "onNotifyPoi" };
+
+            eq(N.show("mine", options), true);
+            eq(JSON.stringify(panel.got[0]), JSON.stringify({ type: SIMPLE, value: "mine", extra: "App" }));
+            ok(panel.got[0] !== options, "and it is an object of its own: the panel keeps what it is handed");
+            eq(Object.keys(options).length, 7, "the caller's is left as it was");
+        });
+    });
+
+    t("the text is trimmed and cut at MAX_TEXT, the label at MAX_LABEL; markup stays text", function () {
+        play(true, function (panel) {
+            eq(N.MAX_TEXT, 120); eq(N.MAX_LABEL, 40);
+            N.show("  spaced  "); eq(panel.got[0].value, "spaced");
+            N.show(new Array(122).join("a"));
+            eq(panel.got[1].value.length, 120); eq(panel.got[1].value.charAt(119), "\u2026");
+            N.show(new Array(121).join("b")); eq(panel.got[2].value, new Array(121).join("b"), "exactly at the limit is kept whole");
+            N.show("t", { label: new Array(60).join("L") });
+            eq(panel.got[3].extra.length, 40); eq(panel.got[3].extra.slice(-1), "\u2026");
+            N.show("<b>bold</b>"); eq(panel.got[4].value, "<b>bold</b>");
+        });
+    });
+
+    t("the same notice again within REPEAT_MS is shown once; a different one, or the same later, is shown", function () {
+        play(true, function (panel) {
+            eq(N.REPEAT_MS, 1000);
+            eq(N.show("again", { label: "A" }), true);
+            eq(N.show("again", { label: "A" }), false);
+            clock.now += 999; eq(N.show("again", { label: "A" }), false);
+            eq(N.show("again", { label: "B" }), true, "another label is another notice");
+            eq(N.show("again"), true);
+            eq(N.show("again", { label: "A" }), false, "A, B, A: the first is still remembered");
+            clock.now += 1; eq(N.show("again", { label: "A" }), true, "a second after it was shown");
+            clock.now += 998; eq(N.show("again"), false, "999 ms after this one was");
+            clock.now += 1; eq(N.show("again"), true, "a second on");
+            eq(panel.got.length, 5);
+        });
+    });
+
+    t("no more than MAX_IN_WINDOW notices in WINDOW_MS, all callers together: the rest are dropped and said once", function () {
+        play(true, function (panel) {
+            const before = logged("[notify] more than 5 notices in 5 s on ");
+
+            eq(N.MAX_IN_WINDOW, 5); eq(N.WINDOW_MS, 5000);
+            [1, 2, 3, 4, 5].forEach(function (i) { clock.now += 10; eq(N.show("notice " + i), true); });
+            eq(N.show("notice 6"), false); eq(N.show("notice 7"), false);
+            eq(panel.got.length, 5);
+            eq(logged("[notify] more than 5 notices in 5 s on "), before + 1);
+            clock.now += 4959; eq(N.show("still inside"), false, "the first is 4999 ms old");
+            clock.now += 1; eq(N.show("one free"), true, "the first has left the window");
+            eq(N.show("but only one"), false);
+        });
+    });
+
+    t("a notice the player's filter dropped does not count towards the limit, nor as said: the same text may be shown at once", function () {
+        play(true, function (panel) {
+            panel.Config.min_priority = "UINotificationPriorityType_Maximum";
+            eq(N.show("same text", { priority: "low" }), false, "dropped by the player's filter");
+            eq(N.show("same text"), true, "not a repeat: the first was never shown");
+            eq(N.show("same text"), false, "now it is");
+            clock.now += 10000;
+            // nor one the panel threw on
+            const real = panel.handleMessage;
+
+            panel.handleMessage = function () { throw new Error("boom"); };
+            eq(N.show("thrown on"), false);
+            panel.handleMessage = real;
+            eq(N.show("thrown on"), true);
+            clock.now += 10000;
+            [1, 2, 3, 4, 5, 6, 7].forEach(function (i) { eq(N.show("hidden " + i, { priority: "low" }), false); });
+            [1, 2, 3, 4, 5].forEach(function (i) { eq(N.show("shown " + i), true); });
+            eq(shown(panel).length, 7, "those five and the two above");
+        });
+    });
+
+    t("before the panel is ready a notice is held, and handed over when the list is there", function () {
+        play(false, function (panel) {
+            eq(N.available(), false, "the panel is on the page, but it has no list yet");
+            eq(N.show("early", { label: "App" }), true, "held");
+            eq(N.show("early too"), true);
+            eq(panel.got.length, 0, "the panel was not called: it would have thrown");
+            eq(clock.timers.length, 1, "one timer for both"); eq(clock.timers[0].ms, 100);
+            step();
+            eq(panel.got.length, 0); eq(clock.timers.length, 1, "still not ready: tried again");
+            panel.load();
+            eq(N.available(), true);
+            step();
+            eq(JSON.stringify(shown(panel).map(function (m) { return m.value; })), JSON.stringify(["early too", "early"]), "both shown, in the order given (the newest is on top)");
+            eq(clock.timers.length, 0, "and nothing waits any more");
+            eq(N.show("after"), true); eq(panel.got.length, 3);
+            eq(N.show("early too"), false, "what was held counts as said");
+        });
+    });
+
+    t("a panel that becomes ready between two looks: what was held goes first, then the new notice", function () {
+        play(false, function (panel) {
+            eq(N.show("held one"), true); eq(N.show("held two"), true);
+            panel.load();
+            eq(N.show("new"), true);
+            eq(JSON.stringify(panel.got.map(function (m) { return m.value; })), JSON.stringify(["held one", "held two", "new"]));
+            eq(waiting(), 0, "the timer that was waiting is called off");
+            eq(clock.cleared.length, 1);
+        });
+    });
+
+    t("a held notice is not shown late: timers that stalled past WAIT_MS hand nothing over", function () {
+        play(false, function (panel) {
+            eq(N.show("stale"), true);
+            clock.now += 10000;
+            panel.load();
+            step();
+            eq(panel.got.length, 0, "ten seconds on it is no longer news");
+            eq(waiting(), 0);
+            // and at exactly WAIT_MS it is too late as well
+            panel.listNotifications.remove(); panel.listNotifications = undefined;
+            clock.now += 10000;
+            eq(N.show("on the edge"), true);
+            clock.now += 2900;
+            panel.load();
+            step();
+            eq(panel.got.length, 0, "3000 ms on");
+            clock.now += 10000;
+            panel.listNotifications.remove(); panel.listNotifications = undefined;
+            eq(N.show("just inside"), true);
+            clock.now += 2899;
+            panel.load();
+            step();
+            eq(panel.got.length, 1, "2999 ms on");
+        });
+    });
+
+    t("a clock that goes back while a notice is held does not keep it for ever", function () {
+        play(false, function (panel) {
+            eq(N.show("held over a clock change"), true);
+            clock.now -= 500000;
+            step();
+            eq(waiting(), 0, "its time lies further off than any notice is held: dropped");
+            panel.load();
+            eq(N.show("after"), true);
+            eq(JSON.stringify(panel.got.map(function (m) { return m.value; })), JSON.stringify(["after"]));
+        });
+    });
+
+    t("never a throw into the caller: options that cannot be read or printed answer false and are said once", function () {
+        play(true, function (panel) {
+            const before = logged("[notify] a notice could not be made: ");
+            const bare = Object.create(null);
+            const trap = {};
+
+            Object.defineProperty(trap, "label", { get: function () { throw new Error("no reading"); }, enumerable: true });
+            eq(N.show("text", { priority: bare }), false);
+            eq(N.show("text", { ms: bare }), false);
+            eq(N.show("text", { priority: { toString: function () { throw new Error("no printing"); } } }), false);
+            eq(N.show("text", trap), false);
+            eq(ACEUIAppLoader.app("notifyapp").notify("text", trap), false);
+            eq(panel.got.length, 0);
+            ok(logged("[notify] a notice could not be made: ") >= before + 1, "said");
+            ok(logged("[notify] a notice could not be made: ") <= before + 1, "once");
+            eq(N.show("a good one afterwards"), true);
+        });
+    });
+
+    t("a list that is no longer on the page is no panel: a notice there would be seen by nobody", function () {
+        play(true, function (panel) {
+            const detached = document.createElement("div");
+
+            panel.listNotifications = detached;
+            eq(N.available(), false);
+            eq(N.show("into the void"), true, "held, as for a panel that is not ready");
+            eq(panel.got.length, 0);
+        });
+    });
+
+    t("no panel at all: held for WAIT_MS, then given up and said once; held notices count towards the limit", function () {
+        play(null, function () {
+            const before = logged("[notify] no notification panel on ");
+
+            eq(N.WAIT_MS, 3000);
+            eq(N.available(), false);
+            [1, 2, 3, 4, 5].forEach(function (i) { eq(N.show("held " + i), true); });
+            eq(N.show("held 6"), false, "five are waiting already");
+            for (let i = 0; i < 29; i++) { step(); }
+            eq(waiting(), 1, "2.9 s on: still waiting");
+            eq(logged("[notify] no notification panel on "), before);
+            step();
+            eq(waiting(), 0, "3 s on: given up");
+            ok(logged("[notify] no notification panel on ") >= 1, "said");
+            ok(logged("[notify] no notification panel on ") <= before + 1, "once a page (an earlier case may have been the one)");
+            // and a second time on the same page it is not said again
+            clock.now += 10000;
+            eq(N.show("held again"), true);
+            for (let i = 0; i < 100 && waiting(); i++) { step(); }
+            eq(waiting(), 0);
+            ok(logged("[notify] no notification panel on ") <= before + 1, "once a page");
+            clock.now += 10000;
+            // a panel that comes later gets nothing old
+            const late = makePanel(true);
+
+            eq(N.show("fresh"), true);
+            eq(JSON.stringify(late.got.map(function (m) { return m.value; })), JSON.stringify(["fresh"]));
+        });
+    });
+
+    t("a panel that throws: false, said once, and the next notice is tried all the same", function () {
+        play(true, function (panel) {
+            const real = panel.handleMessage;
+            const before = logged("[notify] the game's notification panel threw on a notice: ");
+
+            panel.handleMessage = function () { throw new Error("boom"); };
+            eq(N.show("one"), false); eq(N.show("two"), false);
+            ok(logged("[notify] the game's notification panel threw on a notice: ") >= 1, "said");
+            ok(logged("[notify] the game's notification panel threw on a notice: ") <= before + 1, "and once a page, however often (an earlier case may have been the one)");
+            panel.handleMessage = real;
+            eq(N.show("three"), true);
+            eq(shown(panel).length, 1);
+            // a panel with no function to hand a message to is no panel
+            panel.handleMessage = undefined;
+            eq(N.available(), false);
+        });
+    });
+
+    t("a clock that goes back does not hold notices off: neither the repeat rule nor the limit", function () {
+        play(true, function (panel) {
+            [1, 2, 3, 4, 5].forEach(function (i) { eq(N.show("before " + i), true); });
+            eq(N.show("before 5"), false, "the same at once");
+            clock.now -= 500000;
+            eq(N.show("before 5"), true, "the same text, but the clock is before the last one: not a repeat");
+            eq(N.show("another"), true, "and what was counted lies in the future: not counted");
+            eq(panel.got.length, 7);
+        });
+    });
+
+    t("the app handle's notify puts the app's title in front; a label of the app's own, or none, is kept", function () {
+        play(true, function (panel) {
+            const me = ACEUIAppLoader.app("notifyapp");
+
+            eq(typeof me.notify, "function");
+            eq(me.notify("from the handle"), true);
+            eq(JSON.stringify(panel.got[0]), JSON.stringify({ type: SIMPLE, value: "from the handle", extra: me.title }));
+            eq(me.notify("with a time", { ms: 9000, priority: "high", type: "x" }), true);
+            eq(JSON.stringify(panel.got[1]), JSON.stringify({ type: SIMPLE, value: "with a time", extra: me.title, priority: "UINotificationPriorityType_High", time_to_hide: 9000 }));
+            eq(me.notify("own label", { label: "Other" }), true); eq(panel.got[2].extra, "Other");
+            eq(me.notify("no label", { label: "" }), true); eq(panel.got[3].extra, undefined);
+            eq(me.notify("bad options", "x"), false);
+            eq(me.notify(""), false);
+            eq(panel.got.length, 4);
+            // a label that is not set is the title: only "" means none
+            eq(me.notify("unset label", { label: undefined, ms: 9000 }), true); eq(panel.got[4].extra, me.title); eq(panel.got[4].time_to_hide, 9000);
+            clock.now += 10000;
+            eq(me.notify("null label", { label: null }), true); eq(panel.got[5].extra, me.title);
+            eq(me.notify("a label of the wrong kind", { label: 5 }), false);
+        });
+    });
+
+    H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+}());
+</script>
+</body>
+</html>
