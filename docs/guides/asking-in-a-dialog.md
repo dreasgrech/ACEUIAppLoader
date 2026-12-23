@@ -53,7 +53,7 @@ This is the game's own rule for its dialogs.
 - **Your own elements above `z-index: 100` stay above it.** See the next section.
 - **One dialog at a time.** The game has one dialog for everything, its loading screen included.
 - **The dialog is closed when you hear the answer.** You can open the next one at once.
-- **Escape on the HUD does not pause the game** while your dialog is open. The exception: with a mod installed that replaces the game's `cohtml.js`, Escape answers the dialog and the game pauses as well.
+- **Escape on the HUD does not pause the game** while your dialog is open.
 - **In the car there are no arrow keys or Enter for menus.** The mouse and Escape work.
 - **Check for it** with `if (me.dialog)` when the app also runs on older loaders.
 

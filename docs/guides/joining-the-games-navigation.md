@@ -31,7 +31,7 @@ In loader releases after 0.29.1.
 - **The game draws its focus box** round the focused one. You draw nothing.
 - **Confirm presses the focused element**: whatever its `click` does, Confirm does.
 - **Back comes to you before the game's page.** Return `true` from `onCancel` and the page does nothing.
-- **Escape closes your screen and nothing more.** The game is not paused and the page does not go back. [One setup](rules-and-limits-of-a-navigation-section.md#what-it-cannot-promise) is the exception.
+- **Escape closes your screen and nothing more.** The game is not paused and the page does not go back.
 
 ## Options
 

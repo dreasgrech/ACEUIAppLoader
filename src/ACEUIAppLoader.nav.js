@@ -43,8 +43,12 @@
  *     of the game's for that reason; two apps doing so would undo each other. The loader is
  *     loaded before the game's script, so the listener it adds here stands in front of every
  *     listener the game's pages add, and can hand Back to an app first. Where the library got
- *     in by the HUD page alone (see `ACEUIAppLoader.via`) that order is not certain; and an
- *     app that has replaced the game's function stands in front of this as of everything.
+ *     in by the HUD page alone (see `ACEUIAppLoader.via`) it is in front as well: the page's
+ *     script tag runs before the HUD's own parts add their listeners (measured in the game on
+ *     a build with no cohtml.js part, 2026-12-23: Back taken twice with the game doing
+ *     nothing, the pause menu not opening). What cannot be promised there is another mod's
+ *     own listeners, which that mod's script may add earlier. And an app that has replaced
+ *     the game's function stands in front of this as of everything.
  *   - ESCAPE IS BACK AND MENU AT ONCE (measured on every page tried, 2026-12-21: the two
  *     actions in the same millisecond). On the HUD the Menu half pauses the game. So when a
  *     section took Back, a Menu that comes right with it is kept from the page as well:

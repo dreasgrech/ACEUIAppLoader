@@ -37,7 +37,8 @@
  *   - BACK, AND ESCAPE. The game's rule: with Confirm as the only button, Back answers
  *     "confirm"; with any other set it answers "cancel", shown or not. The same rule is kept
  *     here, and the loader answers Back itself where it hears it first (it does where the
- *     library came in with the game's cohtml.js), because of two things the game's own way
+ *     library came in with the game's cohtml.js, and where it came in by the HUD page alone:
+ *     measured in the game on both, 2026-12-22 and 2026-12-23), because of two things the game's own way
  *     does not do: an app's navigation section (ACEUIAppLoader.nav) would otherwise take the
  *     Back that belongs to the dialog; and Escape is Back and Menu at once, and on the HUD
  *     the Menu half pauses the game under the dialog. While a dialog of the loader's is open,
@@ -430,8 +431,8 @@ ACEUIAppLoader.dialog = (function () {
 
     /**
      * Back and Menu while a dialog of the loader's is open. This listener is added as the
-     * library loads, so where the library came in with the game's cohtml.js it stands before
-     * the game's own and before ACEUIAppLoader.nav's.
+     * library loads, so it stands before the game's own (on the HUD page as well, where the
+     * library's script tag runs before the HUD's parts add theirs) and before ACEUIAppLoader.nav's.
      */
     const onUiAction = function (e) {
         if (!e) { return; }

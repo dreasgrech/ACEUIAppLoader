@@ -32,12 +32,9 @@ Start with [Asking in a dialog](../guides/asking-in-a-dialog.md).
 - A section made with [nav](nav-reference.md) does not take Back while any dialog is open.
 - The loader's drawer and windows stand under any open dialog, and return to their own layer when it closes.
 
-Both hold where the library came in with the game's `cohtml.js` (`ACEUIAppLoader.via` is `"cohtml"`), which is the usual case.
+Both were measured in the game both ways the library gets in: with the game's `cohtml.js`, and by the HUD page alone (`ACEUIAppLoader.via` says which).
 
-Where another mod has replaced that file, the library comes in by the HUD page and the game's listeners are called first.
-
-- The game's own handling answers Back, by the same rule.
-- The page still hears Menu: on the HUD, Escape answers the dialog and pauses the game.
+If another mod's own listeners are called before the loader's, the game's handling answers Back by the same rule, and the page may hear Menu.
 
 ## What it never passes to the game
 

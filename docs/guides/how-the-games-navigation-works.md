@@ -41,7 +41,9 @@ One app replaces a function of the game's for that reason. Two apps doing so wou
 
 The loader is loaded before the game's own script. The listener it adds stands in front of every listener the game's pages add, so it can hand Back to an app first and stop the event.
 
-Where the loader got in by the HUD page alone, and not by `cohtml.js`, that order is not certain. An app that has replaced the game's own function for actions stands in front of it as well.
+Where the loader got in by the HUD page alone, and not by `cohtml.js`, it is still in front: its script runs before the HUD's own parts add their listeners. That was measured in the game.
+
+An app that has replaced the game's own function for actions stands in front of it all the same.
 
 ## What it does not do
 
