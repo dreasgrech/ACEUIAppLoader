@@ -13,6 +13,8 @@ The app's title stands above the text, so the player sees who is speaking.
 
 ![What that code shows, for an app titled "My App": two notifications at the top right of the main menu](../images/notification.jpg)
 
+Each kind has its own picture and code: see [Kinds of notification](kinds-of-notification.md).
+
 ## Options
 
 | Option | What it does | Default |
@@ -56,5 +58,6 @@ The same call, with no label unless one is given.
 
 ## See also
 
+- [Kinds of notification](kinds-of-notification.md)
 - [notify reference](../reference/notify-reference.md)
 - [The app handle](../getting-started/the-app-handle.md)

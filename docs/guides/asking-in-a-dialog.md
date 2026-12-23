@@ -10,7 +10,9 @@ me.dialog({ message: "Delete this lap?", confirm: "DELETE", cancel: "KEEP" }).th
 });
 ```
 
-![What that code shows, for an app titled "My App": the title, the question, and the buttons DELETE and KEEP](../images/dialog.jpg)
+![What that code shows, for an app titled "My App": the title, the question, and the buttons DELETE and KEEP](../images/dialog-question.jpg)
+
+There are five kinds, each with a picture and its code: see [Kinds of dialog](kinds-of-dialog.md).
 
 ## Options
 
@@ -84,5 +86,6 @@ The loader closes your dialog for you when it stops your app.
 
 ## See also
 
+- [Kinds of dialog](kinds-of-dialog.md)
 - [dialog reference](../reference/dialog-reference.md)
 - [Showing a notification](showing-a-notification.md)
