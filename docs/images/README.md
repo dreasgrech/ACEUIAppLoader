@@ -69,7 +69,7 @@ Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG
 | file | shown on | what is in it |
 |---|---|---|
 | `drawer-open.jpg` | The app drawer | The right half of the README's first picture: the drawer with its rows and the DEVELOPER APPS switch. |
-| `dialog-message.jpg`, `dialog-question.jpg`, `dialog-three-choices.jpg`, `dialog-several-lines.jpg` | Kinds of dialog, Asking in a dialog | One dialog each, cut from HUD screenshots of a showcase app titled "My App" that ran the page's code. |
+| `dialog-message.jpg`, `dialog-question.jpg`, `dialog-three-choices.jpg`, `dialog-several-lines.jpg`, `dialog-games-words.jpg` | Kinds of dialog, Asking in a dialog | One dialog each, cut from HUD screenshots of a showcase app titled "My App" that ran the page's code. |
 | `notification-plain.jpg`, `notification-label.jpg`, `notification-no-label.jpg`, `notification-three.jpg` | Kinds of notification | One notification each, from the same showcase app. |
 | `dialog.jpg`, `notification.jpg` | the 0.30.0 release notes | The first pictures of a dialog and of notifications; the release notes link them. |
 | `row-highlight.jpg` | Highlighting your app from the drawer | A drawer row pointed at and its app tinted red, cut from a HUD screenshot. |

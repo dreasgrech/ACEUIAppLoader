@@ -69,6 +69,8 @@ me.dialog({
 
 ## The game's own words
 
+![A dialog with the app's title, the app's question, and the game's own CONFIRM and CANCEL buttons](../images/dialog-games-words.jpg)
+
 ```js
 me.dialog({ message: "Reset all options to their defaults?", cancel: true });
 ```
