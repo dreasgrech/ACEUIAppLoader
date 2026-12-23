@@ -206,7 +206,8 @@ document.addEventListener("DOMContentLoaded", function () {
     t("contract: a question in the game's dialog (loader releases after 0.29.1)", function () {
         const D = A.dialog;
 
-        ["open", "close", "isOpen", "available", "busy", "leaveOwner"].forEach(function (name) { eq(typeof D[name], "function", name); });
+        ["open", "close", "isOpen", "available", "busy", "leaveOwner", "showing", "watch"].forEach(function (name) { eq(typeof D[name], "function", name); });
+        eq(D.showing(), false); eq(typeof D.watch(function () { return undefined; }), "function", "watch answers the function that stops it");
         ["WATCH_MS", "MAX_TITLE", "MAX_LINE", "MAX_LINES", "MAX_LABEL"].forEach(function (name) { eq(typeof D[name], "number", name); });
         eq(D.ANSWERS.join(","), "confirm,discard,cancel,closed,taken,busy,unavailable,refused");
         eq(typeof A.app("contractdialog").dialog, "function");

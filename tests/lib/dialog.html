@@ -650,6 +650,86 @@ window.engine = {
         } finally { window.SpatialNavigation = had; item.remove(); }
     });
 
+    add("watch: told when a dialog opens and when it has closed, the game's own or the loader's; showing() says how things stand", true, async function (modal, ask) {
+        const heard = [], other = [];
+        const before = logged("[dialog] ");
+        const stop = D.watch(function (now) { heard.push(now); });
+        const stopOther = D.watch(function (now) { other.push(now); if (other.length === 1) { throw new Error("a watcher that throws"); } });
+
+        eq(typeof stop, "function"); eq(D.showing(), false);
+        await turn(); eq(heard.length, 0, "not told of how things stand");
+        ask({ message: "Ours" });
+        eq(D.showing(), true);
+        await turn(); eq(JSON.stringify(heard), JSON.stringify([true]));
+        eq(JSON.stringify(other), JSON.stringify([true]), "a watcher that throws does not keep the others from hearing");
+        eq(logged("[dialog] a watcher failed: "), 1);
+        D.close();
+        await turn(); eq(JSON.stringify(heard), JSON.stringify([true, false])); eq(D.showing(), false);
+        modal.gameShows();
+        await turn(); eq(JSON.stringify(heard), JSON.stringify([true, false, true]), "the game's own");
+        // another class on the body is no news
+        document.body.classList.add("spatialnav");
+        await turn(); eq(heard.length, 3);
+        document.body.classList.remove("spatialnav");
+        stop();
+        modal.Hide();
+        await turn(); eq(heard.length, 3, "no longer told"); eq(JSON.stringify(other), JSON.stringify([true, false, true, false]), "the other still is");
+        stop(); stopOther();
+        // the same function twice is one watcher; what is not a function is refused, and said
+        const twice = [];
+        const fn = function (now) { twice.push(now); };
+        const stopA = D.watch(fn), stopB = D.watch(fn);
+
+        modal.gameShows(); await turn();
+        eq(twice.length, 1);
+        stopA(); modal.Hide(); await turn(); eq(twice.length, 1, "stopped by either");
+        stopB();
+        [undefined, null, 5, {}].forEach(function (bad) { eq(typeof D.watch(bad), "function"); });
+        ok(logged("[dialog] watch needs a function") >= 1); ok(logged("[dialog] ") <= before + 2);
+        // a watcher that stops another while it is told: that one is not told this time
+        const order = [];
+        let stopSecond = null;
+        const stopFirst = D.watch(function () { order.push("first"); stopSecond(); });
+
+        stopSecond = D.watch(function () { order.push("second"); });
+        modal.gameShows(); await turn();
+        eq(JSON.stringify(order), JSON.stringify(["first"]));
+        stopFirst(); modal.Hide(); await turn();
+    });
+
+    add("the loader's windows and drawer stand under an open dialog, and take their own layers back when it has closed", true, async function (modal, ask) {
+        const W = ACEUIAppLoader.window, R = ACEUIAppLoader.drawer;
+        const layersOf = function () { return [R.state.panel, R.state.hint, R.state.zoneBox].map(function (node) { return node.style.zIndex; }).join(","); };
+
+        R.build([]);
+        const first = W.open("layertest", { title: "Layer test" });
+
+        try {
+            eq(first.root.style.zIndex, "9100"); eq(layersOf(), "9000,8999,8999");
+            modal.gameShows();
+            await turn();
+            eq(first.root.style.zIndex, "99", "under the game's dialog, which is at 100"); eq(layersOf(), "98,97,97", "the drawer under the windows, as ever");
+            // one opened while a dialog is up starts under it; the drawer built again as well
+            const second = W.open("layertest2", { title: "Opened under a dialog" });
+
+            eq(second.root.style.zIndex, "99");
+            R.build([]);
+            eq(layersOf(), "98,97,97");
+            modal.Hide();
+            await turn();
+            eq(first.root.style.zIndex, "9100"); eq(second.root.style.zIndex, "9100"); eq(layersOf(), "9000,8999,8999");
+            // and for a dialog of an app's
+            ask({ message: "An app's" });
+            await turn();
+            eq(first.root.style.zIndex, "99"); eq(layersOf(), "98,97,97");
+            D.close();
+            await turn();
+            eq(first.root.style.zIndex, "9100"); eq(layersOf(), "9000,8999,8999");
+        } finally {
+            W.discard("layertest"); W.discard("layertest2");
+        }
+    });
+
     const run = async function () {
         for (const entry of cases) { await play(entry); }
     };

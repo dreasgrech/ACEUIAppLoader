@@ -49,6 +49,9 @@
  * a higher z-index (the loader's drawer and windows, an app's own panel) stays above the
  * dialog and can be clicked. A button that is not shown is `display: none`.
  *
+ * So `watch` tells of a dialog opening and closing (the game marks the body, and that is
+ * watched), and the loader's drawer and windows step under an open dialog by it: see there.
+ *
  * Left alone on purpose: the dialog's `onShow` and `onHide`, which some of the game's pages
  * set and never clear. They run for this dialog as they do for every later one of the game's.
  *
@@ -76,7 +79,7 @@ ACEUIAppLoader.dialog = (function () {
     const MAX_LINES = 12;
     const MAX_LABEL = 30;
     const log = ACEUIAppLoader.logger("[dialog]");
-    const state = { current: null, tookBackAt: 0, said: {} };
+    const state = { current: null, tookBackAt: 0, said: {}, watchers: [], observing: false, wasShowing: false };
 
     const once = function (key, text) {
         if (state.said[key]) { return; }
@@ -105,6 +108,66 @@ ACEUIAppLoader.dialog = (function () {
     };
 
     const available = function () { return modalOf() !== null; };
+
+    /**
+     * True while a dialog is open on this page, the game's own or the loader's: the game marks
+     * the body for as long as one is, and its own pages go by that mark.
+     */
+    const showing = function () { return Boolean(document.body) && document.body.classList.contains(ACTIVE_CLASS); };
+
+    const tell = function () {
+        const now = showing();
+
+        if (now === state.wasShowing) { return; }
+
+        state.wasShowing = now;
+        // a watcher may stop watching, its own or another's, while it is told
+        state.watchers.slice().forEach(function (fn) {
+            if (state.watchers.indexOf(fn) < 0) { return; }
+
+            try { fn(now); } catch (e) { log("a watcher failed: " + ACEUIAppLoader.errorText(e)); }
+        });
+    };
+
+    /** Watch the body's classes, once, as soon as there is a body and somebody wants to know. */
+    const observe = function () {
+        if (state.observing || !state.watchers.length) { return; }
+
+        if (!document.body) {
+            if (!state.waiting) { state.waiting = true; document.addEventListener("DOMContentLoaded", observe); }
+
+            return;
+        }
+
+        if (typeof window.MutationObserver !== "function") { once("observer", "no MutationObserver here: dialogs opening and closing cannot be watched"); return; }
+
+        try {
+            new window.MutationObserver(tell).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+            state.observing = true;
+            state.wasShowing = showing();
+        } catch (e) {
+            once("observer", "the body could not be watched for dialogs: " + ACEUIAppLoader.errorText(e));
+        }
+    };
+
+    /**
+     * Be told when a dialog opens or closes on this page, the game's own or the loader's:
+     * `fn(true)` when one opens, `fn(false)` when it has closed. Not called for how things
+     * stand now (`showing()` says). Answers a function that stops the watching.
+     */
+    const watch = function (fn) {
+        if (typeof fn !== "function") { once("watch", "watch needs a function; got " + typeof fn); return function () { return undefined; }; }
+
+        if (state.watchers.indexOf(fn) < 0) { state.watchers.push(fn); }
+
+        try { observe(); } catch (e) { once("observer", "the body could not be watched for dialogs: " + ACEUIAppLoader.errorText(e)); }
+
+        return function () {
+            const at = state.watchers.indexOf(fn);
+
+            if (at >= 0) { state.watchers.splice(at, 1); }
+        };
+    };
 
     /** True when a dialog could not be opened now: one of the loader's is open, or the game's is in use. */
     const busy = function () {
@@ -241,14 +304,14 @@ ACEUIAppLoader.dialog = (function () {
         window.setTimeout(function () { hide(current); current.resolve(answer); }, 0);
     };
 
-    const watch = function (current) {
+    const lookAgain = function (current) {
         current.timer = 0;
 
         if (current.done) { return; }
 
         if (!stillOurs(current)) { settle(current, "taken", false); return; }
 
-        current.timer = window.setTimeout(function () { watch(current); }, WATCH_MS);
+        current.timer = window.setTimeout(function () { lookAgain(current); }, WATCH_MS);
     };
 
     /** What Back answers: the game's own rule (see the top of this file). */
@@ -308,7 +371,7 @@ ACEUIAppLoader.dialog = (function () {
         modal.onCancel = current.onCancel;
         current.shown = modal.activeOptions;
         state.current = current;
-        current.timer = window.setTimeout(function () { watch(current); }, WATCH_MS);
+        current.timer = window.setTimeout(function () { lookAgain(current); }, WATCH_MS);
     };
 
     const open = function (options) {
@@ -391,6 +454,8 @@ ACEUIAppLoader.dialog = (function () {
         isOpen: isOpen,
         available: available,
         busy: busy,
+        showing: showing,
+        watch: watch,
         leaveOwner: leaveOwner,
         ANSWERS: ANSWERS.slice(),
         WATCH_MS: WATCH_MS,

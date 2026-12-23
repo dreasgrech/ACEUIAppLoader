@@ -11,7 +11,7 @@ me.notify("Fuel for 3 laps", { ms: 9000 });
 
 The app's title stands above the text, so the player sees who is speaking.
 
-![A notification from an app on the main menu, top right](../images/notification.jpg)
+![What that code shows, for an app titled "My App": two notifications at the top right of the main menu](../images/notification.jpg)
 
 ## Options
 

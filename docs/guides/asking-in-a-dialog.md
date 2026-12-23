@@ -10,7 +10,7 @@ me.dialog({ message: "Delete this lap?", confirm: "DELETE", cancel: "KEEP" }).th
 });
 ```
 
-![A dialog from an app over the HUD: a title, a message, and two buttons](../images/dialog.jpg)
+![What that code shows, for an app titled "My App": the title, the question, and the buttons DELETE and KEEP](../images/dialog.jpg)
 
 ## Options
 
@@ -49,12 +49,27 @@ This is the game's own rule for its dialogs.
 ## Good to know
 
 - **Texts are shown as text.** Markup in them is not read.
-- **Your own panels stay above it.** The dialog sits at `z-index: 100`; anything of yours above that stays visible and clickable. Hide it, or ignore clicks, while you wait.
+- **The loader's drawer and windows step under it**, your settings window included.
+- **Your own elements above `z-index: 100` stay above it.** See the next section.
 - **One dialog at a time.** The game has one dialog for everything, its loading screen included.
 - **The dialog is closed when you hear the answer.** You can open the next one at once.
 - **Escape on the HUD does not pause the game** while your dialog is open, in the usual setup. The [reference](../reference/dialog-reference.md#what-it-does-to-the-page) has the exception.
 - **In the car there are no arrow keys or Enter for menus.** The mouse and Escape work.
 - **Check for it** with `if (me.dialog)` when the app also runs on older loaders.
+
+## Knowing when a dialog is open
+
+The game's dialog sits at `z-index: 100`. An element of yours above that stays visible and clickable over any dialog, the game's loading screen included.
+
+```js
+const stop = ACEUIAppLoader.dialog.watch(function (open) {
+    myPanel.style.visibility = open ? "hidden" : "";
+});
+```
+
+- `watch` tells of every dialog on the page: the game's own and any app's.
+- It is not called for how things stand at the start; `ACEUIAppLoader.dialog.showing()` says that.
+- Call `stop()` in your `detach`.
 
 ## Closing it yourself
 

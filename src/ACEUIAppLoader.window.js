@@ -58,6 +58,12 @@ ACEUIAppLoader.window = (function () {
     /** The frame's width, px a side: kept transparent, so the width a caller asks for plus twice this is what it covers. */
     const BORDER_PX = 2;
     const Z_INDEX = "9100";
+    /**
+     * While a dialog is open (the game's own covers the screen at z-index 100, and an app's is
+     * the same dialog) a window stands under it, as an app's panel always has: a window above
+     * a confirmation, or above the loading screen, could be clicked and could hide its buttons.
+     */
+    const UNDER_DIALOG_Z_INDEX = "99";
 
     const CLOSE_TEXT = "X";
     const WINDOW_ATTR = "data-ace-window";
@@ -433,6 +439,21 @@ ACEUIAppLoader.window = (function () {
         ids().forEach(discard);
     };
 
+    const layer = function () {
+        return ACEUIAppLoader.dialog && ACEUIAppLoader.dialog.showing() ? UNDER_DIALOG_Z_INDEX : Z_INDEX;
+    };
+
+    /** Every open window takes the layer that goes with a dialog being open or not. */
+    const relayer = function () {
+        const now = layer();
+
+        Array.prototype.forEach.call(document.querySelectorAll("[" + WINDOW_ATTR + "]"), function (root) {
+            if (root.style.zIndex !== now) { root.style.zIndex = now; }
+        });
+    };
+
+    if (ACEUIAppLoader.dialog) { ACEUIAppLoader.dialog.watch(relayer); }
+
     const container = function () {
         const selector = ACEUIAppLoader.loader ? ACEUIAppLoader.loader.CONTAINER_SELECTOR : "";
 
@@ -466,7 +487,7 @@ ACEUIAppLoader.window = (function () {
             color: THEME.ink,
             fontFamily: THEME.font,
             fontSize: "0.8rem",
-            zIndex: Z_INDEX,
+            zIndex: layer(),
             cursor: "pointer"
         });
         const header = make("div", {

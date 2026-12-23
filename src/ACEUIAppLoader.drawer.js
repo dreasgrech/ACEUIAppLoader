@@ -257,6 +257,9 @@ ACEUIAppLoader.drawer = (function () {
     /** Above the stock HUD, below nothing in particular; the HUD does not use z-index much. The hint sits under the panel. */
     const Z_INDEX = "9000";
     const HINT_Z_INDEX = "8999";
+    /** While a dialog is open the drawer stands under it (the game's is at z-index 100), and under the loader's windows as ever. */
+    const UNDER_DIALOG_Z_INDEX = "98";
+    const UNDER_DIALOG_HINT_Z_INDEX = "97";
 
     /** What 1rem is when nothing says: the browser default, for the harness. */
     const FALLBACK_PX_PER_REM = 16;
@@ -638,6 +641,24 @@ ACEUIAppLoader.drawer = (function () {
     const inExtent = function (y, m) {
         return y >= m.extentTop && y <= m.extentBottom;
     };
+
+
+    /** The layers of the drawer and of its hint and zone box: under an open dialog, or their own. */
+    const layers = function () {
+        const under = ACEUIAppLoader.dialog && ACEUIAppLoader.dialog.showing();
+
+        return { panel: under ? UNDER_DIALOG_Z_INDEX : Z_INDEX, hint: under ? UNDER_DIALOG_HINT_Z_INDEX : HINT_Z_INDEX };
+    };
+
+    const relayer = function () {
+        const now = layers();
+
+        [[state.panel, now.panel], [state.hint, now.hint], [state.zoneBox, now.hint]].forEach(function (pair) {
+            if (pair[0] && pair[0].style.zIndex !== pair[1]) { pair[0].style.zIndex = pair[1]; }
+        });
+    };
+
+    if (ACEUIAppLoader.dialog) { ACEUIAppLoader.dialog.watch(relayer); }
 
     /** Pointer coordinates are whole pixels; the boundaries are not (W / 3, rem multiples), so a hair of slack at each. */
     const EDGE_EPSILON_PX = 0.001;
@@ -2220,7 +2241,7 @@ ACEUIAppLoader.drawer = (function () {
             flexDirection: "column",
             color: THEME.ink,
             fontFamily: THEME.font,
-            zIndex: Z_INDEX,
+            zIndex: layers().panel,
             opacity: "0",
             overflow: "hidden"
         });
@@ -2240,7 +2261,7 @@ ACEUIAppLoader.drawer = (function () {
             background: HINT_COLOUR,
             opacity: HINT_ALPHA_OFF,
             pointerEvents: "none",
-            zIndex: HINT_Z_INDEX
+            zIndex: layers().hint
         });
         const zoneBox = div({
             position: "fixed",
@@ -2248,7 +2269,7 @@ ACEUIAppLoader.drawer = (function () {
             border: ZONE_BOX_BORDER,
             visibility: "hidden",
             pointerEvents: "none",
-            zIndex: HINT_Z_INDEX
+            zIndex: layers().hint
         });
 
         // building again replaces the drawer rather than stacking a second one on top
