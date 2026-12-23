@@ -219,7 +219,7 @@ window.engine = { on: function (name, fn) { if (name === "UIExInputsAction") { w
         + "<div id='theirs'><div class='focusable' id='s1'></div><div class='focusable' id='s2'></div></div>";
 
     t("nav: what the part offers; without the game's navigation, or without a name and a selector, nothing is made and nothing throws", function () {
-        eq(Object.keys(N).sort().join(","), "RESTRICTIONS,SECTION_PREFIX,available,leaveOwner,names,section");
+        eq(Object.keys(N).sort().join(","), "RESTRICTIONS,SECTION_PREFIX,available,leaveOwner,names,section,takingOver");
         eq(N.SECTION_PREFIX, "aceuiapploader."); eq(N.RESTRICTIONS.join(","), "self-first,self-only,none");
 
         const had = window.SpatialNavigation;
@@ -719,6 +719,421 @@ window.engine = { on: function (name, fn) { if (name === "UIExInputsAction") { w
             el("a").setAttribute("tabindex", "0");
             N.section("buttons", { selector: "#mine .mine" });
             eq(el("a").getAttribute("tabindex"), "0", "one that has a tabindex keeps it");
+        });
+    });
+
+    // ---- taking over ------------------------------------------------------------------
+
+    /** The page's ksUI as far as taking over meets it: the switch, the handler whose text names it, and the way the page is told. */
+    const makeUi = function () {
+        return {
+            spatialNavigationActive: true,
+            bindActions: function () { return this.spatialNavigationActive; },
+            dispatchActionEvent: function (word) { window.dispatchEvent(new CustomEvent("ui.action", { detail: word })); }
+        };
+    };
+
+    /** The game's own handler for a menu action, as ksUI.bindActions has it: nothing at all while the switch is off. */
+    const gameActs = function (nav, action, triggers) {
+        const ui = window.ksUI;
+        const word = action.toLowerCase();
+        let moved = true;
+
+        if (ui && !ui.spatialNavigationActive) { return; }
+
+        if (action === "Up" || action === "Down") {
+            moved = nav.lib.move(word);
+        } else if (action === "Confirm") {
+            triggers.push("UI.Confirm");
+            moved = nav.lib.enter();
+        } else {
+            triggers.push("UI." + action);
+        }
+
+        if (typeof ui.dispatchActionEvent === "function") { ui.dispatchActionEvent(word); } else { window.dispatchEvent(new CustomEvent("ui.action", { detail: word })); }
+
+        if (!moved) { nav.lib.focus(); }
+    };
+
+    /**
+     * A page whose ksUI is there, and `body(nav, el, play, seen)`: `play(action)` is the engine sending a menu action, to the
+     * loader's listener and to the game's handler, in that order unless `seen.gameFirst`; `seen.page` is what the page was told,
+     * `seen.triggers` what was triggered, `seen.due(ms)` runs the timers set for that long.
+     */
+    let clock = 2000000;
+    const withUi = function (markup, body) {
+        // each page at a time of its own, well after the last: the moment after an action handled on one is over on the next
+        clock += 100000;
+        withPage(markup, function (nav, el) {
+            const had = window.ksUI;
+            const hadTrigger = window.engine.trigger;
+            const seen = { page: [], triggers: [], gameFirst: false, now: clock };
+            const pageListener = function (e) { seen.page.push(e.detail); };
+            const play = function (action) {
+                const loader = function () { window.__actionListeners.forEach(function (fn) { fn({ action: "InputAction_UI_" + action }); }); };
+
+                if (seen.gameFirst) { gameActs(nav, action, seen.triggers); loader(); } else { loader(); gameActs(nav, action, seen.triggers); }
+
+                // the engine has told everyone: what was set for "after this action" runs now
+                seen.due(1);
+            };
+
+            seen.due = function (ms) {
+                const now = captured.filter(function (timer) { return timer.ms === ms; });
+
+                now.forEach(function (timer) { captured.splice(captured.indexOf(timer), 1); });
+                now.forEach(function (timer) { timer.fn(); });
+            };
+            seen.clear = function () { seen.page.length = 0; seen.triggers.length = 0; };
+            Date.now = function () { return seen.now; };
+            window.ksUI = makeUi();
+            window.engine.trigger = function (name) { seen.triggers.push(name); };
+            window.addEventListener("ui.action", pageListener);
+            try {
+                body(nav, el, play, seen);
+            } finally {
+                window.removeEventListener("ui.action", pageListener);
+                N.names().slice().forEach(function (name) { N.leaveOwner(name.split(".")[1]); });
+                seen.now += 1000;
+                captured.splice(0).forEach(function (timer) { timer.fn(); });
+                window.engine.trigger = hadTrigger;
+                window.ksUI = had;
+                document.body.classList.remove("ks-modaldialog-active", "hide-ui");
+            }
+        });
+    };
+
+    [false, true].forEach(function (gameFirst) {
+        const order = gameFirst ? " (the game's handler hearing the action first)" : " (the loader hearing the action first)";
+
+        t("nav take-over: a Back that closes the screen is not the game's as well, nor the Menu of the same Escape" + order, function () {
+            withUi(MINE, function (nav, el, play, seen) {
+                let screen = null;
+
+                seen.gameFirst = gameFirst;
+                screen = N.section("app", { selector: "#mine .mine", takeOver: true, onCancel: function () { screen.leave(); return true; } });
+                seen.due(0);
+                eq(N.takingOver(), "aceuiapploader.app");
+                play("Cancel"); play("Menu");
+                eq(N.names().length, 0, "the screen closed");
+                eq(seen.page.join(","), "", "and the page heard neither half");
+                eq(seen.triggers.join(","), "");
+                seen.now += 51;
+                play("Menu");
+                eq(seen.page.join(","), "menu", "a Menu a moment later is the game's");
+            });
+        });
+
+        t("nav take-over: moves and Confirm are made for the section alone, and the page hears nothing" + order, function () {
+            withUi(MINE, function (nav, el, play, seen) {
+                let clicks = 0;
+                let screen = null;
+
+                seen.gameFirst = gameFirst;
+                el("c").addEventListener("click", function () { clicks += 1; });
+                nav.lib.focus(el("s1"));
+                screen = N.section("app", { selector: "#mine .mine", restrict: "none", takeOver: true });
+                eq(nav.sections["aceuiapploader.app"].restrict, "self-only", "never left by a move, whatever was asked");
+                eq(screen.takenOver(), true);
+                eq(logged("[nav] aceuiapploader.app: takes the menu actions over while it shows") > 0, true);
+
+                // the action during which the section was made is still the game's
+                eq(N.takingOver(), "");
+                play("Down");
+                eq(seen.page.join(","), "down"); eq(at(), "s2");
+                seen.clear(); seen.due(0);
+
+                eq(N.takingOver(), "aceuiapploader.app");
+                eq(window.ksUI.spatialNavigationActive, false, "the game's switch answers off");
+                window.ksUI.spatialNavigationActive = true;
+                eq(window.ksUI.spatialNavigationActive, false, "whatever the game sets meanwhile");
+                play("Down");
+                eq(at(), "a", "the first action brings the focus into the section");
+                play("Down"); eq(at(), "b");
+                play("Down"); play("Down"); eq(at(), "c", "and no move leaves it");
+                play("Up"); play("Down");
+                play("Confirm");
+                eq(clicks, 1, "Confirm presses the focused element, once");
+                nav.lib.focus(el("s1"));
+                play("Confirm");
+                eq(clicks, 1, "a Confirm with the focus elsewhere presses nothing of the game's"); eq(at(), "c", "and brings the focus back");
+                eq(seen.page.join(","), "", "the page heard none of it"); eq(seen.triggers.join(","), "");
+            });
+        });
+
+        t("nav take-over: Back and Menu are the app's first and the game's otherwise; the other actions go no further" + order, function () {
+            withUi(MINE, function (nav, el, play, seen) {
+                const heard = [];
+                let takeBack = false, takeMenu = true, asked = 0;
+
+                seen.gameFirst = gameFirst;
+                N.section("app", { selector: "#mine .mine", takeOver: true,
+                    onCancel: function () { asked += 1; return takeBack; },
+                    onAction: function (word) { heard.push(word); if (word === "pageup") { throw new Error("my mistake"); } return word === "menu" ? takeMenu : true; } });
+                seen.due(0);
+
+                // Back not taken: handed on to the game, once, and the app asked once
+                play("Cancel");
+                eq(asked, 1); eq(seen.triggers.join(","), "UI.Cancel"); eq(seen.page.join(","), "cancel");
+                seen.clear();
+
+                // a Menu the app takes; then one it does not
+                seen.now += 100;
+                play("Menu");
+                eq(heard.join(","), "menu"); eq(seen.page.join(","), ""); eq(seen.triggers.join(","), "");
+                takeMenu = false; seen.now += 100;
+                play("Menu");
+                eq(seen.triggers.join(","), "UI.Menu"); eq(seen.page.join(","), "menu", "the car pauses unless the app says it dealt with it");
+                seen.clear(); heard.length = 0;
+
+                // Escape with the Back taken: the Menu half is nobody's
+                takeBack = true; seen.now += 100;
+                play("Cancel"); play("Menu");
+                eq(heard.join(","), "", "not offered to the app"); eq(seen.page.join(","), ""); eq(seen.triggers.join(","), "");
+                // and a second Menu within the moment is one of its own
+                play("Menu");
+                eq(heard.join(","), "menu"); eq(seen.page.join(","), "menu");
+                seen.clear(); heard.length = 0;
+
+                // the others: offered, never handed on, true returned or not, and a handler that throws is said in the log
+                seen.now += 100;
+                play("PageUp"); play("PageDown"); play("ToggleHud"); play("OpenMap"); play("ShowPoi");
+                eq(heard.join(","), "pageup,pagedown,togglehud,openmap,interact");
+                eq(seen.page.join(","), ""); eq(seen.triggers.join(","), "");
+                eq(logged("[nav] aceuiapploader.app onAction failed: Error: my mistake") > 0, true);
+            });
+        });
+    });
+
+    [false, true].forEach(function (gameFirst) {
+        const order = gameFirst ? " (the game's handler hearing the action first)" : " (the loader hearing the action first)";
+
+        t("nav take-over: an action the game acted on is not acted on here as well; a slow handler, a section left without taking Back, the game's own switch off" + order, function () {
+            withUi(MINE, function (nav, el, play, seen) {
+                let clicks = 0, screen = null, takes = true;
+                const closeDialog = function (e) { if (e.detail === "confirm" || e.detail === "cancel") { document.body.classList.remove("ks-modaldialog-active", "hide-ui"); } };
+                let backs = 0;
+
+                seen.gameFirst = gameFirst;
+                el("a").addEventListener("click", function () { clicks += 1; });
+                screen = N.section("app", { selector: "#mine .mine", takeOver: true, onCancel: function () { backs += 1; return true; } });
+                seen.due(0);
+                play("Down"); eq(at(), "a");
+                seen.now += 100;
+
+                // a dialog over the screen, the focus still on the screen's row: Confirm closes the dialog and presses nothing
+                window.addEventListener("ui.action", closeDialog);
+                try {
+                    document.body.classList.add("ks-modaldialog-active");
+                    play("Confirm");
+                    eq(document.body.classList.contains("ks-modaldialog-active"), false, "the game closed its dialog");
+                    eq(clicks, 0, "and that Confirm was not a press on the screen underneath");
+                    seen.now += 100;
+
+                    // the hidden UI: Back brings it back, and is not the screen's as well
+                    document.body.classList.add("hide-ui");
+                    play("Cancel");
+                    eq(backs, 0, "no section is asked while the UI is hidden");
+                    seen.now += 100;
+                } finally { window.removeEventListener("ui.action", closeDialog); }
+
+                seen.clear();
+                play("Confirm"); eq(clicks, 1, "the next Confirm is the screen's");
+                screen.leave(); seen.now += 1000; seen.due(100);
+
+                // a Back handler that takes its time closing the screen: the game still leaves that Back alone
+                screen = N.section("app", { selector: "#mine .mine", takeOver: true, onCancel: function () { screen.leave(); seen.now += 60; return true; } });
+                seen.due(0); seen.clear();
+                play("Cancel"); play("Menu");
+                eq(seen.page.join(","), "", "neither half reached the page");
+                seen.now += 1000; seen.due(100);
+
+                // a section left on Back without saying it took it: the game gets the Back, and the Menu of the same Escape
+                screen = N.section("app", { selector: "#mine .mine", takeOver: true, onCancel: function () { screen.leave(); return false; } });
+                seen.due(0); seen.clear();
+                play("Cancel"); play("Menu");
+                eq(seen.page.join(","), "cancel,menu", "as on a page with no section at all"); eq(seen.triggers.join(","), "UI.Cancel,UI.Menu");
+                seen.now += 1000; seen.due(100);
+
+                // the game has its own handling off (a slider of its own selected): nothing is handed on to it
+                screen = N.section("app", { selector: "#mine .mine", takeOver: true, onCancel: function () { return !takes; }, onAction: function () { return false; } });
+                seen.due(0); seen.clear();
+                takes = true;
+                window.ksUI.spatialNavigationActive = false;
+                play("Cancel"); seen.now += 100; play("Menu");
+                eq(seen.page.join(","), "", "its handler would have done nothing with them"); eq(seen.triggers.join(","), "");
+                window.ksUI.spatialNavigationActive = true;
+            });
+        });
+    });
+
+    t("nav: with the UI hidden by the game's own button an ordinary section is not asked for Back either", function () {
+        withPage(MINE, function (nav) {
+            let asked = 0;
+
+            N.section("plain", { selector: "#mine .mine", onCancel: function () { asked += 1; return true; } });
+            document.body.classList.add("hide-ui");
+            try { press(nav, "Cancel"); } finally { document.body.classList.remove("hide-ui"); }
+            eq(asked, 0);
+            press(nav, "Cancel");
+            eq(asked, 1);
+        });
+    });
+
+    t("nav take-over: a screen that is not visible does not count; a switch another script answers for is left alone", function () {
+        withUi(MINE, function (nav, el, play, seen) {
+            const screen = N.section("app", { selector: "#mine .mine", takeOver: true });
+
+            seen.due(0);
+            eq(N.takingOver(), "aceuiapploader.app");
+            el("mine").style.visibility = "hidden";
+            eq(N.takingOver(), "", "visibility: hidden");
+            el("mine").style.visibility = "";
+            screen.leave(); seen.now += 1000; seen.due(100);
+
+            // another script holds the switch off (the Capabilities Probe's own test does, for twelve seconds)
+            const before = logged("is held by another script");
+            let theirs = 0;
+
+            Object.defineProperty(window.ksUI, "spatialNavigationActive", { configurable: true, enumerable: true, get: function () { theirs += 1; return false; }, set: function () { return undefined; } });
+
+            const second = N.section("app", { selector: "#mine .mine", takeOver: true });
+
+            seen.due(0);
+            eq(second.takenOver(), false); eq(second.takenOver(), false);
+            eq(logged("is held by another script"), before + 1, "said once");
+            play("Down");
+            eq(typeof Object.getOwnPropertyDescriptor(window.ksUI, "spatialNavigationActive").set, "function", "theirs is still there");
+            eq(at(), "-", "and nothing was taken over");
+
+            // they put a plain value back: held from then on, with the value that is there, not their answer
+            Object.defineProperty(window.ksUI, "spatialNavigationActive", { configurable: true, enumerable: true, writable: true, value: true });
+            seen.now += 100;
+            play("Down"); play("Down");
+            eq(second.takenOver(), true); eq(at(), "a");
+            second.leave(); seen.now += 1000; seen.due(100);
+            eq(Object.getOwnPropertyDescriptor(window.ksUI, "spatialNavigationActive").value, true, "given back as the game had it");
+        });
+    });
+
+    t("nav take-over: only while the screen shows, no dialog is open and the UI is not hidden; the switch is given back as the game last set it", function () {
+        withUi(MINE + "<div id='two'><div class='two' id='t1' style='display:block;width:40px;height:10px'></div></div>", function (nav, el, play, seen) {
+            const first = N.section("app", { selector: "#mine .mine", takeOver: true });
+
+            seen.due(0);
+            play("Down"); eq(seen.page.join(","), "");
+            seen.now += 100;
+
+            document.body.classList.add("ks-modaldialog-active");
+            eq(N.takingOver(), ""); eq(window.ksUI.spatialNavigationActive, true);
+            play("Down"); eq(seen.page.join(","), "down", "a dialog is open: the game has its actions");
+            document.body.classList.remove("ks-modaldialog-active"); seen.clear();
+
+            document.body.classList.add("hide-ui");
+            play("Cancel"); eq(seen.page.join(","), "cancel", "the UI is hidden: Back is the game's, which brings it back");
+            document.body.classList.remove("hide-ui"); seen.clear();
+
+            el("mine").style.display = "none";
+            eq(N.takingOver(), "", "a screen that is not on the page any more does not count");
+            play("Menu"); eq(seen.page.join(","), "menu");
+            el("mine").style.display = ""; seen.clear(); seen.now += 100;
+
+            // two that take over: the newest that shows
+            const second = N.section("app", { selector: "#two .two", id: "second", takeOver: true });
+            seen.due(0);
+            eq(N.takingOver(), "aceuiapploader.app.second");
+            play("Down"); eq(at(), "t1");
+            el("two").style.display = "none";
+            eq(N.takingOver(), "aceuiapploader.app");
+            play("Down"); eq(at(), "b", "the older one again, entered where the focus last was in it");
+            eq(seen.page.join(","), "");
+
+            // the game sets its switch meanwhile (a list redrawing): that is what it gets back
+            window.ksUI.spatialNavigationActive = false;
+            second.leave();
+            eq(first.leave(), true); eq(first.takenOver(), false);
+            eq(typeof Object.getOwnPropertyDescriptor(window.ksUI, "spatialNavigationActive").get, "function", "still held for a moment");
+            seen.now += 1000; seen.due(100);
+            const back = Object.getOwnPropertyDescriptor(window.ksUI, "spatialNavigationActive");
+            eq(back.value, false, "an ordinary value again, the game's own last word"); eq(back.writable, true);
+        });
+    });
+
+    t("nav take-over: a text field has its own Left, Right and Back; a switch someone else replaced is held again", function () {
+        withUi("<div id='mine'><div class='mine' id='a' style='display:block;width:40px;height:10px'></div><input class='mine' id='name'></div>", function (nav, el, play, seen) {
+            let asked = 0;
+
+            N.section("app", { selector: "#mine .mine", takeOver: true, onCancel: function () { asked += 1; return true; } });
+            seen.due(0);
+            nav.lib.focus(el("name"));
+            eq(at(), "name");
+            play("Left"); play("Right");
+            eq(at(), "name", "Left and Right are the text field's");
+            play("Cancel");
+            eq(asked, 0, "Back only leaves the field"); eq(document.activeElement === el("name"), false);
+            seen.now += 100;
+            play("Cancel");
+            eq(asked, 1, "and the next one is the app's");
+            eq(seen.page.join(","), "");
+
+            // another script puts a plain value back (the Capabilities Probe's own test of the switch does)
+            Object.defineProperty(window.ksUI, "spatialNavigationActive", { configurable: true, enumerable: true, writable: true, value: true });
+            seen.now += 100;
+            play("Down");
+            eq(window.ksUI.spatialNavigationActive, false, "held again by the next action");
+        });
+    });
+
+    t("nav take-over: where the game's switch cannot be held the section is an ordinary one, and says so once; a ksUI that comes later is held then", function () {
+        const cases = [
+            ["ksUI has no spatialNavigationActive", function (ui) { delete ui.spatialNavigationActive; }],
+            ["does not read spatialNavigationActive (the game has changed)", function (ui) { ui.bindActions = function () { return true; }; }],
+            ["ksUI has no dispatchActionEvent", function (ui) { ui.dispatchActionEvent = null; }],
+            ["cannot be made a property of another kind", function (ui) { Object.defineProperty(ui, "spatialNavigationActive", { value: true, writable: true, enumerable: true, configurable: false }); }]
+        ];
+
+        cases.forEach(function (one) {
+            withUi(MINE, function (nav, el, play, seen) {
+                const before = logged(one[0]);
+
+                one[1](window.ksUI);
+                if (one[0].indexOf("no spatialNavigationActive") >= 0) { window.ksUI.spatialNavigationActive = undefined; delete window.ksUI.spatialNavigationActive; }
+
+                const screen = N.section("app", { selector: "#mine .mine", takeOver: true, onCancel: function () { return true; } });
+
+                seen.due(0);
+                eq(screen.takenOver(), false, one[0]); eq(N.takingOver(), "");
+                play("Down"); play("Down");
+                eq(logged(one[0]), before + 1, "said once: " + one[0]);
+            });
+        });
+
+        withUi(MINE, function (nav, el, play, seen) {
+            const ui = window.ksUI;
+
+            window.ksUI = undefined;
+
+            const screen = N.section("app", { selector: "#mine .mine", takeOver: true });
+
+            seen.due(0);
+            eq(screen.takenOver(), false, "no ksUI yet");
+            window.ksUI = ui;
+            play("Down");
+            eq(screen.takenOver(), true, "held from the first action after it came");
+            eq(at(), "-", "that action itself is nobody's here: the game's handler may have acted on it before the switch was held");
+            play("Down");
+            eq(seen.page.join(","), ""); eq(at(), "a");
+        });
+
+        // a section that does not ask is never held for, and its handle answers no
+        withUi(MINE, function (nav, el, play, seen) {
+            const screen = N.section("app", { selector: "#mine .mine", takeOver: "yes", onAction: function () { throw new Error("never asked"); } });
+
+            seen.due(0);
+            eq(screen.takenOver(), false, "only true asks for it");
+            play("Menu"); play("Down");
+            eq(seen.page.join(","), "menu,down");
+            eq(typeof Object.getOwnPropertyDescriptor(window.ksUI, "spatialNavigationActive").get, "undefined", "the switch is not touched");
         });
     });
 

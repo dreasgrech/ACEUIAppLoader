@@ -1252,6 +1252,55 @@
         }
     });
 
+    t("the screen that takes the menu actions over: made as a section of the loader's that asks for it, its rows pressed, and taken away whole", function () {
+        const C = CapabilitiesProbe;
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] take-over: ") === 0; }); };
+        const hadNav = ACEUIAppLoader.nav;
+        const asked = [];
+        let left = 0, focused = 0;
+        const from = lines().length;
+
+        try {
+            ACEUIAppLoader.nav = { available: function () { return false; }, section: function () { throw new Error("not asked"); } };
+            eq(C.openTake(), false, "no navigation on the page: nothing opened");
+            ok(lines()[from].indexOf("no navigation to join") > 0);
+
+            ACEUIAppLoader.nav = { available: function () { return true; }, section: function (owner, options) {
+                asked.push([owner, options]);
+
+                return { focus: function () { focused += 1; return true; }, leave: function () { left += 1; return true; }, takenOver: function () { return true; } };
+            } };
+            eq(C.openTake(), true); eq(C.openTake(), false, "one at a time");
+            eq(asked.length, 1); eq(asked[0][0], "capabilities"); eq(asked[0][1].takeOver, true); eq(asked[0][1].id, "takeover"); eq(focused, 1);
+
+            const box = document.getElementById("cp-takeover");
+            const rows = box.querySelectorAll(asked[0][1].selector);
+
+            eq(rows.length, 5, "the section's selector selects its five rows");
+            ok(lines()[from + 1].indexOf("opened on") > 0 && lines()[from + 1].indexOf("takenOver true; Menu not taken, Back taken") > 0, lines()[from + 1]);
+
+            eq(asked[0][1].onAction("menu"), false, "Menu is the game's until its row says otherwise");
+            rows[2].click();
+            eq(asked[0][1].onAction("menu"), true); eq(asked[0][1].onAction("pageup"), false);
+            ok(rows[2].textContent.indexOf("YES") > 0);
+            rows[3].click();
+            eq(asked[0][1].onCancel(), false, "Back not taken: the screen stays");
+            ok(document.getElementById("cp-takeover") === box);
+            rows[3].click();
+            eq(asked[0][1].onCancel(), true, "Back taken: closed");
+            eq(document.getElementById("cp-takeover"), null); eq(left, 1);
+            eq(C.closeTake("again"), false);
+
+            eq(C.openTake(), true);
+            document.getElementById("cp-takeover").querySelectorAll(asked[1][1].selector)[4].click();
+            eq(document.getElementById("cp-takeover"), null, "its Close row closes it"); eq(left, 2);
+        } finally {
+            C.closeTake("cleanup");
+            C.take.menu = false; C.take.back = true;
+            ACEUIAppLoader.nav = hadNav;
+        }
+    });
+
     t("on the game's other pages the probe only listens: where it does, and what it writes", function () {
         const L = CapabilitiesProbe.listensOn;
         const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] ") === 0; }).map(function (l) { return l.slice("[capabilities] ".length); }); };

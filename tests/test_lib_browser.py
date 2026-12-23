@@ -32,14 +32,14 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 38
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 36
+CONTRACT_MIN_CASES = 37
 # ACEUIAppLoader.game (asking the game and waiting for its answer) and dom.press: the request answers with a
 # promise, so its cases need a page that can wait between steps, with time in the page's own hands
 GAME = os.path.join(ROOT, "tests", "lib", "game.html")
 GAME_MIN_CASES = 33
 # an app's own screen in the game's pad and keyboard navigation
 NAV = os.path.join(ROOT, "tests", "lib", "nav.html")
-NAV_MIN_CASES = 15
+NAV_MIN_CASES = 28
 # packs: one marker for several apps, from the game's list to ready; and on a menu page, with the pack switched off
 PACKS = os.path.join(ROOT, "tests", "lib", "packs.html")
 PACKS_MENU = os.path.join(ROOT, "tests", "lib", "packs-menu.html")

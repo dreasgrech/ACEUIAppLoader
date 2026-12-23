@@ -49,6 +49,7 @@ GROUPS = (
         ("guides/asking-the-game.md", "Asking the game"),
         ("guides/how-requests-are-kept-apart.md", "How requests are kept apart"),
         ("guides/joining-the-games-navigation.md", "Joining the game's navigation"),
+        ("guides/taking-over-the-menu-actions.md", "Taking over the menu actions"),
         ("guides/rules-and-limits-of-a-navigation-section.md", "Rules and limits of a navigation section"),
         ("guides/how-the-games-navigation-works.md", "How the game's navigation works"),
         ("guides/showing-a-notification.md", "Showing a notification"),

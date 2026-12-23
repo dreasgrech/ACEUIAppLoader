@@ -301,3 +301,27 @@ body.hide-hud .ace-capabilities {
 .cp-pe-control-strip {
     pointer-events: none;
 }
+
+/* The take-over test screen (Ctrl+Shift+J): on the body, over everything of the page's, under the game's dialog. */
+#cp-takeover {
+    position: fixed;
+    left: 38%;
+    top: 30%;
+    width: 24%;
+    padding: 1rem;
+    background-color: rgba(12, 12, 12, 0.96);
+    border: 2px solid #cc0000;
+    color: #ffffff;
+    font-size: 1.25rem;
+    z-index: 95;
+}
+
+#cp-takeover .cp-take-item {
+    padding: 0.5rem 0.75rem;
+    margin-top: 0.4rem;
+    background-color: #262626;
+}
+
+#cp-takeover .cp-take-item.cp-take-focused {
+    background-color: #7a0000;
+}

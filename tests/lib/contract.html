@@ -179,6 +179,73 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
+    t("contract: a section that takes the menu actions over (loader releases after 0.30.0)", function () {
+        const N = ACEUIAppLoader.nav;
+        const hadNav = window.SpatialNavigation, hadUi = window.ksUI;
+        const held = {};
+        const box = document.createElement("div");
+        const item = document.createElement("div");
+        const told = [];
+        const page = function (e) { told.push(e.detail); };
+        let backs = 0, madeEngine = false;
+
+        eq(typeof N.takingOver, "function"); eq(N.takingOver(), "");
+        eq(typeof N.section().takenOver, "function", "every handle has it, the one that does nothing too"); eq(N.section().takenOver(), false);
+
+        box.id = "contracttake"; item.className = "contracttake-item"; item.textContent = "x"; box.appendChild(item); document.body.appendChild(box);
+        window.SpatialNavigation = {
+            add: function (id, config) { held[id] = config; }, remove: function (id) { delete held[id]; }, getSections: function () { return held; },
+            makeFocusable: function () { return undefined; }, focus: function () { item.focus(); return true; }, move: function () { return false; }
+        };
+        window.addEventListener("ui.action", page);
+        try {
+            // a page whose ksUI is not the game's as it was: the option is taken, and the section is an ordinary one
+            window.ksUI = undefined;
+
+            const plain = N.section("contracttake", { selector: "#contracttake .contracttake-item", takeOver: true, onCancel: function () { backs += 1; return true; }, onAction: function () { return true; } });
+
+            eq(plain.takenOver(), false); eq(held[plain.name].restrict, "self-only", "a section that takes over is never left by a move");
+            window.dispatchEvent(new CustomEvent("ui.action", { detail: "cancel" }));
+            eq(backs, 1, "Back is still the section's");
+            plain.leave();
+
+            // with the game's switch there, and the engine to hear the actions from: the switch is the loader's to answer for
+            const ui = function () {
+                return { spatialNavigationActive: true, bindActions: function () { return this.spatialNavigationActive; }, dispatchActionEvent: function (word) { window.dispatchEvent(new CustomEvent("ui.action", { detail: word })); } };
+            };
+
+            if (!window.engine) {
+                // no engine to hear the actions from: nobody would act on them, so the switch is not held
+                window.ksUI = ui();
+
+                const deaf = N.section("contracttake", { selector: "#contracttake .contracttake-item", takeOver: true });
+
+                eq(deaf.takenOver(), false, "not without the engine's actions");
+                eq(typeof Object.getOwnPropertyDescriptor(window.ksUI, "spatialNavigationActive").get, "undefined");
+                deaf.leave();
+                window.engine = { on: function () { return {}; }, trigger: function () { return undefined; } };
+                madeEngine = true;
+            }
+
+            ok(madeEngine, "this page has no engine of its own, so the case above ran");
+            window.ksUI = { spatialNavigationActive: true, bindActions: function () { return this.spatialNavigationActive; }, dispatchActionEvent: function (word) { window.dispatchEvent(new CustomEvent("ui.action", { detail: word })); } };
+
+            const offered = [];
+            const screen = N.section("contracttake", { selector: "#contracttake .contracttake-item", takeOver: true, onCancel: function () { return false; }, onAction: function (word) { offered.push(word); return false; } });
+
+            eq(screen.takenOver(), true);
+            eq(typeof Object.getOwnPropertyDescriptor(window.ksUI, "spatialNavigationActive").get, "function", "the game's switch is the loader's to answer for");
+            eq(screen.leave(), true); eq(screen.takenOver(), false);
+        } finally {
+            window.removeEventListener("ui.action", page);
+            N.leaveOwner("contracttake");
+            if (madeEngine) { delete window.engine; }
+            window.SpatialNavigation = hadNav;
+            window.ksUI = hadUi;
+            box.remove();
+        }
+    });
+
     t("contract: a line in the game's notifications (loader releases after 0.29.1)", function () {
         const N = A.notify;
         const panel = document.createElement("ks-notificationpanel");

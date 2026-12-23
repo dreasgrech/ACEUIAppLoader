@@ -3840,6 +3840,7 @@ const CapabilitiesProbe = (function () {
         window.clearTimeout(state.timer);
         log(listenReport(state.heard) + " (stopped)");
         endSilence("the probe stopped");
+        closeTake("the probe stopped");
         unwatchActions(state);
 
         if (state.bag) {
@@ -3980,12 +3981,135 @@ const CapabilitiesProbe = (function () {
         return true;
     };
 
-    /** SILENCE_KEY starts it; the listener goes in the bag with the rest. */
+    // ---- a screen that takes the menu actions over ---------------------------------------
+
+    /**
+     * The loader's own answer to the question above (`nav.section` with `takeOver`), to be
+     * tried by hand on any page: TAKE_KEY opens a small screen of five rows that takes the menu
+     * actions over, and again closes it. Everything it is offered, every focus it gets, every
+     * press, and everything the PAGE is told meanwhile goes to the log, so a session shows
+     * whether the game did anything of its own, whether a Menu handed on pauses the car as an
+     * ordinary one does, and whether the game drew its focus box for moves the loader made.
+     * Two rows are switches: whether the screen takes Menu, and whether it takes Back.
+     */
+    const TAKE_TAG = "take-over: ";
+    const TAKE_KEY = "Ctrl+Shift+J";
+    const TAKE_KEY_CODE = 74;
+    const TAKE_ID = "cp-takeover";
+    const TAKE_ITEM = "cp-take-item";
+    /** The class a row has while it has the focus: the probe's own mark, beside whatever the game draws. */
+    const TAKE_FOCUSED = "cp-take-focused";
+
+    const take = { box: null, screen: null, bag: null, menu: false, back: true };
+
+    const closeTake = function (why) {
+        if (!take.box) { return false; }
+
+        if (take.screen) { take.screen.leave(); }
+
+        if (take.bag) { take.bag.off(); }
+
+        if (take.box.parentNode) { take.box.parentNode.removeChild(take.box); }
+
+        take.box = null;
+        take.screen = null;
+        take.bag = null;
+        log(TAKE_TAG + "closed (" + why + ") on " + ACEUIAppLoader.page);
+
+        return true;
+    };
+
+    const openTake = function () {
+        const nav = ACEUIAppLoader.nav;
+
+        if (take.box) { return false; }
+
+        if (!nav || typeof nav.section !== "function" || !nav.available()) {
+            log(TAKE_TAG + "no navigation to join on " + ACEUIAppLoader.page);
+
+            return false;
+        }
+
+        const box = document.createElement("div");
+        const bag = ACEUIAppLoader.dom.listeners();
+        const row = function (text, pressed) {
+            const node = document.createElement("div");
+
+            node.className = TAKE_ITEM;
+            node.textContent = text;
+            bag.on(node, "click", function () {
+                log(TAKE_TAG + "pressed \"" + node.textContent + "\"");
+
+                if (pressed) { pressed(node); }
+            });
+            bag.on(node, "focus", function () { node.classList.add(TAKE_FOCUSED); });
+            bag.on(node, "blur", function () { node.classList.remove(TAKE_FOCUSED); });
+            bag.on(node, "sn:focused", function () {
+                const focusBox = document.getElementById("focusbox");
+
+                log(TAKE_TAG + "focus on \"" + node.textContent + "\"; controller mode " + (document.body.classList.contains("spatialnav") ? "on" : "off")
+                    + "; the game's focus box " + (focusBox ? (focusBox.classList.contains("visible") ? "visible" : "there, not visible") : "not there"));
+            });
+            box.appendChild(node);
+        };
+        const menuText = function () { return "Takes Menu: " + (take.menu ? "YES" : "NO (the game gets it)"); };
+        const backText = function () { return "Takes Back: " + (take.back ? "YES (closes this)" : "NO (the game gets it)"); };
+
+        const title = document.createElement("div");
+
+        title.textContent = "PROBE: TAKE-OVER TEST (" + TAKE_KEY + " closes)";
+        box.id = TAKE_ID;
+        box.appendChild(title);
+        row("Item one");
+        row("Item two");
+        row(menuText(), function (node) { take.menu = !take.menu; node.textContent = menuText(); });
+        row(backText(), function (node) { take.back = !take.back; node.textContent = backText(); });
+        row("Close", function () { closeTake("its Close row"); });
+        document.body.appendChild(box);
+        bag.on(window, UI_ACTION_EVENT, function (e) {
+            const word = String(e && e.detail);
+
+            if (word !== PROBE_ACTION) { log(TAKE_TAG + "the PAGE was told \"" + word + "\""); }
+        });
+        take.box = box;
+        take.bag = bag;
+        take.screen = nav.section(me.name, {
+            selector: "#" + TAKE_ID + " ." + TAKE_ITEM,
+            id: "takeover",
+            takeOver: true,
+            onCancel: function () {
+                log(TAKE_TAG + "Back offered: " + (take.back ? "taken" : "not taken"));
+
+                if (!take.back) { return false; }
+
+                closeTake("Back");
+
+                return true;
+            },
+            onAction: function (word) {
+                log(TAKE_TAG + "offered \"" + word + "\"" + (word === "menu" ? (take.menu ? ": taken" : ": not taken") : ""));
+
+                return word === "menu" && take.menu;
+            }
+        });
+        take.screen.focus();
+        log(TAKE_TAG + "opened on " + ACEUIAppLoader.page + "; takenOver "
+            + (typeof take.screen.takenOver === "function" ? String(take.screen.takenOver()) : "is not a function of this loader's")
+            + "; Menu " + (take.menu ? "taken" : "not taken") + ", Back " + (take.back ? "taken" : "not taken"));
+
+        return true;
+    };
+
+    /** SILENCE_KEY starts the silence, TAKE_KEY opens and closes the screen; the listener goes in the bag with the rest. */
     const watchSilence = function (bag) {
         bag.on(window, "keydown", function (e) {
-            if (!e || !e.ctrlKey || !e.shiftKey || (String(e.key).toLowerCase() !== "k" && e.keyCode !== SILENCE_KEY_CODE)) { return; }
+            if (!e || !e.ctrlKey || !e.shiftKey) { return; }
 
-            startSilence();
+            if (String(e.key).toLowerCase() === "k" || e.keyCode === SILENCE_KEY_CODE) { startSilence(); return; }
+
+            if (String(e.key).toLowerCase() === "j" || e.keyCode === TAKE_KEY_CODE) {
+                if (!closeTake("its key")) { openTake(); }
+            }
         });
     };
 
@@ -4071,6 +4195,7 @@ const CapabilitiesProbe = (function () {
 
         removePointerFixture();
         endSilence("the probe stopped");
+        closeTake("the probe stopped");
         unwatchActions(state);
         stopPressing();
         stopAsking();
@@ -4112,6 +4237,10 @@ const CapabilitiesProbe = (function () {
         endSilence: endSilence,
         SILENCE_MS: SILENCE_MS,
         SILENCE_KEY: SILENCE_KEY,
+        take: take,
+        openTake: openTake,
+        closeTake: closeTake,
+        TAKE_KEY: TAKE_KEY,
         logSummary: logSummary,
         FINISHED_MARK: FINISHED_MARK,
         timing: timing,

@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+- `nav.section`: `takeOver: true` keeps the game from acting on any menu control while the app's screen shows; Back and Menu still reach the game unless the app takes them. New `onAction`, `takenOver()`, `nav.takingOver()`.
 - UI APPS tab: a pack's apps stand together under the pack's title.
+- `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
+- Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
 - Capabilities Probe 0.8.0: Ctrl+Shift+K switches the game's menu handling off for 12 seconds and logs what it heard.
 
 ## 0.30.0 — 2026-12-23

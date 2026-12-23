@@ -27,6 +27,7 @@ Seen in the game on each of these, with a test screen. Other menu pages use the 
 - **Another mod's own listeners may still come first.** A mod that replaces `cohtml.js` can add listeners before the loader's, and then acts on Back before your section.
 - **An app that replaces the game's own function for actions stands in front of everything**, this included.
 - **A dialog comes first.** While any dialog is open, the game's or an app's, a section's `onCancel` is not asked.
+- **The hidden UI comes first.** While the game's own hide-UI button has hidden its menus, Back brings them back and `onCancel` is not asked. From loader 0.31.0 (not released yet); in 0.30.0 it is asked.
 - **The game has already been told about the Back** before any page hears of it. On the pages tried it did nothing with that.
 
 ## See also
