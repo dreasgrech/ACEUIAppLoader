@@ -37,7 +37,7 @@ The game's own HUD layout (`HUD.elementModified`, `HUD.StoredData`), which the g
 | `updateStore(key, change, {timeoutMs})` | changes one key safely; a promise |
 | `removeStore(key)` | removes a key |
 
-`updateStore` is in loader releases after 0.29.1. See [How the game's storage behaves](../guides/how-the-games-storage-behaves.md).
+`updateStore` needs loader 0.30.0 or newer. See [How the game's storage behaves](../guides/how-the-games-storage-behaves.md).
 
 ## Waiting
 

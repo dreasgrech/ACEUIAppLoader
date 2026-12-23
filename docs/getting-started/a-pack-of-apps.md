@@ -1,6 +1,8 @@
 # A pack of apps
 
-One marker file for several apps. In loader releases after 0.29.1.
+One marker file for several apps.
+
+**Needs loader 0.30.0 or newer.** On an older loader a pack loads none of its apps: see [Moving from one marker per app](#moving-from-one-marker-per-app).
 
 ```
 mods\uiresources\ACEUIAppLoader\

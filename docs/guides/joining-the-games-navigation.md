@@ -23,7 +23,7 @@ const close = function () {
 
 Make the section when your screen opens and leave it when it closes. `leave` is final: the next open makes a new one.
 
-In loader releases after 0.29.1.
+Needs loader 0.30.0 or newer.
 
 ## What you get
 

@@ -1,6 +1,6 @@
 # Showing a notification
 
-A short line of text in the game's own notifications, the place where the game says "vehicle repaired". In loader releases after 0.29.1.
+A short line of text in the game's own notifications, the place where the game says "vehicle repaired". Needs loader 0.30.0 or newer.
 
 ```js
 const me = ACEUIAppLoader.app("myapp");

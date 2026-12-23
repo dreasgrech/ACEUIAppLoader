@@ -1,6 +1,6 @@
 # Asking in a dialog
 
-A question in the game's own dialog: a title, a message, and up to three buttons. In loader releases after 0.29.1.
+A question in the game's own dialog: a title, a message, and up to three buttons. Needs loader 0.30.0 or newer.
 
 ```js
 const me = ACEUIAppLoader.app("myapp");

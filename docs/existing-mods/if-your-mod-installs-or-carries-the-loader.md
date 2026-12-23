@@ -36,7 +36,7 @@ The version line, or a hash of the package, is the dependable test.
 If you carry a copy of the loader's files, your copy is the version you copied. If the game picks it after the player updated, the old loader runs.
 
 - The log says "two versions of the loader are installed".
-- In releases after 0.29.1, a red strip on the HUD tells the player to run your setup again.
+- From 0.30.0, a red strip on the HUD tells the player to run your setup again.
 
 If you plan your package's records against the other packages in `mods`, plan again as well. The alternate download has a different record count.
 

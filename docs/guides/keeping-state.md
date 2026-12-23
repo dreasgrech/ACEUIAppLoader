@@ -24,7 +24,7 @@ ACEUIAppLoader.persist.updateStore("myapp.save", function (save) {
 });
 ```
 
-`change` is handed a copy of what is stored, or `null` when nothing is. Return the new value. `updateStore` is in loader releases after 0.29.1.
+`change` is handed a copy of what is stored, or `null` when nothing is. Return the new value. `updateStore` needs loader 0.30.0 or newer.
 
 ## Read it back
 

@@ -1,6 +1,6 @@
 # notify reference
 
-`ACEUIAppLoader.notify` shows a line of text in the game's own notifications. In loader releases after 0.29.1. Source: `src/ACEUIAppLoader.notify.js`.
+`ACEUIAppLoader.notify` shows a line of text in the game's own notifications. Needs loader 0.30.0 or newer. Source: `src/ACEUIAppLoader.notify.js`.
 
 Start with [Showing a notification](../guides/showing-a-notification.md).
 

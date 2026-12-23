@@ -11,7 +11,7 @@ ACEUIAppLoader.game.request("GameModeSelectionClientRequestTrackList", { mode: "
     .catch(function (error) { me.log("no track list (" + error.code + "): " + error.message); });
 ```
 
-Available in loader releases after 0.29.1.
+Needs loader 0.30.0 or newer.
 
 ## Read this first: a wrong payload crashes the game
 

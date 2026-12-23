@@ -50,14 +50,14 @@ The root is not highlighted when:
 - it spans nine tenths of the screen or more, across or down;
 - your app has called `me.widgets`, whatever it returned.
 
-In loader releases after 0.29.1. Before that, an app with no panel and no named widgets was not highlighted.
+Needs loader 0.30.0 or newer. Before that, an app with no panel and no named widgets was not highlighted.
 
 ## Which one to use
 
 | Your app | Do this |
 | --- | --- |
 | uses `me.panel` | nothing |
-| draws its own box in its root | nothing, in releases after 0.29.1; add `me.widgets` to cover older loaders |
+| draws its own box in its root | nothing, from 0.30.0; add `me.widgets` to cover older loaders |
 | keeps its widget outside its root | `me.widgets` |
 | has several widgets | `me.widgets`, returning all of them |
 | changes the game's own HUD and shows nothing of its own | nothing: there is nothing to highlight |

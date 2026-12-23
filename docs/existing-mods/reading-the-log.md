@@ -34,7 +34,7 @@ From 0.29.1:
 
 Some package holds an older copy of the loader's `cohtml.js`, and the game picked it.
 
-In releases after 0.29.1 the player is told as well:
+From 0.30.0 the player is told as well:
 
 - A red strip at the foot of the HUD names both versions and says what to do.
 - When the copy that runs is the older one, it says to run the other mod's setup again, or delete the older package.

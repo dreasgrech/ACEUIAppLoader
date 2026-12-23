@@ -23,7 +23,7 @@ Use a bag in `attach` and call its `off()` in `detach`.
 
 ## Pressing a control from code
 
-`press(element)` presses one of the game's controls from code. In loader releases after 0.29.1.
+`press(element)` presses one of the game's controls from code. Needs loader 0.30.0 or newer.
 
 - **It sends the `click` event the game's controls listen for.** Elements in this engine have no `click()`.
 - **It returns false, and presses nothing, for a disabled control**: disabled by attribute, property or class.
