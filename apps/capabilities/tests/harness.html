@@ -1204,6 +1204,54 @@
         ok(/this loader has no persist\.storeLoaded$/.test(said.detail), said.detail);
     });
 
+    t("the game's menu handling switched off for a moment: the switch held whatever is written, what is heard counted, and put back as last wanted", function () {
+        const C = CapabilitiesProbe;
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] silence: ") === 0; }); };
+        const had = window.ksUI;
+        const from = lines().length;
+
+        try {
+            window.ksUI = undefined;
+            eq(C.startSilence(), false, "no ksUI: nothing to hold");
+            ok(lines()[from].indexOf("no switch to hold") > 0, "and it says so");
+
+            window.ksUI = { spatialNavigationActive: true };
+            eq(C.startSilence(), true);
+            eq(C.silence.on, true);
+            eq(window.ksUI.spatialNavigationActive, false, "off");
+            window.ksUI.spatialNavigationActive = true;
+            eq(window.ksUI.spatialNavigationActive, false, "and held off, whatever the game writes");
+            eq(C.startSilence(), false, "a second start while one runs does nothing");
+            C.CHECKS.filter(function (c) { return c.name === "stock navigation switch"; })[0].run();
+            ok(lines()[from + 1].indexOf("OFF for " + (C.SILENCE_MS / 1000) + " s") > 0 && lines()[from + 1].indexOf("the switch held (it was true; its own property, configurable, writable)") > 0, "the start says how: " + lines()[from + 1]);
+            eq(C.endSilence("test"), true);
+            eq(window.ksUI.spatialNavigationActive, true, "back as the game last wanted it");
+            window.ksUI.spatialNavigationActive = false;
+            eq(window.ksUI.spatialNavigationActive, false, "and an ordinary value again");
+            ok(lines()[from + 2].indexOf("read the switch 2 time(s) and wrote it 1 time(s) (true)") > 0 && lines()[from + 2].indexOf("the switch is back to true") > 0, "the end says what it counted: " + lines()[from + 2]);
+            eq(C.endSilence("again"), false, "ending twice does nothing");
+
+            // the game switched it off itself meanwhile (a list redrawing): that is what it gets back
+            window.ksUI = { spatialNavigationActive: true };
+            C.startSilence();
+            window.ksUI.spatialNavigationActive = false;
+            C.endSilence("test");
+            eq(window.ksUI.spatialNavigationActive, false, "the game's own last word is kept");
+
+            // a switch that cannot be made a property of another kind is set once instead
+            window.ksUI = {};
+            Object.defineProperty(window.ksUI, "spatialNavigationActive", { value: true, writable: true, configurable: false, enumerable: true });
+            eq(C.startSilence(), true);
+            eq(window.ksUI.spatialNavigationActive, false, "set");
+            eq(C.silence.how, "set");
+            C.endSilence("test");
+            eq(window.ksUI.spatialNavigationActive, true, "and set back");
+        } finally {
+            C.endSilence("cleanup");
+            window.ksUI = had;
+        }
+    });
+
     t("on the game's other pages the probe only listens: where it does, and what it writes", function () {
         const L = CapabilitiesProbe.listensOn;
         const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] ") === 0; }).map(function (l) { return l.slice("[capabilities] ".length); }); };

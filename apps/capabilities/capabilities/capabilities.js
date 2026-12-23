@@ -1386,6 +1386,8 @@ const CapabilitiesProbe = (function () {
         const at = Date.now();
         const key = name + "/" + String(payload) + "/" + String(number);
 
+        if (silence.on) { silence.heard[name] = (silence.heard[name] || 0) + 1; }
+
         actions.total += 1;
         actions.names[name] = (actions.names[name] || 0) + 1;
         noteValue(actions.payloads, payload);
@@ -1416,6 +1418,8 @@ const CapabilitiesProbe = (function () {
 
         // the probe's own made-up action (see listenerOrderCheck) is not one of the game's
         if (name === PROBE_ACTION) { return; }
+
+        if (silence.on) { silence.page[name] = (silence.page[name] || 0) + 1; }
 
         actions.uiTotal += 1;
         actions.uiNames[name] = (actions.uiNames[name] || 0) + 1;
@@ -1512,8 +1516,15 @@ const CapabilitiesProbe = (function () {
 
         if (!ui) { return { status: NO, detail: "no ksUI on this page" }; }
 
-        return { status: typeof ui.spatialNavigationActive === "boolean" ? YES : PARTIAL,
-            detail: "ksUI.spatialNavigationActive is " + String(ui.spatialNavigationActive)
+        // the probe's own look at the switch is not one of the game's (see the silence test, which counts those)
+        silence.own = true;
+
+        const active = ui.spatialNavigationActive;
+
+        silence.own = false;
+
+        return { status: typeof active === "boolean" ? YES : PARTIAL,
+            detail: "ksUI.spatialNavigationActive is " + String(active)
                 + "; body class spatialnav " + (document.body && document.body.classList.contains("spatialnav") ? "on" : "off")
                 + "; SpatialNavigation " + (nav ? "pause " + typeof nav.pause + ", resume " + typeof nav.resume + ", move " + typeof nav.move : "not on window") };
     };
@@ -3816,8 +3827,10 @@ const CapabilitiesProbe = (function () {
 
             heard.keys[key] = (heard.keys[key] || 0) + 1;
         });
+        watchSilence(state.bag);
         log(LISTEN_TAG + "listening on " + ACEUIAppLoader.page + " (no panel, nothing pressed or asked): engine "
-            + (actions.listening ? "heard" : "NOT heard") + "; " + stockNavigationCheck().detail);
+            + (actions.listening ? "heard" : "NOT heard") + "; " + stockNavigationCheck().detail
+            + "; " + SILENCE_KEY + " switches the game's menu handling off for " + (SILENCE_MS / 1000) + " s");
         state.timer = window.setTimeout(report, LISTEN_REPORT_MS);
 
         return state;
@@ -3826,6 +3839,7 @@ const CapabilitiesProbe = (function () {
     const stopListening = function (state) {
         window.clearTimeout(state.timer);
         log(listenReport(state.heard) + " (stopped)");
+        endSilence("the probe stopped");
         unwatchActions(state);
 
         if (state.bag) {
@@ -3834,6 +3848,145 @@ const CapabilitiesProbe = (function () {
         }
 
         state.root.classList.remove(LISTEN_CLASS);
+    };
+
+    // ---- the game's menu handling switched off for a moment ----------------------------
+
+    /**
+     * What happens when the page says nothing of a menu action. The game's own handler for the
+     * engine's actions looks at one switch first, `ksUI.spatialNavigationActive`, and with it
+     * off does nothing: no move, no word to the game itself (it tells the game of Confirm, Back
+     * and Menu before the page), no "ui.action" for the page. The game switches it off itself
+     * while a slider is selected and while a list redraws. An app's screen that wants every
+     * menu action to itself would hold that switch off, so this asks, in the game:
+     *
+     *   - can the switch be HELD off, as a property that answers false whatever the game writes
+     *     to it, so that nothing depends on who hears an action first;
+     *   - does the game read it on every action, and does it write to it meanwhile;
+     *   - with the page silent, does the game do anything on its own with Back or Menu (to be
+     *     SEEN: the menu going back, the pause menu opening).
+     *
+     * SILENCE_KEY starts it, on any page, for SILENCE_MS; it then puts the switch back as the
+     * game last wanted it, and writes what it counted to the log. A detach ends it at once.
+     * Nothing else is touched: the navigation library is not paused, no listener is stopped.
+     */
+    const SILENCE_TAG = "silence: ";
+    const SILENCE_MS = 12000;
+    /** Ctrl+Shift+K: a chord, since the plain function keys are the game's or Steam's (F8 is Steam's recording). */
+    const SILENCE_KEY = "Ctrl+Shift+K";
+    const SILENCE_KEY_CODE = 75;
+    const SILENCE_SWITCH = "spatialNavigationActive";
+    const SILENCE_WRITES_KEPT = 12;
+    const SILENCE_HELD = "held";
+    const SILENCE_PLAIN = "set";
+
+    const silence = { on: false, own: false, timer: 0, ui: null, how: "", wanted: true, reads: 0, writes: [], heard: {}, page: {}, focus: "" };
+
+    const endSilence = function (why) {
+        if (!silence.on) { return false; }
+
+        const ui = silence.ui;
+        let back = "";
+
+        window.clearTimeout(silence.timer);
+        silence.timer = 0;
+        silence.on = false;
+        silence.ui = null;
+
+        try {
+            if (silence.how === SILENCE_HELD) {
+                Object.defineProperty(ui, SILENCE_SWITCH, { configurable: true, enumerable: true, writable: true, value: silence.wanted });
+            } else {
+                ui[SILENCE_SWITCH] = silence.wanted;
+            }
+
+            back = String(ui[SILENCE_SWITCH]);
+        } catch (e) {
+            back = "NOT PUT BACK: " + (e && e.message || e);
+        }
+
+        log(SILENCE_TAG + "over (" + why + ") on " + ACEUIAppLoader.page
+            + ": engine actions heard " + (counted(silence.heard) || "none")
+            + "; \"" + UI_ACTION_EVENT + "\" the page got " + (counted(silence.page) || "none")
+            + "; the game read the switch " + (silence.how === SILENCE_HELD ? silence.reads + " time(s)" : "(not counted)")
+            + " and wrote it " + (silence.how === SILENCE_HELD ? silence.writes.length + " time(s)" + (silence.writes.length ? " (" + silence.writes.join(", ") + ")" : "") : "(not counted)")
+            + "; focus was on " + silence.focus + ", is on " + elementWord(document.activeElement)
+            + "; the switch is back to " + back);
+
+        return true;
+    };
+
+    const startSilence = function () {
+        const ui = window.ksUI;
+        let before = null;
+
+        if (silence.on) { return false; }
+
+        if (!ui || typeof ui[SILENCE_SWITCH] !== "boolean") {
+            log(SILENCE_TAG + "no switch to hold on " + ACEUIAppLoader.page + " (ksUI " + (ui ? "has no " + SILENCE_SWITCH : "is not there") + ")");
+
+            return false;
+        }
+
+        try { before = Object.getOwnPropertyDescriptor(ui, SILENCE_SWITCH) || null; } catch (e) { before = null; }
+
+        silence.wanted = ui[SILENCE_SWITCH];
+        silence.writes = [];
+        silence.heard = {};
+        silence.page = {};
+        silence.how = SILENCE_HELD;
+
+        try {
+            Object.defineProperty(ui, SILENCE_SWITCH, {
+                configurable: true,
+                enumerable: true,
+                get: function () {
+                    if (!silence.own) { silence.reads += 1; }
+
+                    return false;
+                },
+                set: function (value) {
+                    if (silence.writes.length < SILENCE_WRITES_KEPT) { silence.writes.push(String(value)); }
+
+                    silence.wanted = value;
+                }
+            });
+
+            if (ui[SILENCE_SWITCH] !== false) { throw new Error("it still reads " + String(ui[SILENCE_SWITCH])); }
+        } catch (e) {
+            silence.how = SILENCE_PLAIN;
+
+            try {
+                ui[SILENCE_SWITCH] = false;
+            } catch (error) {
+                log(SILENCE_TAG + "the switch can be neither held nor set on " + ACEUIAppLoader.page + ": " + (e && e.message || e) + "; " + (error && error.message || error));
+
+                return false;
+            }
+
+            log(SILENCE_TAG + "the switch cannot be held as a property (" + (e && e.message || e) + "): set to false once instead");
+        }
+
+        silence.reads = 0;
+        silence.ui = ui;
+        silence.on = true;
+        silence.focus = elementWord(document.activeElement);
+        silence.timer = window.setTimeout(function () { endSilence("time up"); }, SILENCE_MS);
+        log(SILENCE_TAG + "the game's menu handling is OFF for " + (SILENCE_MS / 1000) + " s on " + ACEUIAppLoader.page + ", the switch " + silence.how
+            + " (it was " + String(silence.wanted) + "; "
+            + (before ? "its own property, " + (before.configurable ? "" : "not ") + "configurable, " + (before.writable ? "" : "not ") + "writable" : "not a property of its own")
+            + "). Use the menu controls now: arrows, confirm, back, menu");
+
+        return true;
+    };
+
+    /** SILENCE_KEY starts it; the listener goes in the bag with the rest. */
+    const watchSilence = function (bag) {
+        bag.on(window, "keydown", function (e) {
+            if (!e || !e.ctrlKey || !e.shiftKey || (String(e.key).toLowerCase() !== "k" && e.keyCode !== SILENCE_KEY_CODE)) { return; }
+
+            startSilence();
+        });
     };
 
     /**
@@ -3863,6 +4016,7 @@ const CapabilitiesProbe = (function () {
         resetPointer();
         watchPointer(state.bag);
         watchActions(state);
+        watchSilence(state.bag);
         buildPointerFixture();
         state.bag.on(root, "click", function (e) { onClick(state, e); });
         state.bag.on(state.search, "input", function () { onSearchChange(state); });
@@ -3916,6 +4070,7 @@ const CapabilitiesProbe = (function () {
         }
 
         removePointerFixture();
+        endSilence("the probe stopped");
         unwatchActions(state);
         stopPressing();
         stopAsking();
@@ -3952,6 +4107,11 @@ const CapabilitiesProbe = (function () {
         PROBE_ACTION: PROBE_ACTION,
         listen: listen,
         LISTEN_REPORT_MS: LISTEN_REPORT_MS,
+        silence: silence,
+        startSilence: startSilence,
+        endSilence: endSilence,
+        SILENCE_MS: SILENCE_MS,
+        SILENCE_KEY: SILENCE_KEY,
         logSummary: logSummary,
         FINISHED_MARK: FINISHED_MARK,
         timing: timing,

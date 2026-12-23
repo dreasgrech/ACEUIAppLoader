@@ -3,6 +3,7 @@
 ## Unreleased
 
 - UI APPS tab: a pack's apps stand together under the pack's title.
+- Capabilities Probe 0.8.0: Ctrl+Shift+K switches the game's menu handling off for 12 seconds and logs what it heard.
 
 ## 0.30.0 — 2026-12-23
 
