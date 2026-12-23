@@ -69,6 +69,45 @@ class ReleaseToolTests(unittest.TestCase):
                 release.dirty_files()
         self.assertIn("not a git repository", str(stop.exception))
 
+    def test_a_version_that_is_already_tagged_is_not_released_again(self):
+        def git(tags, tag_commit, head):
+            def run(cmd, **kwargs):
+                if cmd[1] == "tag":
+                    return Done(0, tags)
+                return Done(0, (tag_commit if cmd[2].endswith("^{commit}") else head) + "\n")
+            return run
+
+        with mock.patch.object(release.subprocess, "run", git("v0.29.1\n", "aaa", "bbb")):
+            self.assertTrue(release.tagged("0.29.1"), "tagged, and this tree is another commit")
+        with mock.patch.object(release.subprocess, "run", git("v0.29.1\n", "aaa", "aaa")):
+            self.assertFalse(release.tagged("0.29.1"), "the tagged commit itself may be built: tag first, build after")
+        with mock.patch.object(release.subprocess, "run", return_value=Done(0, "")):
+            self.assertFalse(release.tagged("0.30.0"))
+
+        def failing(cmd, **kwargs):
+            return Done(0, "v0.29.1\n") if cmd[1] == "tag" else Done(128, "", "fatal: bad revision")
+
+        with mock.patch.object(release.subprocess, "run", failing):
+            with self.assertRaises(SystemExit) as stop:
+                release.tagged("0.29.1")
+        self.assertIn("bad revision", str(stop.exception))
+        # the list git gives for a pattern may hold more than the one asked for: only the exact tag counts
+        with mock.patch.object(release.subprocess, "run", return_value=Done(0, "v0.29.10\nv0.29.1-rc\n")):
+            self.assertFalse(release.tagged("0.29.1"))
+        with mock.patch.object(release.subprocess, "run", return_value=Done(128, "", "fatal: not a git repository")):
+            with self.assertRaises(SystemExit) as stop:
+                release.tagged("0.29.1")
+        self.assertIn("not a git repository", str(stop.exception))
+
+        # said before anything is run or built, and by name
+        with mock.patch.object(release, "dirty_files", return_value=[]), mock.patch.object(release, "tagged", return_value=True), \
+                mock.patch.object(release.bl, "read_version", return_value="0.29.1"), \
+                mock.patch.object(release.subprocess, "run", side_effect=AssertionError("nothing may run for a version that is out")):
+            with self.assertRaises(SystemExit) as stop:
+                quiet(release.main, [])
+        self.assertIn("v0.29.1 is already tagged", str(stop.exception))
+        self.assertIn("--allow-tagged", release.KNOWN_FLAGS)
+
     def test_sha256_is_the_files_own_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             blob = os.urandom(3 * (1 << 20) + 17)      # more than one read block
@@ -88,7 +127,7 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertIn("src/x.js", str(stop.exception))
 
         # a version with no dated CHANGELOG heading cannot be zipped: said before the suites and the builds, not after
-        with mock.patch.object(release, "dirty_files", return_value=[]), \
+        with mock.patch.object(release, "dirty_files", return_value=[]), mock.patch.object(release, "tagged", return_value=False), \
                 mock.patch.object(release.bl, "read_version", return_value="99.0.0"), \
                 mock.patch.object(release.subprocess, "run", side_effect=AssertionError("nothing may run before the date is known")):
             with self.assertRaises(SystemExit) as stop:
@@ -102,7 +141,7 @@ class ReleaseToolTests(unittest.TestCase):
             return Done(1)
 
         # the release's date is not this test's business: answered, so the repo's own CHANGELOG is not read
-        with mock.patch.object(release, "dirty_files", return_value=[]), mock.patch.object(release.subprocess, "run", failing), \
+        with mock.patch.object(release, "dirty_files", return_value=[]), mock.patch.object(release, "tagged", return_value=False), mock.patch.object(release.subprocess, "run", failing), \
                 mock.patch.object(release, "release_stamp", return_value=(2026, 12, 19, 5, 1, 0)):
             with self.assertRaises(SystemExit) as stop:
                 quiet(release.main, [])
@@ -127,6 +166,7 @@ class ReleaseToolTests(unittest.TestCase):
                 return (2026, 12, 19, 5, 1, 30 if alternate else 0)
 
             with mock.patch.object(release, "dirty_files", return_value=[" M x"]), \
+                    mock.patch.object(release, "tagged", return_value=False), \
                     mock.patch.object(release.subprocess, "run", built), \
                     mock.patch.object(release.bl, "OUT", out), \
                     mock.patch.object(release.bl, "game_version", return_value="0.10.2+release.122"), \

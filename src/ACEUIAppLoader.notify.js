@@ -137,13 +137,21 @@ ACEUIAppLoader.notify = (function () {
 
     const keyOf = function (message) { return (message.extra || "") + "\n" + message.value; };
 
+    /** A held notice still within its wait (and not held by a clock that has since gone back). */
+    const fresh = function (entry, now) { return now < entry.until && entry.until - now <= WAIT_MS; };
+
     /** False when this notice is one too many: the same again at once, or more than the panel should be given. */
     const allowed = function (message, now) {
         const key = keyOf(message);
 
         state.recent = state.recent.filter(function (entry) { return now - entry.at >= 0 && now - entry.at < REPEAT_MS; });
+        // what has waited its time out no longer waits, whether or not the timer has come round to say so
+        state.held = state.held.filter(function (entry) { return fresh(entry, now); });
 
+        // the same as one just shown, or as one that is waiting to be
         if (state.recent.some(function (entry) { return entry.key === key; })) { return false; }
+
+        if (state.held.some(function (entry) { return keyOf(entry.message) === key; })) { return false; }
 
         state.taken = state.taken.filter(function (at) { return now - at >= 0 && now - at < WINDOW_MS; });
 
@@ -156,7 +164,7 @@ ACEUIAppLoader.notify = (function () {
         return true;
     };
 
-    /** Only a notice that was taken or held counts as said: one the player's filter dropped may be said again. */
+    /** Only a notice the panel took counts as said, from the moment it took it: one the player's filter dropped may be said again. */
     const said = function (message, now) { state.recent.push({ key: keyOf(message), at: now }); };
 
     /** Hand the panel one message. True when its list grew: the player's filter may drop it. */
@@ -188,13 +196,13 @@ ACEUIAppLoader.notify = (function () {
         state.timer = 0;
 
         // what has waited its time out is not shown late, whenever this runs
-        state.held = state.held.filter(function (entry) { return now < entry.until && entry.until - now <= WAIT_MS; });
+        state.held = state.held.filter(function (entry) { return fresh(entry, now); });
 
         if (to) {
             const waiting = state.held;
 
             state.held = [];
-            waiting.forEach(function (entry) { hand(to, entry.message); });
+            waiting.forEach(function (entry) { if (hand(to, entry.message)) { said(entry.message, now); } });
 
             return;
         }
@@ -231,7 +239,6 @@ ACEUIAppLoader.notify = (function () {
         }
 
         state.held.push({ message: message, until: now + WAIT_MS });
-        said(message, now);
 
         if (!state.timer) { state.timer = window.setTimeout(tick, WAIT_STEP_MS); }
 

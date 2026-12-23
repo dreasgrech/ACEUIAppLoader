@@ -352,6 +352,30 @@ window.engine = {
         eq(answers[2], "cancel"); eq(modal.hides, 3, "and not a second time by the loader");
     });
 
+    add("where the game's listeners are ahead of the loader's, Escape answers the dialog and the page still hears Menu: what the loader cannot prevent there", true, async function (modal, ask, answers) {
+        // the page's own listeners as they stand when the library came in after the game's script: called before the
+        // loader's. The test browser calls a window's listeners in the order they were added, capture or not, so
+        // "ahead" is made here by sending the action to them first and to window only if they did not stop it.
+        const pageSaw = [];
+        const send = function (name) {
+            const e = { detail: name, stopped: false, stopImmediatePropagation: function () { e.stopped = true; } };
+
+            modal.onNavCancel(e);
+
+            if (!e.stopped) { pageSaw.push(name); action(name); }
+        };
+
+        ask({ message: "Two buttons", cancel: true });
+        send("cancel"); send("menu");
+        step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["cancel"]), "answered, by the game's own rule");
+        eq(JSON.stringify(pageSaw), JSON.stringify(["menu"]), "the page heard Menu before the loader could keep it: on the HUD the game pauses");
+        eq(D.isOpen(), false); eq(modal.classList.contains("visible"), false, "and nothing is left open or waiting");
+        eq(mine(200).length, 0); eq(mine(0).length, 0);
+        // and the loader's own listeners, coming after, did not take the Back a second time
+        eq(modal.gameHeardBack, 1);
+    });
+
     add("an answer from a button that is not shown follows the rule for Back: the game focuses its Cancel button, shown or not", true, async function (modal, ask, answers) {
         ask({ message: "One button" });
         modal.btnCancel.press(); step(0); await turn();
@@ -567,6 +591,35 @@ window.engine = {
         eq(D.isOpen(), true);
     });
 
+    add("a dialog whose Hide throws still answers; a button with no label element keeps the game's word and nothing fails", true, async function (modal, ask, answers) {
+        const hide = modal.Hide;
+        const before = logged("[dialog] hiding the game's dialog failed: ");
+
+        modal.Hide = function () { throw new Error("no hiding"); };
+        ask({ message: "Hide throws", cancel: true });
+        modal.btnConfirm.press();
+        step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm"])); eq(logged("[dialog] hiding the game's dialog failed: "), before + 1);
+        eq(D.isOpen(), false);
+        modal.Hide = hide; modal.Hide();
+        // Back and close() go the same way
+        modal.Hide = function () { throw new Error("no hiding"); };
+        ask({ message: "Hide throws on Back", cancel: true });
+        action("cancel"); await turn();
+        eq(answers[1], "cancel"); eq(D.isOpen(), false);
+        modal.Hide = hide; modal.Hide();
+        // a button the game built without the element its label goes in, and without the game's way of setting one
+        modal.btnConfirm.innerHTML = ""; modal.btnConfirm.setLabelText = undefined; modal.btnConfirm.setLabelId = function () { return undefined; };
+        ask({ message: "No label element", confirm: "MINE" });
+        eq(D.isOpen(), true, "opened all the same"); eq(label(modal.btnConfirm), "", "nothing to write the label into");
+        D.close(); await turn();
+        // one with the game's way but no element yet: the game's way makes the element, and the label goes in as text
+        modal.btnConfirm.setLabelText = function (text) { modal.btnConfirm.innerHTML = "<div slot=\"name\">" + text + "</div>"; };
+        modal.btnConfirm.setLabelId = function () { modal.btnConfirm.innerHTML = ""; };
+        ask({ message: "Made by the game's way", confirm: "<b>MINE</b>" });
+        eq(label(modal.btnConfirm), "<b>MINE</b>"); eq(modal.btnConfirm.querySelectorAll("b").length, 0);
+    });
+
     add("options that are not right: \"refused\", said once each, never a throw; texts are cut", true, async function (modal, ask, answers) {
         const bare = Object.create(null);
         const trap = {};
@@ -686,6 +739,44 @@ window.engine = {
         stopB();
         [undefined, null, 5, {}].forEach(function (bad) { eq(typeof D.watch(bad), "function"); });
         ok(logged("[dialog] watch needs a function") >= 1); ok(logged("[dialog] ") <= before + 2);
+        // watching under an app's name: the loader stops it with the app; the others go on
+        const mine = [], theirs = [], nobodys = [];
+        const me = ACEUIAppLoader.app("dialogapp");
+
+        eq(typeof me.dialog.watch, "function");
+        const stopMine = me.dialog.watch(function (now) { mine.push(now); });
+
+        D.watch(function (now) { theirs.push(now); }, "someoneelse");
+        const stopNobodys = D.watch(function (now) { nobodys.push(now); });
+
+        modal.gameShows(); await turn();
+        eq(mine.length, 1); eq(theirs.length, 1); eq(nobodys.length, 1);
+        eq(D.leaveOwner("dialogapp"), false, "no dialog of its own was open");
+        modal.Hide(); await turn();
+        eq(mine.length, 1, "no longer told"); eq(theirs.length, 2); eq(nobodys.length, 2);
+        stopMine();
+        modal.gameShows(); await turn();
+        eq(theirs.length, 3, "stopping one that is already gone takes nobody else's away"); eq(nobodys.length, 3);
+        // watched without a name first, and then by the handle: it is the app's now, and goes with it
+        const adopted = [];
+        const adoptedFn = function (now) { adopted.push(now); };
+
+        D.watch(adoptedFn); me.dialog.watch(adoptedFn);
+        D.leaveOwner("dialogapp");
+        modal.Hide(); await turn(); modal.gameShows(); await turn();
+        eq(adopted.length, 0, "stopped with the app"); eq(theirs.length, 5);
+        // one that has an owner keeps it, whoever asks again
+        const kept = [];
+        const keptFn = function (now) { kept.push(now); };
+
+        D.watch(keptFn, "someoneelse"); me.dialog.watch(keptFn);
+        D.leaveOwner("dialogapp");
+        modal.Hide(); await turn(); modal.gameShows(); await turn();
+        eq(kept.length, 2, "still someone else's");
+        D.leaveOwner("someoneelse"); D.leaveOwner(""); D.leaveOwner();
+        modal.Hide(); await turn();
+        eq(theirs.length, 7); eq(kept.length, 2); eq(nobodys.length, 8, "one with no owner is nobody's to sweep");
+        stopNobodys();
         // a watcher that stops another while it is told: that one is not told this time
         const order = [];
         let stopSecond = null;
@@ -725,6 +816,50 @@ window.engine = {
             D.close();
             await turn();
             eq(first.root.style.zIndex, "9100"); eq(layersOf(), "9000,8999,8999");
+            // a layer the app gave its window is the app's: it is not taken under, and not "put back" to the loader's
+            first.root.style.zIndex = "12000"; second.root.style.zIndex = "50";
+            modal.gameShows();
+            await turn();
+            eq(first.root.style.zIndex, "12000"); eq(second.root.style.zIndex, "50");
+            modal.Hide();
+            await turn();
+            eq(first.root.style.zIndex, "12000"); eq(second.root.style.zIndex, "50");
+            first.root.style.zIndex = "9100"; second.root.style.zIndex = "9100";
+            // the tint a drawer row draws over its app would stay above a dialog for good: it goes when one opens
+            // (pointing at a row starts the drawer's follow timer; the pointer leaving the row stops it. That timer is
+            // what can be seen of "a row is pointed at" on a page with no app to tint.)
+            const realSet = window.setInterval, realClear = window.clearInterval;
+            const started = [], stopped = [];
+
+            window.setInterval = function () { started.push(9900 + started.length); return started[started.length - 1]; };
+            window.clearInterval = function (id) { stopped.push(id); };
+            try {
+                R.pointAt("some-row");
+                eq(started.length, 1, "pointing at a row"); eq(stopped.length, 0);
+                modal.gameShows();
+                await turn();
+                eq(JSON.stringify(stopped), JSON.stringify(started), "a dialog opened: as if the pointer had left the row");
+                eq(R.highlighted(), null);
+                modal.Hide();
+                await turn();
+                eq(started.length, 1, "a dialog closing points at nothing");
+                // with nothing pointed at, a dialog opening has nothing to clear and clears nothing
+                modal.gameShows(); await turn(); modal.Hide(); await turn();
+                eq(stopped.length, 1); eq(started.length, 1);
+                // under a dialog no row is pointed at: a row beside the dialog can still be reached, and its tint would be above it
+                modal.gameShows(); await turn();
+                R.pointAt("another-row");
+                eq(started.length, 1, "nothing started");
+                modal.Hide(); await turn();
+                // and a dialog closing takes no tint away: only one opening does
+                R.pointAt("another-row");
+                eq(started.length, 2);
+                document.body.classList.add("spatialnav"); await turn(); document.body.classList.remove("spatialnav"); await turn();
+                eq(stopped.length, 1, "still pointed at: another class on the body is no dialog");
+            } finally {
+                R.pointAt(null);
+                window.setInterval = realSet; window.clearInterval = realClear;
+            }
         } finally {
             W.discard("layertest"); W.discard("layertest2");
         }

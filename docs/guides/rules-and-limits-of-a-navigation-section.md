@@ -23,6 +23,7 @@ Seen in the game on each of these, with a test screen. Other menu pages use the 
 ## What it cannot promise
 
 - **Back first is certain only where the loader came in with the game's `cohtml.js`**, which is the usual case. `ACEUIAppLoader.via` says `"cohtml"` then.
+- **With a mod installed that replaces that file**, the game acts on Back and Menu before your section hears them. Your screen still closes, and on the HUD the game pauses as well.
 - **An app that replaces the game's own function for actions stands in front of everything**, this included.
 - **A dialog comes first.** While any dialog is open, the game's or an app's, a section's `onCancel` is not asked.
 - **The game has already been told about the Back** before any page hears of it. On the pages tried it did nothing with that.

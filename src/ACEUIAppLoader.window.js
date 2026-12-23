@@ -440,19 +440,32 @@ ACEUIAppLoader.window = (function () {
     };
 
     const layer = function () {
-        return ACEUIAppLoader.dialog && ACEUIAppLoader.dialog.showing() ? UNDER_DIALOG_Z_INDEX : Z_INDEX;
+        const dialog = ACEUIAppLoader.dialog;
+
+        // (what is under the name may be an app's own, from before the library had it: a window is opened all the same)
+        try {
+            return dialog && typeof dialog.showing === "function" && dialog.showing() === true ? UNDER_DIALOG_Z_INDEX : Z_INDEX;
+        } catch (e) {
+            return Z_INDEX;
+        }
     };
 
-    /** Every open window takes the layer that goes with a dialog being open or not. */
+    /**
+     * Every open window takes the layer that goes with a dialog being open or not. Only a
+     * window that is at one of the loader's own two layers: a layer an app gave its window
+     * is the app's, and stays.
+     */
     const relayer = function () {
         const now = layer();
+        const was = now === Z_INDEX ? UNDER_DIALOG_Z_INDEX : Z_INDEX;
 
         Array.prototype.forEach.call(document.querySelectorAll("[" + WINDOW_ATTR + "]"), function (root) {
-            if (root.style.zIndex !== now) { root.style.zIndex = now; }
+            if (root.style.zIndex === was) { root.style.zIndex = now; }
         });
     };
 
-    if (ACEUIAppLoader.dialog) { ACEUIAppLoader.dialog.watch(relayer); }
+    // (a part of the library an app has put something of its own over is not called)
+    if (ACEUIAppLoader.dialog && typeof ACEUIAppLoader.dialog.watch === "function") { ACEUIAppLoader.dialog.watch(relayer); }
 
     const container = function () {
         const selector = ACEUIAppLoader.loader ? ACEUIAppLoader.loader.CONTAINER_SELECTOR : "";

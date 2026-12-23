@@ -34,7 +34,7 @@ check_ingame_log.py; the log should carry no "Text transformation" and no "align
 warnings (docs/building.md, Releasing).
 
 Usage:
-  python tools/release.py [--skip-tests] [--allow-dirty]
+  python tools/release.py [--skip-tests] [--allow-dirty] [--allow-tagged]
 """
 import datetime
 import hashlib
@@ -48,7 +48,7 @@ import _repos
 import build_loader as bl
 import install_app
 
-KNOWN_FLAGS = {"--skip-tests", "--allow-dirty"}
+KNOWN_FLAGS = {"--skip-tests", "--allow-dirty", "--allow-tagged"}
 
 # Inside the zip: the game's mods folder, and the loose apps root the loader reads.
 ZIP_MODS = "mods"
@@ -76,6 +76,28 @@ def dirty_files():
     if out.returncode != 0:
         raise SystemExit("git status failed: " + out.stderr.strip())
     return [line for line in out.stdout.splitlines() if line.strip()]
+
+
+def tagged(version):
+    """
+    True when git already has the tag of this version on ANOTHER commit than the one being built:
+    a release under that name has been made, and this tree is not it. The tagged commit itself may
+    be built again (tag first and build after, or build that release's zips anew). Only tags this
+    clone knows are seen: one made on GitHub and not fetched is not.
+    """
+    tag = "v" + version
+    out = subprocess.run(["git", "tag", "--list", tag], cwd=_repos.REPO, capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit("git tag failed: " + out.stderr.strip())
+    if tag not in out.stdout.split():
+        return False
+    commits = []
+    for ref in (tag + "^{commit}", "HEAD"):
+        found = subprocess.run(["git", "rev-parse", ref], cwd=_repos.REPO, capture_output=True, text=True)
+        if found.returncode != 0:
+            raise SystemExit("git rev-parse " + ref + " failed: " + found.stderr.strip())
+        commits.append(found.stdout.strip())
+    return commits[0] != commits[1]
 
 
 def release_name(version, game, alternate=False):
@@ -174,6 +196,12 @@ def main(argv):
     if dirty and "--allow-dirty" not in argv:
         raise SystemExit("the working tree is not clean; commit first (or --allow-dirty to build anyway):\n  "
                          + "\n  ".join(dirty))
+
+    # zips named after a version that is already out would pass for that release with other contents
+    if tagged(bl.read_version()) and "--allow-tagged" not in argv:
+        raise SystemExit("v%s is already tagged, on another commit than this one: raise VERSION (and src/ACEUIAppLoader.core.js, "
+                         "and date its CHANGELOG heading) before building a release, or --allow-tagged to build under that "
+                         "name all the same" % bl.read_version())
 
     # asked first: the zips are dated by the release's CHANGELOG heading, and finding it missing
     # after the suites and the first build would be several minutes too late

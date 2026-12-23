@@ -18,6 +18,7 @@
 <script src="doubles.js"></script>
 <script src="lib.js"></script>
 <script src="api-baseline.js"></script>
+<script src="api-baseline-0.29.1.js"></script>
 </head>
 <body>
 <div class="absolutecenter" id="center" style="position: relative; width: 1600px; height: 900px;"></div>
@@ -207,6 +208,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const D = A.dialog;
 
         ["open", "close", "isOpen", "available", "busy", "leaveOwner", "showing", "watch"].forEach(function (name) { eq(typeof D[name], "function", name); });
+        eq(typeof A.app("contractdialog").dialog.watch, "function", "the app handle's own watch, stopped by the loader with the app");
         eq(D.showing(), false); eq(typeof D.watch(function () { return undefined; }), "function", "watch answers the function that stops it");
         ["WATCH_MS", "MAX_TITLE", "MAX_LINE", "MAX_LINES", "MAX_LABEL"].forEach(function (name) { eq(typeof D[name], "number", name); });
         eq(D.ANSWERS.join(","), "confirm,discard,cancel,closed,taken,busy,unavailable,refused");
@@ -272,6 +274,56 @@ document.addEventListener("DOMContentLoaded", function () {
             .map(function (path) { return path + " was " + names[path] + ", is " + kind(lookup(path)); });
         ok(Object.keys(names).length >= 339, "the baseline is whole");
         eq(broken.join("; "), "", "removed or retyped since " + window.__apiBaseline.version);
+
+        // and the names of 0.29.1, the release before the one that added nav, notify, dialog and game
+        const later = window.__apiBaseline0291.names;
+        const brokenLater = Object.keys(later).filter(function (path) { return kind(lookup(path)) !== later[path]; })
+            .map(function (path) { return path + " was " + later[path] + ", is " + kind(lookup(path)); });
+
+        eq(window.__apiBaseline0291.version, "0.29.1");
+        ok(Object.keys(later).length >= 372, "the 0.29.1 baseline is whole");
+        eq(Object.keys(names).filter(function (path) { return later[path] !== names[path]; }).join("; "), "", "every 0.28.0 name is in the 0.29.1 list unchanged");
+        eq(brokenLater.join("; "), "", "removed or retyped since 0.29.1");
+    });
+
+    t("contract: an app from before nav, dialog, notify and game existed, with something of its own under one of those names, does not break the loader", function () {
+        const had = { nav: A.nav, dialog: A.dialog, notify: A.notify, game: A.game };
+        const root = document.createElement("div");
+        const entry = { name: "ownnames", info: { title: "Own names" }, status: "loaded" };
+        let attached = 0, detached = 0;
+
+        root.id = "ownnames"; root.setAttribute("data-app", "ownnames");
+        (document.querySelector(A.loader.CONTAINER_SELECTOR) || document.body).appendChild(root);
+        A.loader.apps.push(entry);
+        entry.attach = function () { attached += 1; return {}; };
+        entry.detach = function () { detached += 1; };
+        try {
+            const thrower = function () { throw new Error("mine, and it throws"); };
+
+            [{}, 5, "text", function () { return undefined; }, { leaveOwner: thrower, showing: 5, watch: 5, open: 5, show: 5 },
+                { leaveOwner: thrower, showing: thrower, watch: thrower, open: thrower, show: thrower },
+                { showing: function () { return "yes"; }, watch: function () { return 5; }, open: function () { return 5; }, show: function () { return "shown"; } }].forEach(function (own) {
+                A.nav = own; A.dialog = own; A.notify = own; A.game = own;
+                eq(A.loader.activate("ownnames"), true);
+                eq(A.loader.deactivate("ownnames"), true, "stopping an app does not fail for it");
+                eq(A.app("ownnames").notify("text"), false);
+                ok(typeof A.app("ownnames").dialog({ message: "m" }).then === "function", "still a promise");
+                ok(typeof A.app("ownnames").dialog("text").then === "function", "and for options that are not an object");
+                eq(typeof A.app("ownnames").dialog.watch(function () { return undefined; }), "function");
+
+                const win = A.window.open("ownnames-window", { title: "Own names" });
+
+                ok(win && win.root, "a window still opens"); eq(win.root.style.zIndex, "9100");
+                A.window.discard("ownnames-window");
+                A.drawer.build([]);
+                eq(A.drawer.state.panel.style.zIndex, "9000", "and the drawer is still built");
+            });
+            eq(attached, 7); eq(detached, 7);
+        } finally {
+            A.nav = had.nav; A.dialog = had.dialog; A.notify = had.notify; A.game = had.game;
+            root.remove();
+            A.loader.apps.splice(A.loader.apps.indexOf(entry), 1);
+        }
     });
 
     // ---- the behaviour ---------------------------------------------------------------------

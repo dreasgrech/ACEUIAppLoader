@@ -7,11 +7,15 @@
 - New: `ACEUIAppLoader.nav.section(owner, options)` puts an app's own screen into the game's pad and keyboard navigation: moves, Confirm, and Back to the app first.
 - New: `me.notify(text, options)` and `ACEUIAppLoader.notify.show` show a line of text in the game's own notifications.
 - New: `me.dialog(options)` and `ACEUIAppLoader.dialog.open` ask a question in the game's own dialog and return a promise of the answer.
-- New: `ACEUIAppLoader.dialog.watch(fn)` and `showing()` tell an app when any dialog opens or closes.
+- New: `me.dialog.watch(fn)` (`ACEUIAppLoader.dialog.watch`) and `dialog.showing()` tell an app when any dialog opens or closes.
 - Changed: the drawer and the loader's windows stand under an open dialog (the game's confirmations and loading screen, an app's question) instead of above it.
 - Tools: `publish_wiki.py` writes the wiki's pages for app authors from `docs/`.
 - New: `ACEUIAppLoader.persist.updateStore(key, change)` changes one key of the game's storage safely and returns a promise that is done when the game has the save.
 - Changed: `persist.writeStore` returns false, with nothing set, for a value that cannot be written out (kept, it stopped every save on the page) or that has nothing to write.
+- Changed: so `persist.writeStore(key, undefined)` no longer empties a key; write `null`.
+- Changed log lines: the line for another mod's object under the loader's name no longer always ends with "the menus have no loader"; new `[persist] <key> NOT written to the game's storage`, which `check_ingame_log.py` reports.
+- `release.py` refuses a version that is already tagged.
+- Tests hold the library to the public names of 0.29.1 as well as 0.28.0.
 - UI Capabilities Probe 0.7.0: 25 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions; and four read-only checks of the game's storage. A run in the log now ends with a line that says it has finished. On the game's other pages (menus, pause menu, Settings) it now listens for menu actions and writes them to the log, with no panel.
 - Fixed: a script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
 - The 15 s wait for an app file is counted in one-second steps with a last look at the end, so that a page that stood still (a loading screen) uses up one step of it and not the whole wait. Not measured in the game.

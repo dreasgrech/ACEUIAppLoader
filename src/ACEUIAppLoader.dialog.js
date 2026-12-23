@@ -79,7 +79,8 @@ ACEUIAppLoader.dialog = (function () {
     const MAX_LINES = 12;
     const MAX_LABEL = 30;
     const log = ACEUIAppLoader.logger("[dialog]");
-    const state = { current: null, tookBackAt: 0, said: {}, watchers: [], observing: false, wasShowing: false };
+    // watchers and owners go together: owners[i] is the app that watchers[i] belongs to, or ""
+    const state = { current: null, tookBackAt: 0, said: {}, watchers: [], owners: [], observing: false, wasShowing: false };
 
     const once = function (key, text) {
         if (state.said[key]) { return; }
@@ -154,18 +155,31 @@ ACEUIAppLoader.dialog = (function () {
      * Be told when a dialog opens or closes on this page, the game's own or the loader's:
      * `fn(true)` when one opens, `fn(false)` when it has closed. Not called for how things
      * stand now (`showing()` says). Answers a function that stops the watching.
+     *
+     * With `owner`, an app's name (the app handle's `dialog.watch` gives it), the loader stops
+     * the watching itself when it stops that app: a watcher its detach forgot would be called
+     * for the rest of the page's life, and one more with every start.
      */
-    const watch = function (fn) {
+    const watch = function (fn, owner) {
         if (typeof fn !== "function") { once("watch", "watch needs a function; got " + typeof fn); return function () { return undefined; }; }
 
-        if (state.watchers.indexOf(fn) < 0) { state.watchers.push(fn); }
+        const known = state.watchers.indexOf(fn);
+        const whose = typeof owner === "string" ? owner : "";
+
+        if (known < 0) {
+            state.watchers.push(fn);
+            state.owners.push(whose);
+        } else if (whose && !state.owners[known]) {
+            // watched before without a name, and now under one: it is that app's to be stopped with
+            state.owners[known] = whose;
+        }
 
         try { observe(); } catch (e) { once("observer", "the body could not be watched for dialogs: " + ACEUIAppLoader.errorText(e)); }
 
         return function () {
             const at = state.watchers.indexOf(fn);
 
-            if (at >= 0) { state.watchers.splice(at, 1); }
+            if (at >= 0) { state.watchers.splice(at, 1); state.owners.splice(at, 1); }
         };
     };
 
@@ -398,9 +412,18 @@ ACEUIAppLoader.dialog = (function () {
         return true;
     };
 
-    /** Close the dialog an app left open; the loader calls this when it stops one. */
+    /**
+     * Close the dialog an app left open, and stop the watching it left running; the loader
+     * calls this when it stops one. True when a dialog was closed.
+     */
     const leaveOwner = function (owner) {
-        if (!state.current || !owner || state.current.owner !== owner) { return false; }
+        if (!owner || typeof owner !== "string") { return false; }
+
+        for (let i = state.owners.length - 1; i >= 0; i--) {
+            if (state.owners[i] === owner) { state.owners.splice(i, 1); state.watchers.splice(i, 1); }
+        }
+
+        if (!state.current || state.current.owner !== owner) { return false; }
 
         return close();
     };

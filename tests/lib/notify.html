@@ -283,6 +283,49 @@ window.engine = {
         });
     });
 
+    t("a held notice counts as said from when it is shown, not from when it was given; the same again while it waits is one notice", function () {
+        play(false, function (panel) {
+            eq(N.show("slow"), true, "held");
+            eq(N.show("slow"), false, "the same while it waits: one notice, not two");
+            for (let i = 0; i < 20; i++) { step(); }
+            panel.load();
+            step();
+            eq(panel.got.length, 1, "shown 2.1 s after it was given");
+            eq(N.show("slow"), false, "the same right after it appeared is a repeat, though it was given over a second ago");
+            clock.now += 999; eq(N.show("slow"), false);
+            clock.now += 1; eq(N.show("slow"), true, "a second after it appeared");
+        });
+    });
+
+    t("a held notice the player's filter drops, or the panel throws on, when it is handed over: not counted, not said, and the rest are handed over", function () {
+        play(false, function (panel) {
+            eq(N.show("hidden when shown", { priority: "low" }), true, "held: nothing is known of the filter yet");
+            eq(N.show("thrown on"), true); eq(N.show("fine"), true);
+            panel.load();
+            panel.Config.min_priority = "UINotificationPriorityType_Maximum";
+            const real = panel.handleMessage;
+
+            panel.handleMessage = function (message) { if (message.value === "thrown on") { throw new Error("boom"); } real(message); };
+            step();
+            eq(JSON.stringify(shown(panel).map(function (m) { return m.value; })), JSON.stringify(["fine"]));
+            panel.handleMessage = real;
+            eq(N.show("hidden when shown"), true, "not a repeat: it was never shown"); eq(N.show("thrown on"), true);
+            // and only the one that was shown counted towards the limit: 1 + these 2 + 2 more
+            eq(N.show("fourth"), true); eq(N.show("fifth"), true); eq(N.show("sixth"), false);
+        });
+    });
+
+    t("held notices whose wait ran out while the timers stood still do not count as waiting", function () {
+        play(false, function (panel) {
+            [1, 2, 3, 4, 5].forEach(function (i) { eq(N.show("stuck " + i), true); });
+            eq(N.show("one too many"), false, "five are waiting");
+            clock.now += 10000;
+            panel.load();
+            eq(N.show("after the standstill"), true, "nothing is waiting any more, whatever the timer has not yet said");
+            eq(JSON.stringify(panel.got.map(function (m) { return m.value; })), JSON.stringify(["after the standstill"]), "and the stale ones are not shown late");
+        });
+    });
+
     t("a panel that becomes ready between two looks: what was held goes first, then the new notice", function () {
         play(false, function (panel) {
             eq(N.show("held one"), true); eq(N.show("held two"), true);

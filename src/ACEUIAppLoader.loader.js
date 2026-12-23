@@ -597,6 +597,25 @@ ACEUIAppLoader.loader = (function () {
      * Start an app that is loaded but not running. Returns false when there is nothing to
      * start -- no entry, no attach recorded, or it is running already.
      */
+    /**
+     * What an app made under its name in the game's navigation and dialog, taken away: the
+     * sections, an open dialog, the watching. Whatever its detach forgot or never reached: a
+     * section left behind would go on taking Back on this page, a dialog would wait for an
+     * answer nobody hears, a watcher would go on being told.
+     *
+     * Asked this carefully because these names are new: an app from before them may have put
+     * something of its own under one, and starting or stopping an app must not fail for that.
+     */
+    const sweepOwner = function (name) {
+        ["nav", "dialog"].forEach(function (part) {
+            const owner = ACEUIAppLoader[part];
+
+            if (owner && typeof owner.leaveOwner === "function") {
+                ACEUIAppLoader.safely(part + ".leaveOwner for " + name, function () { owner.leaveOwner(name); });
+            }
+        });
+    };
+
     const activate = function (name) {
         const entry = findEntry(name);
         const root = document.getElementById(name);
@@ -613,6 +632,8 @@ ACEUIAppLoader.loader = (function () {
             entry.instance = entry.attach(root);
         } catch (e) {
             root.removeAttribute(MOUNTED_ATTR);
+            // nor what it made before it threw: it is not running, and would make it all again at the next try
+            sweepOwner(name);
             throw e;
         }
 
@@ -644,11 +665,7 @@ ACEUIAppLoader.loader = (function () {
             log("app " + name + " detach threw: " + ACEUIAppLoader.errorText(e));
         }
 
-        // whatever its detach forgot or never reached: a section left behind would go on taking Back on this page
-        if (ACEUIAppLoader.nav) { ACEUIAppLoader.nav.leaveOwner(name); }
-
-        // and a dialog it left open would wait for an answer nobody hears
-        if (ACEUIAppLoader.dialog) { ACEUIAppLoader.dialog.leaveOwner(name); }
+        sweepOwner(name);
 
         entry.instance = null;
 
@@ -1119,19 +1136,19 @@ ACEUIAppLoader.loader = (function () {
         const notify = function (text, options) {
             const own = String(title);
 
-            if (!ACEUIAppLoader.notify) { return false; }
+            if (!ACEUIAppLoader.notify || typeof ACEUIAppLoader.notify.show !== "function") { return false; }
 
             try {
-                if (options === undefined || options === null) { return ACEUIAppLoader.notify.show(text, { label: own }); }
+                if (options === undefined || options === null) { return ACEUIAppLoader.notify.show(text, { label: own }) === true; }
 
                 // anything that is not an object is for the call itself to refuse and say
-                if (typeof options !== "object") { return ACEUIAppLoader.notify.show(text, options); }
+                if (typeof options !== "object") { return ACEUIAppLoader.notify.show(text, options) === true; }
 
                 return ACEUIAppLoader.notify.show(text, {
                     label: options.label === undefined || options.label === null ? own : options.label,
                     priority: options.priority,
                     ms: options.ms
-                });
+                }) === true;
             } catch (e) {
                 log("notify failed: " + ACEUIAppLoader.errorText(e));
 
@@ -1145,13 +1162,11 @@ ACEUIAppLoader.loader = (function () {
          * Always a promise, always fulfilled.
          */
         const dialog = function (options) {
-            if (!ACEUIAppLoader.dialog) { return Promise.resolve("unavailable"); }
-
-            // anything that is not an object is for the call itself to refuse and say
-            if (!options || typeof options !== "object") { return ACEUIAppLoader.dialog.open(options); }
+            if (!ACEUIAppLoader.dialog || typeof ACEUIAppLoader.dialog.open !== "function") { return Promise.resolve("unavailable"); }
 
             try {
-                return ACEUIAppLoader.dialog.open({
+                // anything that is not an object is for the call itself to refuse and say
+                const asked = !options || typeof options !== "object" ? ACEUIAppLoader.dialog.open(options) : ACEUIAppLoader.dialog.open({
                     owner: name,
                     title: options.title === undefined || options.title === null ? String(title) : options.title,
                     message: options.message,
@@ -1159,10 +1174,32 @@ ACEUIAppLoader.loader = (function () {
                     discard: options.discard,
                     cancel: options.cancel
                 });
+
+                // (what is under the name may not be the library's: then there is no dialog to speak of)
+                return asked && typeof asked.then === "function" ? asked : Promise.resolve("unavailable");
             } catch (e) {
                 log("dialog failed: " + ACEUIAppLoader.errorText(e));
 
                 return Promise.resolve("refused");
+            }
+        };
+
+        /**
+         * `me.dialog.watch(fn)`: told when any dialog opens or closes (ACEUIAppLoader.dialog.watch),
+         * under this app's name, so the loader stops it when it stops the app.
+         */
+        dialog.watch = function (fn) {
+            const part = ACEUIAppLoader.dialog;
+            const nothing = function () { return undefined; };
+
+            try {
+                const stop = part && typeof part.watch === "function" ? part.watch(fn, name) : nothing;
+
+                return typeof stop === "function" ? stop : nothing;
+            } catch (e) {
+                log("dialog.watch failed: " + ACEUIAppLoader.errorText(e));
+
+                return nothing;
             }
         };
 

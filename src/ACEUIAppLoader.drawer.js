@@ -643,9 +643,20 @@ ACEUIAppLoader.drawer = (function () {
     };
 
 
+    /** True while a dialog is open. What is under the name may be an app's own, from before the library had it: then never. */
+    const underDialog = function () {
+        const dialog = ACEUIAppLoader.dialog;
+
+        try {
+            return Boolean(dialog) && typeof dialog.showing === "function" && dialog.showing() === true;
+        } catch (e) {
+            return false;
+        }
+    };
+
     /** The layers of the drawer and of its hint and zone box: under an open dialog, or their own. */
     const layers = function () {
-        const under = ACEUIAppLoader.dialog && ACEUIAppLoader.dialog.showing();
+        const under = underDialog();
 
         return { panel: under ? UNDER_DIALOG_Z_INDEX : Z_INDEX, hint: under ? UNDER_DIALOG_HINT_Z_INDEX : HINT_Z_INDEX };
     };
@@ -656,9 +667,13 @@ ACEUIAppLoader.drawer = (function () {
         [[state.panel, now.panel], [state.hint, now.hint], [state.zoneBox, now.hint]].forEach(function (pair) {
             if (pair[0] && pair[0].style.zIndex !== pair[1]) { pair[0].style.zIndex = pair[1]; }
         });
+
+        // The tint a row draws over its app is far above the dialog's layer, and under a dialog nothing
+        // would take it away again (the pointer cannot leave a row it can no longer reach): it goes now.
+        if (now.panel === UNDER_DIALOG_Z_INDEX && highlight.pointed !== null) { pointAt(null); }
     };
 
-    if (ACEUIAppLoader.dialog) { ACEUIAppLoader.dialog.watch(relayer); }
+    if (ACEUIAppLoader.dialog && typeof ACEUIAppLoader.dialog.watch === "function") { ACEUIAppLoader.dialog.watch(relayer); }
 
     /** Pointer coordinates are whole pixels; the boundaries are not (W / 3, rem multiples), so a hair of slack at each. */
     const EDGE_EPSILON_PX = 0.001;
@@ -1090,7 +1105,10 @@ ACEUIAppLoader.drawer = (function () {
     };
 
     /** The pointer came onto `name`'s row, or left the rows (null). The follow tick runs only in between. */
-    const pointAt = function (name) {
+    const pointAt = function (asked) {
+        // under a dialog no row is pointed at: its tint would be drawn above the dialog (a row beside it can still be reached)
+        const name = asked !== null && underDialog() ? null : asked;
+
         if (name !== highlight.pointed) {
             logHighlight(highlight.pointed);
             highlight.pointed = name;

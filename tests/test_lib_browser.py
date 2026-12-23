@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import headless  # noqa: E402
 
 HARNESS = os.path.join(ROOT, "tests", "lib", "harness.html")
-MIN_CASES = 325
+MIN_CASES = 326
 # the library loading on a fresh page, twice over: after Escape and resume (localStorage full,
 # no HUD store yet) and after a game restart (localStorage empty, the HUD store arriving later);
 # module state is per page, so these cannot be played inside the one big harness
@@ -32,7 +32,7 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 37
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 35
+CONTRACT_MIN_CASES = 36
 # ACEUIAppLoader.game (asking the game and waiting for its answer) and dom.press: the request answers with a
 # promise, so its cases need a page that can wait between steps, with time in the page's own hands
 GAME = os.path.join(ROOT, "tests", "lib", "game.html")
@@ -42,10 +42,10 @@ NAV = os.path.join(ROOT, "tests", "lib", "nav.html")
 NAV_MIN_CASES = 15
 # a question in the game's own dialog
 DIALOG = os.path.join(ROOT, "tests", "lib", "dialog.html")
-DIALOG_MIN_CASES = 21
+DIALOG_MIN_CASES = 23
 # a line of text in the game's own notifications
 NOTIFY = os.path.join(ROOT, "tests", "lib", "notify.html")
-NOTIFY_MIN_CASES = 21
+NOTIFY_MIN_CASES = 24
 # the game's storage: when it is loaded, what it will keep, and persist.updateStore
 STORE = os.path.join(ROOT, "tests", "lib", "store.html")
 STORE_MIN_CASES = 11

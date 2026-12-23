@@ -30,7 +30,7 @@ A new file, though, holds nothing until the game's script gives the page its fir
 - **It sends the save before it returns**, on a storage that has loaded. A change made as the page is about to go is not left waiting.
 - **Its promise is fulfilled when the game has answered OK**, with a copy of what was written.
 
-`writeStore` refuses the same values, and returns false with nothing set.
+`writeStore` refuses the same values, and returns false with nothing set. So `writeStore(key, undefined)` no longer empties a key: write `null`.
 
 ## Returning nothing from `change`
 

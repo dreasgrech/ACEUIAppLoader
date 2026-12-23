@@ -6456,6 +6456,40 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
+        t("loader: an app whose attach throws is not left with what it made before it threw: its sections and its watching go", function () {
+            const N = ACEUIAppLoader.nav, D = ACEUIAppLoader.dialog;
+            const root = document.createElement("div");
+            const entry = { name: "threwhalfway", info: { title: "Threw halfway" }, status: "loaded" };
+            const told = [];
+            let tries = 0;
+
+            root.id = "threwhalfway"; root.setAttribute("data-app", "threwhalfway");
+            document.getElementById("center").appendChild(root);
+            ACEUIAppLoader.loader.apps.push(entry);
+            entry.attach = function () {
+                tries += 1;
+                N.section("threwhalfway", { selector: "#threwhalfway", onCancel: function () { return true; } });
+                ACEUIAppLoader.app("threwhalfway").dialog.watch(function (now) { told.push(now); });
+                throw new Error("halfway");
+            };
+            entry.detach = function () { return undefined; };
+            try {
+                [1, 2, 3].forEach(function () {
+                    let thrown = null;
+
+                    try { ACEUIAppLoader.loader.activate("threwhalfway"); } catch (e) { thrown = e; }
+                    ok(thrown && thrown.message === "halfway", "the throw is still the caller's to hear");
+                    eq(N.names().indexOf("aceuiapploader.threwhalfway"), -1, "its section is gone");
+                });
+                eq(tries, 3);
+                eq(ACEUIAppLoader.loader.deactivate("threwhalfway"), false, "it is not running");
+            } finally {
+                N.leaveOwner("threwhalfway"); D.leaveOwner("threwhalfway");
+                root.remove();
+                ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(entry), 1);
+            }
+        });
+
         t("loader: stopping an app closes the dialog it left open, and nobody else's", function () {
             const D = ACEUIAppLoader.dialog;
             const hadUi = window.ksUI;
