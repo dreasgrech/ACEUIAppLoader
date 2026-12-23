@@ -1364,7 +1364,7 @@ document.addEventListener("DOMContentLoaded", function () {
         ok(texts.indexOf("2 rem") >= 0, "the value reads with its unit: " + texts.join("|"));
         ok(texts.indexOf("none") >= 0, "the empty key uses the spec's own word");
         const win = S.open("unity");
-        eq(win.header.textContent.indexOf("App drawer settings"), 0, "the window is titled from define's layout, not the name");
+        eq(win.header.textContent.indexOf("App drawer options"), 0, "the window is titled from define's layout, not the name");
         S.close("unity");
         pane.remove();
     });
@@ -1603,7 +1603,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
         const win = document.querySelector("[data-ace-window='" + S.windowId("geary") + "']");
         ok(win, "the window is in the page");
-        ok(win.textContent.indexOf("Geary settings") >= 0, "titled after the app");
+        ok(win.textContent.indexOf("Geary options") >= 0, "titled after the app, with the word on the button that opens it");
+        ok(win.textContent.indexOf("Geary settings") < 0);
         ok(win.textContent.indexOf("On") >= 0, "with its controls");
 
         const shut = win.querySelector("[data-ace-window-close]");
@@ -3003,7 +3004,7 @@ document.addEventListener("DOMContentLoaded", function () {
             ok(body.indexOf("Bravo") >= 0 && body.indexOf("Alpha") < 0, "a redefine with the window open draws the new specs in it, once: " + body);
             S.define(name, [{ key: "b", type: "toggle", label: "Bravo", value: true }], { width: "30rem", title: "Quiet one" });
             eq(W.get(S.windowId(name)).root.style.width, "30rem", "at the new layout's width");
-            ok(W.get(S.windowId(name)).header.textContent.indexOf("Quiet one settings") === 0, "under its new title");
+            ok(W.get(S.windowId(name)).header.textContent.indexOf("Quiet one options") === 0, "under its new title");
             S.close(name); ui.stop(); root.remove(); localStorage.removeItem("acewindow." + S.windowId(name));
         });
 
@@ -5459,7 +5460,7 @@ document.addEventListener("DOMContentLoaded", function () {
             button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
             eq(S.isOpen(A), true, "it opens the settings window");
             const win = ACEUIAppLoader.window.get(S.windowId(A));
-            eq(win.header.textContent.indexOf("App drawer settings"), 0, "titled for a player, not by its store key");
+            eq(win.header.textContent.indexOf("App drawer options"), 0, "titled for a player, not by its store key");
             ok(win.body.textContent.indexOf("Edge zone") >= 0 && win.body.textContent.indexOf("2 rem") >= 0, "the zone is there, with its unit");
             // while the pane is open the zone itself is drawn, so a number becomes an area on the screen
             const m = d.metrics();

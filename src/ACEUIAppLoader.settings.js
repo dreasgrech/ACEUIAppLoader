@@ -143,6 +143,13 @@ ACEUIAppLoader.settings = (function () {
 
     /** The settings window is an ACEUIAppLoader.window; this is its id and default width (define's `width` overrides). */
     const WINDOW_ID_SUFFIX = ".settings";
+    /**
+     * What the window's title bar says after the app's title: the word on the button that opens it
+     * (OPTIONS, on the app's row in the drawer), which is also what the guides call it. It said
+     * "settings" up to 0.29.1. Only the text the player reads: the window's id, the keys its
+     * values are stored under and the `[settings]` log lines are as they were.
+     */
+    const TITLE_SUFFIX = " options";
     const WINDOW_WIDTH = "17rem";
     /** A window opened by a right-click sits this far from the app, on the side with room for it. */
     const BESIDE_GAP_REM = 0.5;
@@ -1326,7 +1333,7 @@ ACEUIAppLoader.settings = (function () {
         const width = held.layout.width || WINDOW_WIDTH;
         const spot = near ? besideSpot(near, width) : null;
         const options = {
-            title: titleFor(app) + " settings",
+            title: titleFor(app) + TITLE_SUFFIX,
             width: width,
             onClose: function () { teardown(app); },
             onRightClick: function () { return rightClickWindow(app); },
@@ -1493,7 +1500,7 @@ ACEUIAppLoader.settings = (function () {
 
             if (win) {
                 win.root.style.width = declared[app].layout.width || WINDOW_WIDTH;
-                win.setTitle(titleFor(app) + " settings");
+                win.setTitle(titleFor(app) + TITLE_SUFFIX);
                 clear(win.body);
                 render(app, win.body);
             }
