@@ -39,7 +39,7 @@ import unittest
 import headless
 
 APP_FILE = "app.json"
-KNOWN_KEYS = {"name", "version", "title", "pages", "scripts", "styles", "files", "root", "developer", "show"}
+KNOWN_KEYS = {"name", "version", "title", "author", "pages", "scripts", "styles", "files", "root", "developer", "show"}
 STOCK_FILES = ("hud.html", "cohtml.js", "components.js")
 LEGACY = ("VERSION", os.path.join("tools", "install.py"))
 LIBRARY_OWNED = ("requestAnimationFrame", "cancelAnimationFrame", "localStorage", "window.HUD", "getBoundingClientRect", "JSON.stringify")

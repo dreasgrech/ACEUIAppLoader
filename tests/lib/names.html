@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACEUIAppLoader.names: telling the player when a different app has taken over a name</title>
+<!-- The game's storage and its notifications are stood in for here by the two calls the part makes of each
+     (persist.readStore / writeStore, notify.show), swapped for the length of a case. Both were tried in the game
+     for what they are: the storage with the drawer's switches, the notifications on 2026-12-21. -->
+<style>
+    body { margin: 0; background: #222; color: #ddd; font: 12px monospace; }
+    #results { white-space: pre; }
+</style>
+<script src="doubles.js"></script>
+<script src="lib.js"></script>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const N = ACEUIAppLoader.names;
+    const app = function (name, title, author, extra) {
+        const info = { title: title };
+
+        if (author !== undefined) { info.author = author; }
+
+        return Object.assign({ name: name, status: "loaded", info: info }, extra || {});
+    };
+    const empty = function () { return { v: 1, apps: {} }; };
+    const logged = function (text) { return window.__log.filter(function (line) { return line.indexOf(text) >= 0; }).length; };
+
+    /** The storage and the notifications for the length of `body(io)`: io.stored is what the storage holds, io.writes what was written, io.shown what was shown; io.shows says whether a notification can be shown. */
+    const withIo = function (stored, body) {
+        const persist = ACEUIAppLoader.persist, notify = ACEUIAppLoader.notify, loader = ACEUIAppLoader.loader;
+        const had = { read: persist.readStore, write: persist.writeStore, show: notify.show, available: notify.available, packs: loader.packs, timeout: window.setTimeout };
+        const io = { stored: stored, writes: [], shown: [], shows: true, panel: true, reads: 0, timers: [] };
+
+        // the page outliving the wait for its notification panel: what was set for then runs now
+        io.later = function () {
+            let rounds = 0;
+
+            while (io.timers.length && rounds < 100) { rounds += 1; io.timers.splice(0).forEach(function (timer) { timer.fn(); }); }
+        };
+        /** One round only: the timers that are set now, not the ones they set. */
+        io.step = function () { io.timers.splice(0).forEach(function (timer) { timer.fn(); }); };
+        notify.available = function () { return io.panel; };
+        window.setTimeout = function (fn, ms) { io.timers.push({ fn: fn, ms: ms }); return 9000 + io.timers.length; };
+
+        persist.readStore = function (key) { io.reads += 1; return key === N.STORE_KEY ? io.stored : null; };
+        persist.writeStore = function (key, value) { io.writes.push(JSON.parse(JSON.stringify(value))); io.stored = JSON.parse(JSON.stringify(value)); return true; };
+        notify.show = function (text, options) { if (io.shows) { io.shown.push((options && options.label) + ": " + text); } return io.shows; };
+        try { body(io); } finally { persist.readStore = had.read; persist.writeStore = had.write; notify.show = had.show; notify.available = had.available; window.setTimeout = had.timeout; }
+    };
+
+    t("names: what the part offers", function () {
+        eq(Object.keys(N).sort().join(","), "FORM,MAX_AUTHOR,MAX_KEPT,STORE_KEY,TELL_TRIES,TELL_TRY_MS,TOLD_AFTER_MS,check,hintOf,identity,recordOf,replaced,run");
+        eq(N.STORE_KEY, "aceuiapploader.names"); eq(N.FORM, 1); eq(N.MAX_KEPT, 300); eq(N.MAX_AUTHOR, 60);
+        eq(N.replaced("nobody"), null); eq(N.hintOf("nobody"), ""); eq(N.replaced(), null); eq(N.hintOf(null), "");
+    });
+
+    t("names: who an app is: its title, its own author, or its pack's where it names none", function () {
+        const packs = [null, { name: "odd", listed: "x", author: "Nobody" }, { name: "quiet", listed: ["rm-laps"] },
+            { name: "ringmate", title: "RingMate", author: "  Ring   Maker ", listed: ["RM-Laps", "rm-tyres"] }, { name: "late", author: "Late", listed: ["rm-laps"] }];
+
+        eq(JSON.stringify(N.identity(app("timer", "Lap Timer", "Alice"))), "{\"title\":\"Lap Timer\",\"author\":\"Alice\"}");
+        eq(N.identity(app("timer", "  Lap \n Timer  ", " Alice  B. ")).title, "Lap Timer", "one space where there were several, none at the ends");
+        eq(N.identity(app("timer", "Lap Timer", " Alice  B. ")).author, "Alice B.");
+        eq(N.identity(app("timer", "", "Alice")).title, "timer", "an app with no title goes by its name");
+        eq(N.identity(app("timer", 7)).title, "timer");
+        eq(N.identity(app("timer", "T")).author, "", "no author is no author");
+        [7, null, true, ["Alice"], { name: "Alice" }, ""].forEach(function (bad) { eq(N.identity(app("timer", "T", bad)).author, "", "an author that is not a line of text: " + JSON.stringify(bad)); });
+        eq(N.identity(app("timer", "T", new Array(200).join("x"))).author.length, N.MAX_AUTHOR, "a long one is cut");
+        eq(N.identity(app("rm-laps", "Laps"), packs).author, "Ring Maker", "the first pack that lists it and names one, whatever the case of the name");
+        eq(N.identity(app("rm-laps", "Laps", "Own"), packs).author, "Own", "its own comes first");
+        eq(N.identity(app("solo", "Solo"), packs).author, "", "a pack that does not list it says nothing of it");
+        eq(N.identity(app("rm-laps", "Laps"), "nonsense").author, "");
+        eq(N.identity({ name: "bare" }).title, "bare"); eq(N.identity(null).author, "");
+    });
+
+    t("names: every row of the table, held against what is remembered", function () {
+        const run = function (was, now) {
+            const record = empty();
+
+            if (was) { record.apps.timer = was; }
+
+            return N.check([now], null, record);
+        };
+        let got = run(null, app("Timer", "Lap Timer", "Alice"));
+
+        eq(JSON.stringify(got.record.apps), "{\"timer\":{\"t\":\"Lap Timer\",\"a\":\"Alice\"}}", "nothing remembered: remembered, under the name without regard to case");
+        eq(got.changed, true); eq(got.logs.length, 0); eq(got.untold.length, 0);
+
+        got = run({ t: "Lap Timer", a: "Alice" }, app("timer", "Lap Timer", " alice "));
+        eq(got.changed, false, "the same author, however it is written"); eq(got.untold.length, 0);
+
+        got = run({ t: "Lap Timer", a: "Alice" }, app("timer", "Lap Timer 2", "Bob"));
+        eq(JSON.stringify(got.record.apps.timer), "{\"t\":\"Lap Timer 2\",\"a\":\"Bob\",\"was\":{\"t\":\"Lap Timer\",\"a\":\"Alice\"},\"told\":false}", "another author: replaced");
+        eq(got.untold.join(","), "timer"); eq(got.changed, true);
+        eq(got.logs.join("|"), "timer: \"Lap Timer 2\" by Bob has replaced \"Lap Timer\" by Alice. It runs with what the other one saved");
+
+        got = run({ t: "Lap Timer", a: "Alice" }, app("timer", "lap  timer"));
+        eq(got.changed, false, "the author gone, the title the same: an older version of itself");
+        eq(got.record.apps.timer.a, "Alice", "and the author it had stays remembered"); eq(got.untold.length, 0);
+
+        got = run({ t: "Lap Timer", a: "Alice" }, app("timer", "Race Telemetry"));
+        eq(JSON.stringify(got.record.apps.timer), "{\"t\":\"Race Telemetry\",\"a\":\"\",\"was\":{\"t\":\"Lap Timer\",\"a\":\"Alice\"},\"told\":false}", "the author gone and another title: replaced");
+        eq(got.untold.join(","), "timer");
+        eq(got.logs[0], "timer: \"Race Telemetry\" has replaced \"Lap Timer\" by Alice. It runs with what the other one saved");
+
+        got = run({ t: "Lap Timer", a: "" }, app("timer", "Something Else", "Bob"));
+        eq(JSON.stringify(got.record.apps.timer), "{\"t\":\"Something Else\",\"a\":\"Bob\"}", "an author where there was none: learnt, whatever the title");
+        eq(got.untold.length, 0); eq(got.logs.length, 0);
+
+        got = run({ t: "Lap Timer", a: "" }, app("timer", "Race Telemetry"));
+        eq(JSON.stringify(got.record.apps.timer), "{\"t\":\"Race Telemetry\",\"a\":\"\",\"was\":{\"t\":\"Lap Timer\",\"a\":\"\"},\"told\":true,\"soft\":true}", "no author either time, another title: kept for the tab, and nobody is notified");
+        eq(got.untold.length, 0);
+        ok(got.logs[0].indexOf("timer: the title was \"Lap Timer\" and is now \"Race Telemetry\", and neither names an author") === 0, got.logs[0]);
+
+        got = run({ t: "Lap Timer", a: "" }, app("timer", "LAP TIMER"));
+        eq(got.record.apps.timer.t, "LAP TIMER", "the same title written another way: the same app, kept as it is written now"); eq(got.changed, true); eq(got.logs.length, 0);
+    });
+
+    t("names: what was replaced stays known; an author that is kept still catches the next one; a name twice on a page counts once", function () {
+        // Alice, then an older Alice without the line, then Bob: Bob has replaced Alice
+        let record = N.check([app("timer", "Lap Timer", "Alice")], null, empty()).record;
+
+        record = N.check([app("timer", "Lap Timer")], null, record).record;
+
+        let got = N.check([app("timer", "Lap Timer", "Bob")], null, record);
+
+        eq(JSON.stringify(got.record.apps.timer.was), "{\"t\":\"Lap Timer\",\"a\":\"Alice\"}");
+        eq(got.untold.join(","), "timer");
+
+        // told of, then seen again unchanged: nothing more to tell, and what it replaced is still there
+        got.record.apps.timer.told = true;
+        got = N.check([app("timer", "Lap Timer", "Bob")], null, got.record);
+        eq(got.changed, false); eq(got.untold.length, 0); eq(got.record.apps.timer.was.a, "Alice");
+
+        // not told yet (no page could show it) and seen again: still to be told
+        got.record.apps.timer.told = false;
+        eq(N.check([app("timer", "Lap Timer", "Bob")], null, got.record).untold.join(","), "timer");
+        // but not of an app that is not on this page
+        eq(N.check([app("other", "Other")], null, got.record).untold.length, 0);
+
+        // a renamed app that then names an author: what it was before is kept
+        record = N.check([app("tel", "New Name")], null, { v: 1, apps: { tel: { t: "Old Name", a: "" } } }).record;
+        got = N.check([app("tel", "New Name", "Carol")], null, record);
+        eq(JSON.stringify(got.record.apps.tel), "{\"t\":\"New Name\",\"a\":\"Carol\",\"was\":{\"t\":\"Old Name\",\"a\":\"\"},\"told\":true,\"soft\":true}");
+
+        // the same name twice in one list (it cannot be, and is not relied on): the first counts
+        got = N.check([app("dup", "One", "Alice"), app("DUP", "Two", "Bob")], null, empty());
+        eq(JSON.stringify(got.record.apps), "{\"dup\":{\"t\":\"One\",\"a\":\"Alice\"}}"); eq(got.untold.length, 0);
+
+        // an app whose app.json could not be read says nothing, and nothing in the list can make it throw
+        got = N.check([null, 7, {}, { name: 5, info: {} }, { name: "broken", status: "invalid", info: null }, app("fine", "Fine")], null, empty());
+        eq(Object.keys(got.record.apps).join(","), "fine");
+        eq(N.check("nonsense", null, empty()).changed, false);
+
+        // the pack's author counts as the app's own
+        got = N.check([app("rm-laps", "Laps")], [{ name: "ringmate", author: "Other Maker", listed: ["rm-laps"] }], { v: 1, apps: { "rm-laps": { t: "Laps", a: "Ring Maker" } } });
+        eq(got.untold.join(","), "rm-laps");
+    });
+
+    t("names: what is found in the storage is trusted for nothing; a record in a later form is left alone", function () {
+        [undefined, null, 7, "x", [], { v: 1 }, { v: 1, apps: 5 }, { apps: [] }, { v: "2", apps: {} }].forEach(function (raw) {
+            eq(JSON.stringify(N.recordOf(raw)), "{\"v\":1,\"apps\":{}}", "no record: " + JSON.stringify(raw));
+        });
+        eq(N.recordOf({ v: 2, apps: {} }), null, "a later form"); eq(N.recordOf({ v: 1.5, apps: {} }), null);
+        eq(JSON.stringify(N.recordOf({ v: 0, apps: { a: { t: "A", a: "x" } } })), "{\"v\":1,\"apps\":{\"a\":{\"t\":\"A\",\"a\":\"x\"}}}", "an earlier one is read");
+        eq(JSON.stringify(N.recordOf({ v: 1, extra: true, apps: {
+            good: { t: " Good  one ", a: 5, more: "ignored" },
+            Upper: { t: "not under a name as it is compared" },
+            bad1: null, bad2: "x", bad3: { a: "no title" }, bad4: { t: 9 },
+            was1: { t: "Now", a: "B", was: { t: "Then", a: "A" }, told: "yes" },
+            was2: { t: "Now", a: "", was: { t: "Then" }, told: true, soft: true },
+            was3: { t: "Now", a: "B", was: "nonsense", told: false }
+        } }).apps), JSON.stringify({
+            good: { t: "Good one", a: "" },
+            was1: { t: "Now", a: "B", was: { t: "Then", a: "A" }, told: false },
+            was2: { t: "Now", a: "", was: { t: "Then", a: "" }, told: true, soft: true },
+            was3: { t: "Now", a: "B" }
+        }));
+    });
+
+    t("names: no more names are kept than MAX_KEPT, and the ones not installed now go first, the oldest first", function () {
+        const record = empty();
+        let i;
+
+        // the one that is installed is the oldest in the record: it stays all the same
+        record.apps.here = { t: "Here", a: "A" };
+
+        for (i = 0; i < N.MAX_KEPT + 5; i += 1) { record.apps["old" + i] = { t: "Old " + i, a: "" }; }
+
+        const got = N.check([app("here", "Here", "A"), app("fresh", "Fresh")], null, record);
+        const keys = Object.keys(got.record.apps);
+
+        eq(keys.length, N.MAX_KEPT); eq(got.changed, true);
+        ok(keys.indexOf("here") >= 0 && keys.indexOf("fresh") >= 0, "the ones on this page stay");
+        eq(keys.indexOf("old0"), -1, "the oldest went"); eq(keys.indexOf("old6"), -1); ok(keys.indexOf("old7") >= 0, "and no more than had to");
+        eq(Object.keys(record.apps).length, N.MAX_KEPT + 6, "the record that was given is not changed");
+    });
+
+    t("names.run: the player is told once, on a page that can show it; the record is written only when something changed", function () {
+        withIo({ v: 1, apps: { timer: { t: "Lap Timer", a: "Alice" }, calm: { t: "Calm", a: "" } } }, function (io) {
+            const list = [app("timer", "Lap Timer", "Bob"), app("calm", "Calm")];
+            const before = logged("[names] timer: \"Lap Timer\" by Bob has replaced \"Lap Timer\" by Alice");
+
+            // a page with no notification panel (the intro page): remembered, logged, nothing handed over, and still to be told
+            io.panel = false;
+            N.run(list); io.later();
+            eq(io.shown.length, 0); eq(io.writes.length, 1); eq(io.stored.apps.timer.told, false);
+            eq(logged("[names] timer: \"Lap Timer\" by Bob has replaced \"Lap Timer\" by Alice"), before + 1);
+            eq(JSON.stringify(N.replaced("TIMER")), "{\"title\":\"Lap Timer\",\"author\":\"Alice\",\"certain\":true}");
+            eq(N.hintOf("timer"), "replaced \"Lap Timer\" by Alice"); eq(N.replaced("calm"), null);
+
+            // a page that has one, but which the player leaves at once: handed over, and not counted as told
+            io.panel = true;
+            N.run(list);
+            eq(io.shown.join("|"), "UI APPS: \"Lap Timer\" by Bob has replaced \"Lap Timer\" by Alice. Saved options may not fit.");
+            eq(io.timers.length, 1); eq(io.timers[0].ms, N.TOLD_AFTER_MS); ok(N.TOLD_AFTER_MS > ACEUIAppLoader.notify.WAIT_MS, "longer than a notification is held for a panel");
+            eq(io.writes.length, 1); eq(io.stored.apps.timer.told, false);
+            io.timers.length = 0;
+
+            // a panel that takes nothing (the player's five in five seconds are used up): not told
+            io.shows = false;
+            N.run(list); io.later();
+            eq(io.stored.apps.timer.told, false); eq(io.writes.length, 1);
+
+            // the next page shows it and stays: told, and that is written
+            io.shows = true; io.shown.length = 0;
+            N.run(list);
+            eq(io.shown.length, 1);
+            io.later();
+            eq(io.writes.length, 2); eq(io.stored.apps.timer.told, true);
+            eq(logged("[names] the player was told of timer on") > 0, true);
+            eq(logged("[names] timer: \"Lap Timer\" by Bob has replaced \"Lap Timer\" by Alice"), before + 1, "the log says it when it happens, not on every page");
+
+            // and from then on nothing is shown and nothing is written
+            N.run(list); N.run(list); io.later();
+            eq(io.shown.length, 1); eq(io.writes.length, 2);
+            eq(N.hintOf("timer"), "replaced \"Lap Timer\" by Alice", "what it replaced stays on its line of the tab");
+            ok(ACEUIAppLoader.uiapps.hintOf(list[0], "on").indexOf("\u2014 replaced \"Lap Timer\" by Alice") > 0, "which says so: " + ACEUIAppLoader.uiapps.hintOf(list[0], "on"));
+            eq(ACEUIAppLoader.uiapps.hintOf(list[1], "on").indexOf("\u2014"), -1, "and nothing for an app that replaced nothing");
+        });
+
+        // a first run on an install that has apps already: everything remembered in one write, nothing said
+        withIo(undefined, function (io) {
+            N.run([app("a", "A"), app("b", "B", "Bob")]);
+            eq(io.writes.length, 1); eq(io.shown.length, 0); eq(Object.keys(io.stored.apps).join(","), "a,b");
+        });
+
+        // two apps with no author: the tab and the log, no notification
+        withIo({ v: 1, apps: { tel: { t: "ACE UI Telemetry", a: "" } } }, function (io) {
+            N.run([app("tel", "Race Telemetry")]);
+            eq(io.shown.length, 0); eq(io.writes.length, 1);
+            eq(JSON.stringify(N.replaced("tel")), "{\"title\":\"ACE UI Telemetry\",\"author\":\"\",\"certain\":false}");
+            eq(N.hintOf("tel"), "was \"ACE UI Telemetry\"");
+        });
+    });
+
+    t("names.run: the panel is looked for again until it is ready; what is kept reads back as itself, so nothing is written twice", function () {
+        withIo({ v: 1, apps: { timer: { t: "Lap Timer", a: "Alice" } } }, function (io) {
+            const list = [app("timer", "Lap Timer", "Bob")];
+
+            // the page's panel is not ready when the apps have loaded, and is two looks later
+            io.panel = false;
+            N.run(list);
+            eq(io.shown.length, 0); eq(io.timers.length, 1); eq(io.timers[0].ms, N.TELL_TRY_MS);
+            io.step(); eq(io.shown.length, 0); eq(io.timers.length, 1);
+            io.panel = true;
+            io.step();
+            eq(io.shown.length, 1, "shown as soon as the panel is there");
+            eq(io.timers.length, 1); eq(io.timers[0].ms, N.TOLD_AFTER_MS);
+            io.step();
+            eq(io.stored.apps.timer.told, true);
+        });
+
+        // a panel that never comes: looked for TELL_TRIES times and no more
+        withIo({ v: 1, apps: { timer: { t: "Lap Timer", a: "Alice" } } }, function (io) {
+            let looks = 0;
+
+            io.panel = false;
+            N.run([app("timer", "Lap Timer", "Bob")]);
+            while (io.timers.length && looks < 1000) { looks += 1; io.step(); }
+            eq(looks, N.TELL_TRIES - 1, "and then it is the next page's to tell"); eq(io.stored.apps.timer.told, false);
+        });
+
+        // nothing to tell: the panel is not looked for at all
+        withIo({ v: 1, apps: {} }, function (io) { io.panel = false; N.run([app("calm", "Calm")]); eq(io.timers.length, 0); });
+
+        // a title cut in the middle of a space, a name longer than a title may be, names that are words of the language's own
+        withIo(undefined, function (io) {
+            const long = new Array(8).join("0123456789") + "123456789 tail that is cut off";
+            const list = [app("spacey", long, "Alice"), app(new Array(20).join("longname"), ""), app("constructor", "C", "Alice"), app("__proto__", "P"), app("toString", "T")];
+
+            N.run(list);
+            eq(io.writes.length, 1);
+            eq(Object.keys(io.stored.apps).sort().join(","), ["__proto__", "constructor", new Array(20).join("longname"), "spacey", "tostring"].sort().join(","), "every one is remembered, whatever it is called");
+            eq(io.stored.apps.spacey.t.length, 79, "cut at the space, and the space not kept");
+            N.run(list); N.run(list);
+            eq(io.writes.length, 1, "seen again: nothing is written, nothing is said");
+            eq(logged("longnamelongname") , 0);
+            eq(N.replaced("constructor"), null); eq(N.replaced("__proto__"), null); eq(N.replaced("hasOwnProperty"), null);
+
+            // and one of them replaced is seen like any other
+            N.run([app("constructor", "C2", "Bob")]);
+            eq(JSON.stringify(N.replaced("constructor")), "{\"title\":\"C\",\"author\":\"Alice\",\"certain\":true}");
+        });
+
+        // a record with a key of the language's own in it, from anywhere: no app that is not installed is told of
+        withIo(JSON.parse("{\"v\":1,\"apps\":{\"constructor\":{\"t\":\"New\",\"a\":\"B\",\"was\":{\"t\":\"Old\",\"a\":\"A\"},\"told\":false},\"__proto__\":{\"t\":\"X\",\"a\":\"\"}}}"), function (io) {
+            N.run([app("calm", "Calm")]); io.later();
+            eq(io.shown.length, 0);
+        });
+    });
+
+    t("names: a replacement not yet told of is not lost to a newer one; an app that comes back has replaced nothing", function () {
+        const start = function () { return { v: 1, apps: { tel: { t: "Telemetry", a: "Alice" } } }; };
+
+        // Alice's, then one with no author and another title (not told yet), then that one renamed
+        let got = N.check([app("tel", "Race Data")], null, start());
+
+        eq(got.untold.join(","), "tel");
+        got = N.check([app("tel", "Race Data 2")], null, got.record);
+        eq(JSON.stringify(got.record.apps.tel), "{\"t\":\"Race Data 2\",\"a\":\"\",\"was\":{\"t\":\"Telemetry\",\"a\":\"Alice\"},\"told\":false}", "still Alice's that was replaced, and still to be told");
+        eq(got.untold.join(","), "tel");
+
+        // ... or replaced again by a third, before anybody was told
+        got = N.check([app("tel", "Bob's", "Bob")], null, N.check([app("tel", "Race Data")], null, start()).record);
+        eq(JSON.stringify(got.record.apps.tel.was), "{\"t\":\"Telemetry\",\"a\":\"Alice\"}");
+        eq(got.record.apps.tel.told, false);
+
+        // once told, a newer replacement is of the app that was there last
+        got = N.check([app("tel", "Race Data")], null, start());
+        got.record.apps.tel.told = true;
+        got = N.check([app("tel", "Bob's", "Bob")], null, got.record);
+        eq(JSON.stringify(got.record.apps.tel), "{\"t\":\"Bob's\",\"a\":\"Bob\",\"was\":{\"t\":\"Telemetry\",\"a\":\"Alice\"},\"told\":true}", "an author where there was none is the app that is there, learnt of: what it replaced is still so, and nobody is told twice");
+        eq(got.untold.length, 0);
+
+        // Alice's, replaced by a nameless one, and then Alice's again: nothing has replaced anything
+        got = N.check([app("tel", "Race Data")], null, start());
+        got = N.check([app("tel", "Telemetry", "alice")], null, got.record);
+        eq(JSON.stringify(got.record.apps.tel), "{\"t\":\"Telemetry\",\"a\":\"alice\"}");
+        eq(got.untold.length, 0);
+
+        // Alice's, Bob's, and Alice's again before anybody was told of Bob's: nothing to tell
+        got = N.check([app("tel", "Bob's", "Bob")], null, start());
+        got = N.check([app("tel", "Telemetry", "Alice")], null, got.record);
+        eq(JSON.stringify(got.record.apps.tel), "{\"t\":\"Telemetry\",\"a\":\"Alice\"}"); eq(got.untold.length, 0);
+
+        // Alice's, Bob's (and the player told), Alice's: Alice's has replaced Bob's
+        got = N.check([app("tel", "Bob's", "Bob")], null, start());
+        got.record.apps.tel.told = true;
+        got = N.check([app("tel", "Telemetry", "Alice")], null, got.record);
+        eq(JSON.stringify(got.record.apps.tel.was), "{\"t\":\"Bob's\",\"a\":\"Bob\"}"); eq(got.untold.join(","), "tel");
+    });
+
+    t("names.run: many at once are one notification; a long one fits; a record in a later form is neither compared nor written", function () {
+        const stored = { v: 1, apps: {} };
+        const list = [];
+
+        ["a", "b", "c"].forEach(function (name) { stored.apps[name] = { t: "Old " + name, a: "Alice" }; list.push(app(name, "New " + name, "Bob")); });
+        withIo(stored, function (io) {
+            N.run(list);
+            eq(io.shown.join("|"), "UI APPS: 3 apps have replaced others of the same name. See Settings > Gameplay > UI APPS.");
+            io.later();
+            eq(["a", "b", "c"].map(function (name) { return io.stored.apps[name].told; }).join(","), "true,true,true");
+        });
+
+        withIo({ v: 1, apps: { a: stored.apps.a, b: stored.apps.b } }, function (io) {
+            N.run(list.slice(0, 2));
+            eq(io.shown.length, 2, "two are told of one by one");
+        });
+
+        withIo({ v: 1, apps: { long: { t: new Array(9).join("An old title "), a: new Array(9).join("Somebody ") } } }, function (io) {
+            N.run([app("long", new Array(9).join("A new title "), new Array(9).join("Another "))]);
+            eq(io.shown.length, 1);
+            ok(io.shown[0].length - "UI APPS: ".length <= 120, "no longer than the game shows on one line: " + io.shown[0].length);
+            ok(io.shown[0].indexOf("\u2026") > 0, "cut where it had to be");
+        });
+
+        withIo({ v: 2, apps: { timer: { t: "Lap Timer", a: "Alice" } }, somethingNew: true }, function (io) {
+            const before = logged("the record of names is in a later form");
+
+            N.run([app("timer", "Lap Timer", "Bob")]);
+            eq(io.writes.length, 0, "left as it is"); eq(io.shown.length, 0);
+            eq(logged("the record of names is in a later form"), before + 1);
+        });
+
+        // a notification part that is not there, or one that throws: the loader's own guard is around the whole
+        withIo({ v: 1, apps: { timer: { t: "Lap Timer", a: "Alice" } } }, function (io) {
+            const had = ACEUIAppLoader.notify;
+
+            ACEUIAppLoader.notify = undefined;
+            try { N.run([app("timer", "Lap Timer", "Bob")]); io.later(); } finally { ACEUIAppLoader.notify = had; }
+            eq(io.stored.apps.timer.told, false, "still to be told");
+
+            // the storage changed under the wait (another app arrived under the name meanwhile): only what is still so is noted
+            N.run([app("timer", "Lap Timer", "Bob")]);
+            io.stored = { v: 1, apps: { timer: { t: "Lap Timer", a: "Bob" } } };
+            io.writes.length = 0;
+            io.later();
+            eq(io.writes.length, 0, "nothing to note any more");
+        });
+    });
+
+    H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+}());
+</script>
+</body>
+</html>

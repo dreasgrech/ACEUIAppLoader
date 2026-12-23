@@ -95,6 +95,7 @@ A name that breaks a rule is left out, with a line in the log. The rest of the p
 
 - **Uninstalling means deleting the folders.** A pack loads any listed app whose folder is still there.
 - **Only `apps` and `title` are read** in a pack file. Other keys are ignored, and may get a meaning later.
+- **From loader 0.31.0 (not released yet), `author` is read too.** It counts for every listed app that names no author of its own. See [When an app takes over a name](when-an-app-takes-over-a-name.md).
 - **`apps` must be a list.** Anything else, and the folder is an app as before; the log says so.
 - **Read the packs found** from `ACEUIAppLoader.loader.packs`, and an app's pack from its entry's `pack`.
 

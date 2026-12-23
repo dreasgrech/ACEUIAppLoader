@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `nav.section`: `takeOver: true` keeps the game from acting on any menu control while the app's screen shows; Back and Menu still reach the game unless the app takes them. New `onAction`, `takenOver()`, `nav.takingOver()`.
+- `app.json`: optional `author` (also in a pack's file, for its apps). The loader remembers who each name belonged to and tells the player once, with a notification and on the UI APPS tab, when a different author's app arrives under it. New `ACEUIAppLoader.names`.
 - UI APPS tab: a pack's apps stand together under the pack's title.
 - `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
 - Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.

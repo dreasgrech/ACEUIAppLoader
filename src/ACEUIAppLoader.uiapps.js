@@ -127,7 +127,11 @@ ACEUIAppLoader.uiapps = (function () {
             ? (place ? SWITCH_HINTS.on + ": runs " + whereText(info) : SWITCH_HINTS.off)
             : PLACE_HINTS[place];
 
-        return what + (info.version ? "  (version " + info.version + ")" : "");
+        // what it took the place of, where the loader saw a different app arrive under the same name (ACEUIAppLoader.names)
+        const names = ACEUIAppLoader.names;
+        const was = names && typeof names.hintOf === "function" ? names.hintOf(entry.name) : "";
+
+        return what + (info.version ? "  (version " + info.version + ")" : "") + (was ? "  \u2014 " + was : "");
     };
 
     const isDeveloperApp = function (entry) {

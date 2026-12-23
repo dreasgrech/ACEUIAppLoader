@@ -65,13 +65,15 @@ class LibrarySourceTests(unittest.TestCase):
         self.assertEqual(sorted(n for n in os.listdir(SRC) if n.endswith(".js")), sorted(build_loader.LIB_ORDER))
         self.assertEqual(build_loader.LIB_ORDER[0], "ACEUIAppLoader.core.js", "core defines the namespace")
         self.assertEqual(build_loader.LIB_ORDER[1], "ACEUIAppLoader.console.js", "console hook must run before the stock bundle")
-        self.assertEqual(build_loader.LIB_ORDER[-5], "ACEUIAppLoader.loader.js", "loader starts apps")
+        self.assertEqual(build_loader.LIB_ORDER[-6], "ACEUIAppLoader.loader.js", "loader starts apps")
         # the drawer registers an ACEUIAppLoader.ready callback, so it must load after the loader
-        self.assertEqual(build_loader.LIB_ORDER[-4], "ACEUIAppLoader.drawer.js", "drawer needs ready()")
+        self.assertEqual(build_loader.LIB_ORDER[-5], "ACEUIAppLoader.drawer.js", "drawer needs ready()")
         # settings registers its pane with the drawer, so it loads after it
         # settings opens its pane as an ACEUIAppLoader.window, so windows load before it
-        self.assertEqual(build_loader.LIB_ORDER[-3], "ACEUIAppLoader.window.js", "settings builds on window")
-        self.assertEqual(build_loader.LIB_ORDER[-2], "ACEUIAppLoader.settings.js", "settings needs the drawer")
+        self.assertEqual(build_loader.LIB_ORDER[-4], "ACEUIAppLoader.window.js", "settings builds on window")
+        self.assertEqual(build_loader.LIB_ORDER[-3], "ACEUIAppLoader.settings.js", "settings needs the drawer")
+        # names registers a ready() callback and tells the player through notify: after the loader, before the tab that shows its hints
+        self.assertEqual(build_loader.LIB_ORDER[-2], "ACEUIAppLoader.names.js", "names needs ready() and comes before uiapps")
         # the UI APPS section lists the drawer's switches and registers a ready() callback
         self.assertEqual(build_loader.LIB_ORDER[-1], "ACEUIAppLoader.uiapps.js", "uiapps needs the drawer and the loader")
 

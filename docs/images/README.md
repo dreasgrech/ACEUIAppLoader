@@ -72,5 +72,6 @@ Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG
 | `dialog-message.jpg`, `dialog-question.jpg`, `dialog-three-choices.jpg`, `dialog-several-lines.jpg`, `dialog-games-words.jpg` | Kinds of dialog, Asking in a dialog | One dialog each, cut from HUD screenshots of a showcase app titled "My App" that ran the page's code. |
 | `notification-plain.jpg`, `notification-label.jpg`, `notification-no-label.jpg`, `notification-three.jpg` | Kinds of notification | One notification each, from the same showcase app. |
 | `dialog.jpg`, `notification.jpg` | the 0.30.0 release notes | The first pictures of a dialog and of notifications; the release notes link them. |
+| `name-notice.jpg` | When an app takes over a name | The notification, cut from a main-menu screenshot of two test apps sharing the folder `nametest` (2026-12-23). |
 | `row-highlight.jpg` | Highlighting your app from the drawer | A drawer row pointed at and its app tinted red, cut from a HUD screenshot. |
 | `window.jpg` | Windows | The App drawer options window, cut from the README's drawer settings picture. |

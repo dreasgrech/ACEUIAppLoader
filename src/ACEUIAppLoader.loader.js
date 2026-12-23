@@ -1576,7 +1576,7 @@ ACEUIAppLoader.loader = (function () {
 
             log("pack " + item.name + ": " + fresh.length + " app(s)" + (fresh.length ? ": " + fresh.join(", ") : "")
                 + (members.length > fresh.length ? "; known already: " + members.filter(function (member) { return known[nameKey(member)]; }).join(", ") : ""));
-            state.packs.push({ name: item.name, title: typeof info.title === "string" && info.title ? info.title : item.name, apps: fresh.slice(), listed: members.slice() });
+            state.packs.push({ name: item.name, title: typeof info.title === "string" && info.title ? info.title : item.name, author: typeof info.author === "string" ? info.author : "", apps: fresh.slice(), listed: members.slice() });
 
             // asked for at once, as the first round was; then each in its turn, after the pack and before what follows it
             if (slots) { Array.prototype.splice.apply(slots, [index + 1, 0].concat(fetchAppFiles(items))); }

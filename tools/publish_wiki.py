@@ -37,6 +37,7 @@ GROUPS = (
         ("getting-started/your-first-app.md", "Your first app"),
         ("getting-started/app-json.md", "The app.json file"),
         ("getting-started/naming-your-app.md", "Naming your app"),
+        ("getting-started/when-an-app-takes-over-a-name.md", "When an app takes over a name"),
         ("getting-started/a-pack-of-apps.md", "A pack of apps"),
         ("getting-started/the-app-lifecycle.md", "The app lifecycle"),
         ("getting-started/the-app-handle.md", "The app handle"),

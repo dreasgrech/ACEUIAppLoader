@@ -47,6 +47,8 @@ PACKS_MENU = os.path.join(ROOT, "tests", "lib", "packs-menu.html")
 DIALOG = os.path.join(ROOT, "tests", "lib", "dialog.html")
 DIALOG_MIN_CASES = 25
 # a line of text in the game's own notifications
+NAMES = os.path.join(ROOT, "tests", "lib", "names.html")
+NAMES_MIN_CASES = 10
 NOTIFY = os.path.join(ROOT, "tests", "lib", "notify.html")
 NOTIFY_MIN_CASES = 24
 # the game's storage: when it is loaded, what it will keep, and persist.updateStore
@@ -104,6 +106,9 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_an_app_shows_a_line_in_the_games_notifications(self):
         headless.check_harness(self, NOTIFY, NOTIFY_MIN_CASES)
+
+    def test_a_different_app_under_a_name_is_noticed(self):
+        headless.check_harness(self, NAMES, NAMES_MIN_CASES)
 
     def test_the_games_storage_is_read_and_changed_safely(self):
         headless.check_harness(self, STORE, STORE_MIN_CASES)

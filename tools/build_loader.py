@@ -87,6 +87,7 @@ LIB_ORDER = [
     "ACEUIAppLoader.drawer.js",
     "ACEUIAppLoader.window.js",
     "ACEUIAppLoader.settings.js",
+    "ACEUIAppLoader.names.js",
     "ACEUIAppLoader.uiapps.js",
 ]
 BUILD_DIR = os.path.join(_repos.REPO, "build")

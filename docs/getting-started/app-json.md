@@ -14,6 +14,7 @@ The one file that describes an app. It holds only what cannot be worked out from
 | `scripts` | script files, run in order | |
 | `styles` | stylesheets | none |
 | `title` | the prefix of the app's log lines | the folder's name |
+| `author` | who made the app; see [When an app takes over a name](when-an-app-takes-over-a-name.md). Needs loader 0.31.0 (not released yet); older loaders ignore it | none |
 | `pages` | the pages to load on; `"*"` means every page | `["hud.html"]` |
 | `files` | other files the app fetches itself, such as a `.wasm` | none |
 | `root` | `false` for no root element | a root is made |
