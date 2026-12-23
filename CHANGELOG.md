@@ -1,35 +1,49 @@
 # Changelog
 
-## Unreleased
+## 0.30.0 — 2026-12-23
 
-- New: `ACEUIAppLoader.game.request(name, payload)` asks the game something and returns a promise of its answer, with a time limit, an `error.code` on failure and one request per answer name at a time; `game.send` and `game.ok` with it.
-- New: `ACEUIAppLoader.dom.press(element)` presses one of the game's own controls from code.
-- New: `ACEUIAppLoader.nav.section(owner, options)` puts an app's own screen into the game's pad and keyboard navigation: moves, Confirm, and Back to the app first.
-- New: a pack of apps. A folder whose `app.json` has an `apps` list loads the apps it names, so several apps need one marker file; `loader.packs` lists the packs found.
-- New: `me.notify(text, options)` and `ACEUIAppLoader.notify.show` show a line of text in the game's own notifications.
-- New: `me.dialog(options)` and `ACEUIAppLoader.dialog.open` ask a question in the game's own dialog and return a promise of the answer.
-- New: `me.dialog.watch(fn)` (`ACEUIAppLoader.dialog.watch`) and `dialog.showing()` tell an app when any dialog opens or closes.
-- Changed: pointing at a row in the drawer also highlights an app that has no `me.panel` and names no widgets, at its own root element when the app made that its widget.
-- Changed: an options window's title bar reads "<App> options", the word on the button that opens it; it read "<App> settings". Window ids, stored values and log lines are unchanged.
-- Docs: the pages about an app's options window say "options", the word on the drawer's button, and no longer "settings page".
-- Changed: the drawer and the loader's windows stand under an open dialog (the game's confirmations and loading screen, an app's question) instead of above it.
-- Tools: `publish_wiki.py` writes the wiki's pages for app authors from `docs/`.
-- New: `ACEUIAppLoader.persist.updateStore(key, change)` changes one key of the game's storage safely and returns a promise that is done when the game has the save.
-- Changed: `persist.writeStore` returns false, with nothing set, for a value that cannot be written out (kept, it stopped every save on the page) or that has nothing to write.
-- Changed: so `persist.writeStore(key, undefined)` no longer empties a key; write `null`.
-- Changed log lines: the line for another mod's object under the loader's name no longer always ends with "the menus have no loader"; new `[persist] <key> NOT written to the game's storage`, which `check_ingame_log.py` reports.
-- `release.py` refuses a version that is already tagged.
-- Tests hold the library to the public names of 0.29.1 as well as 0.28.0.
-- UI Capabilities Probe 0.7.0: 25 new checks. How a global can be kept, `document.currentScript`, and a new category for pressing the game's controls from code, asking the game a question, and the game's menu actions; and four read-only checks of the game's storage. A run in the log now ends with a line that says it has finished. On the game's other pages (menus, pause menu, Settings) it now listens for menu actions and writes them to the log, with no panel.
-- Fixed: a script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
-- The 15 s wait for an app file is counted in one-second steps with a last look at the end, so that a page that stood still (a loading screen) uses up one step of it and not the whole wait. Not measured in the game.
-- `check_ingame_log.py` reports a file that never answered, a silent script, a `ready` callback that threw and a taken name.
-- A `ready` callback that throws is logged with where it was thrown.
-- Fixed in the tools: `absorb_app.py` missed an unstaged change on the first line of a status; `validate_override.py` could count a neighbouring record as a win for a file nobody carried (not possible for the files it measures).
-- `tools/loader_version.py` says which loader a package or release zip is.
-- The guide has a section for mods that install the loader or carry a copy of it.
+For players:
+
+- The drawer and the loader's windows now sit under an open dialog (the game's confirmations and loading screen) instead of above it.
+- Pointing at a row in the drawer also highlights an app that draws its own box, not only apps that use the loader's panel.
+- An options window's title bar reads "<App> options", the word on the button that opens it; it read "<App> settings".
 - When the game runs another version of the loader than the one installed, a strip at the foot of the HUD says so and what to do.
+
+For app authors, new:
+
+- A pack of apps: a folder whose `app.json` has an `apps` list loads the apps it names, so several apps need one marker file.
+- `me.notify(text, options)` shows a line of text in the game's own notifications.
+- `me.dialog(options)` asks a question in the game's own dialog and returns a promise of the answer.
+- `me.dialog.watch(fn)` and `dialog.showing()` tell an app when any dialog opens or closes.
+- `nav.section(owner, options)` puts an app's own screen into the game's pad and keyboard navigation: moves, Confirm, and Back to the app first.
+- `game.request(name, payload)` asks the game something and returns a promise of its answer; `game.send` and `game.ok` with it.
+- `dom.press(element)` presses one of the game's own controls from code.
+- `persist.updateStore(key, change)` changes one key of the game's storage safely.
+- `loader.packs` lists the packs found; an app's entry says which pack brought it.
+
+For app authors, changed:
+
+- `persist.writeStore` returns false, with nothing set, for a value that cannot be written out or has nothing to write; so `writeStore(key, undefined)` no longer empties a key: write `null`.
+- An app with no `me.panel` that names no widgets is highlighted at its own root element, when the app made that its widget.
+- An options window's id, its stored values and the `[settings]` log lines are unchanged by the new title.
+- A `ready` callback that throws is logged with where it was thrown.
+- The 15 s wait for an app file is counted in one-second steps, so a page that stood still uses up one step and not the whole wait.
+- Changed log lines: the line for another mod's object under the loader's name no longer always ends with "the menus have no loader"; new `[persist] <key> NOT written to the game's storage`.
+
+Fixed:
+
+- A script in strict mode that assigns to `window.ACEUIAppLoader` no longer throws (0.29.1 made it throw); the assignment is ignored and logged once.
+
+Docs and tools:
+
+- The author docs are short pages now, published to the wiki by `tools/publish_wiki.py`.
+- New pages: naming your app, a pack of apps, highlighting your app from the drawer, and one for mods that install the loader or carry a copy of it.
+- UI Capabilities Probe 0.7.0: 25 new checks, and it listens for menu actions on the game's menu pages.
 - Each release zip gives the package a file time of its own, so a mod that watches the `mods` folder by size and time sees a loader update.
+- `tools/loader_version.py` says which loader a package or release zip is; `release.py` refuses a version that is already tagged.
+- `check_ingame_log.py` reports a file that never answered, a silent script, a `ready` callback that threw, a taken name and a value not written to storage.
+- Tests hold the library to the public names of 0.29.1 as well as 0.28.0.
+- Fixed in the tools: `absorb_app.py` missed an unstaged change on the first line of a status; `validate_override.py` could count a neighbouring record as a win for a file nobody carried.
 
 ## 0.29.1 — 2026-12-19
 
