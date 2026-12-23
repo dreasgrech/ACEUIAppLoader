@@ -900,6 +900,16 @@ ACEUIAppLoader.drawer = (function () {
     // restyled beyond asking where its element is.
 
     /** Under the drawer and its hint, over everything an app draws. */
+    /**
+     * An app's root element is tinted when the app has nothing else to tint, unless it spans this share of the
+     * screen or more, either way. The loader's container stretches what is in it: a root the app never positioned
+     * is as high as the HUD (measured in the game, 2026-12-23: 0 wide and 94% high for six apps with nothing of
+     * their own on screen), so with content straight in it, it would be a strip down the whole screen. A root an
+     * app positioned as its widget measured as that widget (RingMate's six, 8% to 30% wide); the largest panel of
+     * any app that day was 47% high. For the ten apps whose panel IS their root, the root's box was the panel's
+     * to the pixel; the area its children cover was not (2 of 10), nor the area of everything in it (1 of 10).
+     */
+    const ROOT_SPAN_MAX = 0.9;
     const HIGHLIGHT_Z_INDEX = "8998";
     /** Above the loader's windows (9100), for the tint over an options window. */
     const HIGHLIGHT_WINDOW_Z_INDEX = "9150";
@@ -916,7 +926,7 @@ ACEUIAppLoader.drawer = (function () {
      * most / found: the most this pointing has found and what it was, for one log line when the
      * pointing ends. said: the apps already logged on this page.
      */
-    const highlight = { pointed: null, shown: 0, boxes: [], timer: 0, most: -1, found: "", said: {}, named: [], asked: 0, askFailed: false };
+    const highlight = { pointed: null, shown: 0, boxes: [], timer: 0, most: -1, found: "", said: {}, named: [], namedByApp: false, asked: 0, askFailed: false };
 
     /**
      * What the app pointed at named through `me.widgets`. Asked when the pointing starts and
@@ -934,6 +944,7 @@ ACEUIAppLoader.drawer = (function () {
 
             highlight.named = answer.nodes;
             highlight.askFailed = answer.failed;
+            highlight.namedByApp = answer.asked === true;
         }
 
         highlight.asked += 1;
@@ -945,7 +956,8 @@ ACEUIAppLoader.drawer = (function () {
      * What there is to tint for `name` right now, `[{ node, window }]`:
      *   - its widgets, while it is on here: the panel the loader attached for it (`me.panel`),
      *     panels it attached itself under its own id (`me.hudId + "_gauges"`), and whatever it
-     *     named through `me.widgets`;
+     *     named through `me.widgets`; and where it has none of those and has not said what its
+     *     widgets are, its own root element, when the app made that its widget (`root: true`);
      *   - its options window while that is open, on or off: it is as much "where is this app"
      *     as the widget is. Other loader windows are nobody's.
      */
@@ -980,6 +992,15 @@ ACEUIAppLoader.drawer = (function () {
             });
 
             namedWidgets(name).forEach(function (node) { add(node, false); });
+
+            // An app with no panel of the loader's that has named nothing either: its own root, where the app
+            // made that its widget (see ROOT_SPAN_MAX). Not for an app that has said what its widgets are, even
+            // if that is nothing: `me.widgets` is the app's own answer, and an empty one may be meant.
+            if (!parts.length && !highlight.namedByApp) {
+                const root = rootOf(name);
+
+                if (root) { parts.push({ node: root, window: false, root: true }); }
+            }
         }
 
         const settings = ACEUIAppLoader.settings;
@@ -1004,6 +1025,8 @@ ACEUIAppLoader.drawer = (function () {
             const r = node.getBoundingClientRect();
 
             if (!(r.width > 0 && r.height > 0)) { return null; }
+
+            if (part.root && (r.width >= window.innerWidth * ROOT_SPAN_MAX || r.height >= window.innerHeight * ROOT_SPAN_MAX)) { return null; }
 
             return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), window: part.window };
         }).filter(Boolean);
@@ -1115,6 +1138,7 @@ ACEUIAppLoader.drawer = (function () {
             highlight.most = -1;
             highlight.found = "";
             highlight.named = [];
+            highlight.namedByApp = false;
             highlight.asked = 0;
             highlight.askFailed = false;
         }

@@ -49,7 +49,7 @@ This is the game's own rule for its dialogs.
 ## Good to know
 
 - **Texts are shown as text.** Markup in them is not read.
-- **The loader's drawer and windows step under it**, your settings window included.
+- **The loader's drawer and windows step under it**, your options window included.
 - **Your own elements above `z-index: 100` stay above it.** See the next section.
 - **One dialog at a time.** The game has one dialog for everything, its loading screen included.
 - **The dialog is closed when you hear the answer.** You can open the next one at once.

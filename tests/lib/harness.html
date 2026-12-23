@@ -6561,6 +6561,90 @@ document.addEventListener("DOMContentLoaded", function () {
             delete d.state.visible.quiet;
         });
 
+        t("drawer: an app with no panel and no named widgets is tinted at its own root, where the app made that its widget", function () {
+            const d = ACEUIAppLoader.drawer;
+            const center = document.getElementById("center");
+            const made = [];
+            const app = function (name, css, inner) {
+                const root = document.createElement("div");
+                const entry = { name: name, info: { title: name }, status: "loaded", base: "" };
+
+                root.id = name; root.setAttribute("data-app", name);
+                root.style.cssText = css;
+                root.innerHTML = inner || "";
+                center.appendChild(root);
+                ACEUIAppLoader.loader.apps.push(entry);
+                made.push({ root: root, entry: entry });
+
+                return root;
+            };
+            const boxes = function () {
+                return ACEUIAppLoader.toArray(center.children).concat(ACEUIAppLoader.toArray(document.body.children)).filter(function (n) {
+                    return n.style && (n.style.zIndex === "8998" || n.style.zIndex === "9150") && n.style.pointerEvents === "none" && n.style.visibility === "visible";
+                });
+            };
+            // as measured in the game (2026-12-23): a root the app positioned as its box; a root with nothing in it, which
+            // the loader's container stretches to its own height and no width; a root with content straight in it,
+            // unpositioned, which is then a strip as high as the HUD; and one as wide as the screen
+            const boxed = app("rootbox", "position: absolute; left: 300px; top: 200px; width: 200px; height: 195px;", "<div style=\"height: 195px;\"></div>");
+            app("rootempty", "position: absolute; left: 0; top: 0; width: 0; height: " + Math.round(window.innerHeight * 0.94) + "px;");
+            app("rootstrip", "position: absolute; left: 500px; top: 0; width: 120px; height: " + Math.round(window.innerHeight * 0.94) + "px;", "<span>text</span>");
+            app("rootwide", "position: absolute; left: 0; top: 400px; width: " + Math.round(window.innerWidth * 0.95) + "px; height: 60px;", "<span>text</span>");
+            const edge = app("rootedge", "position: absolute; left: 0; top: 0; width: 100px; height: " + (Math.ceil(window.innerHeight * 0.9) - 1) + "px;", "<span>text</span>");
+            const silent = app("rootsilent", "position: absolute; left: 700px; top: 200px; width: 150px; height: 100px;", "<span>text</span>");
+
+            try {
+                eq(d.pointAt("rootbox"), 1, "its root is what there is to tint");
+                const want = boxed.getBoundingClientRect(), got = boxes()[0].getBoundingClientRect();
+
+                eq([got.left, got.top, got.width, got.height].map(Math.round).join(","), [want.left, want.top, want.width, want.height].map(Math.round).join(","), "the tint is the root's own box");
+                eq(d.highlighted(), "rootbox");
+                eq(d.pointAt("rootempty"), 0, "a root with no width is nothing to tint"); eq(boxes().length, 0);
+                eq(d.pointAt("rootstrip"), 0, "a root as high as the screen is not a widget"); eq(boxes().length, 0);
+                eq(d.pointAt("rootwide"), 0, "nor one as wide as the screen"); eq(boxes().length, 0);
+                eq(d.pointAt("rootedge"), 1, "just under nine tenths is still a widget");
+                eq(Math.round(boxes()[0].getBoundingClientRect().height), Math.round(edge.getBoundingClientRect().height));
+                // an app that has said what its widgets are is taken at its word, even when that is nothing
+                ACEUIAppLoader.app("rootsilent").widgets(function () { return []; });
+                eq(d.pointAt("rootsilent"), 0, "it named nothing, on purpose"); eq(boxes().length, 0);
+                // and one that names something is tinted there, not at its root
+                const inner = document.createElement("div");
+
+                inner.style.cssText = "position: absolute; left: 10px; top: 10px; width: 40px; height: 30px;";
+                silent.appendChild(inner);
+                ACEUIAppLoader.app("rootsilent").widgets(function () { return [inner]; });
+                d.pointAt(null);
+                eq(d.pointAt("rootsilent"), 1);
+                eq(Math.round(boxes()[0].getBoundingClientRect().width), 40, "what it named");
+                // an app that is switched off is not tinted at its root either
+                d.pointAt(null);
+                d.setVisible("rootbox", false);
+                eq(d.pointAt("rootbox"), 0, "off");
+                d.setVisible("rootbox", true);
+                eq(d.pointAt("rootbox"), 1, "and on again");
+                // a root that gets a panel of the loader's is tinted as before: at the panel, once
+                d.pointAt(null);
+                const held = ACEUIAppLoader.panel.attach(boxed, { hudId: ACEUIAppLoader.app("rootbox").hudId, storageKey: "rootbox.panel", log: function () {} });
+
+                // (a panel is kept from sight until its place is known: shown here as the loader shows it then)
+                boxed.style.visibility = "";
+                eq(d.pointAt("rootbox"), 1, "one tint, not the panel and the root as well");
+                // the limit on size is for a root taken as a widget on the loader's own guess: a panel is tinted whatever its size
+                d.pointAt(null);
+                boxed.style.left = "0"; boxed.style.width = Math.round(window.innerWidth * 0.95) + "px";
+                eq(d.pointAt("rootbox"), 1, "a panel as wide as the screen is still the app's panel");
+                boxed.style.left = "300px"; boxed.style.width = "200px";
+                ACEUIAppLoader.panel.detach(held);
+            } finally {
+                d.pointAt(null);
+                made.forEach(function (m) {
+                    m.root.remove();
+                    ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(m.entry), 1);
+                    delete d.state.visible[m.entry.name];
+                });
+            }
+        });
+
         t("drawer: pointing at an app's row tints its widgets, and nothing of the app's is touched", function () {
             const d = ACEUIAppLoader.drawer, S = ACEUIAppLoader.settings;
             const center = document.getElementById("center");

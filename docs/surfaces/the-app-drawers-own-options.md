@@ -1,8 +1,8 @@
-# The app drawer's own settings
+# The app drawer's own options
 
 OPTIONS in the drawer's header opens its own settings. They are applied live.
 
-![The app drawer's settings window on the HUD, with the red box down the right edge showing the zone that opens the drawer](https://github.com/user-attachments/assets/dd56d4e9-b7ad-4843-81a4-cd79b44df6f2)
+![The app drawer's options window on the HUD, with the red box down the right edge showing the zone that opens the drawer](https://github.com/user-attachments/assets/dd56d4e9-b7ad-4843-81a4-cd79b44df6f2)
 
 ## Opening
 
@@ -44,9 +44,9 @@ OPTIONS in the drawer's header opens its own settings. They are applied live.
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `rightClick` | on | a right-click on an app opens its settings window, and shuts it |
+| `rightClick` | on | a right-click on an app opens its options window, and shuts it |
 
-Off switches it off for every app at once. See [Right-click and the settings window](right-click-and-the-settings-window.md).
+Off switches it off for every app at once. See [Right-click and the options window](right-click-and-the-options-window.md).
 
 ## The red box
 

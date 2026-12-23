@@ -1,8 +1,10 @@
-# A settings page for your app
+# An options window for your app
 
 Declare what your app has. The loader stores the values, draws the controls in a window, and tells the app when something changes.
 
-![Pedal Graph's settings window: sections of switches, buttons and a reset](https://github.com/user-attachments/assets/7761c2d8-4e9e-4ae9-aa3a-b8d716583d90)
+The player opens that window with **OPTIONS** on the app's row in the drawer. In code the part is called `ACEUIAppLoader.settings`, and one value in it is a setting.
+
+![Pedal Graph's options window: sections of switches, buttons and a reset](https://github.com/user-attachments/assets/7761c2d8-4e9e-4ae9-aa3a-b8d716583d90)
 
 ```js
 const opts = ACEUIAppLoader.settings.define("devconsole", [
@@ -27,7 +29,7 @@ ACEUIAppLoader.settings.onChange("devconsole", function (key, value) { ... });
 ## How the player gets to it
 
 - **An OPTIONS button appears on your row in the app drawer.** Declaring settings is all it takes.
-- **A right-click on your app opens the same window.** See [Right-click and the settings window](right-click-and-the-settings-window.md).
+- **A right-click on your app opens the same window.** See [Right-click and the options window](right-click-and-the-options-window.md).
 
 The window is an ordinary loader window: draggable, with an [X], and its position is remembered per app.
 
@@ -56,5 +58,5 @@ If the HUD store is not loaded yet when the app declares its settings, its conte
 ## See also
 
 - [Setting types](setting-types.md)
-- [Laying out a settings page](laying-out-a-settings-page.md)
+- [Laying out the options window](laying-out-the-options-window.md)
 - [settings reference](settings-reference.md)

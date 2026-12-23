@@ -1,12 +1,12 @@
-# Right-click and the settings window
+# Right-click and the options window
 
-A right-click on an app opens its settings window beside it. A right-click on the app or on the window shuts it again.
+A right-click on an app opens its options window beside it. A right-click on the app or on the window shuts it again.
 
 ## When it applies
 
 It comes with every panel made by `me.panel`, in an app that declares settings.
 
-- It opens the settings window only, never what an app registered with `registerOpener`.
+- It opens the options window only, never what an app registered with `registerOpener`.
 - The log says `[settings] <app>: opened by a right-click on the app`.
 
 ## Where the window goes

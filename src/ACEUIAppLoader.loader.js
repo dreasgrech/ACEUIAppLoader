@@ -689,7 +689,8 @@ ACEUIAppLoader.loader = (function () {
      */
     const askWidgets = function (name) {
         const get = Object.prototype.hasOwnProperty.call(widgetGetters, name) ? widgetGetters[name] : null;
-        const answer = { nodes: [], failed: false };
+        // `asked`: the app has said what its widgets are (`me.widgets`), whatever it then names, nothing included
+        const answer = { nodes: [], failed: false, asked: Boolean(get) };
 
         if (!get) { return answer; }
 

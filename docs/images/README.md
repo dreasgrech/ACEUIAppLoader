@@ -20,7 +20,7 @@ link, so anything that needs to move has to be a GIF.
 | `mods-folder.png` | 250 KB | Explorer at `Saved Games\ACE\mods` with `ACEUIAppLoader.kspkg` in it, address bar visible so the path can be read. Crop to the window. |
 | `apps-pedalgraph.png` | 300 KB | The pedal graph widget on the HUD, mid-corner so the traces are interesting. |
 | `apps-doom.png` | 400 KB | DOOM running on the HUD. The showpiece -- pick a frame with an enemy in it. |
-| `settings.png` | 300 KB | An app's settings page, showing that apps are configurable without editing files. |
+| `settings.png` | 300 KB | An app's options window, showing that apps are configurable without editing files. |
 
 > **The two app shots sit side by side in one row**, each half the page wide.
 > Crop both to the **same aspect ratio and the same pixel size** -- 16:9 at
@@ -69,4 +69,5 @@ Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG
 | file | shown on | what is in it |
 |---|---|---|
 | `drawer-open.jpg` | The app drawer | The right half of the README's first picture: the drawer with its rows and the DEVELOPER APPS switch. |
-| `window.jpg` | Windows | The App drawer settings window, cut from the README's drawer settings picture. |
+| `row-highlight.jpg` | Highlighting your app from the drawer | A drawer row pointed at and its app tinted red, cut from a HUD screenshot. |
+| `window.jpg` | Windows | The App drawer options window, cut from the README's drawer settings picture. |

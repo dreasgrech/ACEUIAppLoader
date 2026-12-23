@@ -1,6 +1,6 @@
-# Laying out a settings page
+# Laying out the options window
 
-How to keep a settings page with many rows from reading as a wall.
+How to keep a options window with many rows from reading as a wall.
 
 ![The Better Delta Bar's settings: sections, two controls to a row, joined pills and a row of chips](https://github.com/user-attachments/assets/c4445eca-0d39-4944-ae6d-fcd206bff457)
 
@@ -75,4 +75,4 @@ The Better Delta Bar's page: four sections, two controls to a row, a row of chip
 ## See also
 
 - [Setting types](setting-types.md)
-- [A settings page for your app](a-settings-page-for-your-app.md)
+- [An options window for your app](an-options-window-for-your-app.md)

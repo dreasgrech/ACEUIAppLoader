@@ -16,9 +16,9 @@ ACEUIAppLoader.window.reopen("doom.help", function (id) { openHelp(); });
 
 It runs a frame later, not at once, because owners register from inside the call that declares their content, before their own state exists.
 
-## Settings windows need nothing
+## Options windows need nothing
 
-The settings module registers a `reopen` for every app's settings window. Those come back with no work by the app.
+The settings module registers a `reopen` for every app's options window. Those come back with no work by the app.
 
 ## What is remembered
 

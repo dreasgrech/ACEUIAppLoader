@@ -64,4 +64,4 @@ Once, when it is built:
 
 ## See also
 
-- [The app drawer's own settings](the-app-drawers-own-settings.md)
+- [The app drawer's own options](the-app-drawers-own-options.md)

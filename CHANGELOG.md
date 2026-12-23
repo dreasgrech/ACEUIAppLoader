@@ -8,6 +8,8 @@
 - New: `me.notify(text, options)` and `ACEUIAppLoader.notify.show` show a line of text in the game's own notifications.
 - New: `me.dialog(options)` and `ACEUIAppLoader.dialog.open` ask a question in the game's own dialog and return a promise of the answer.
 - New: `me.dialog.watch(fn)` (`ACEUIAppLoader.dialog.watch`) and `dialog.showing()` tell an app when any dialog opens or closes.
+- Changed: pointing at a row in the drawer also highlights an app that has no `me.panel` and names no widgets, at its own root element when the app made that its widget.
+- Docs: the pages about an app's options window say "options", the word on the drawer's button, and no longer "settings page".
 - Changed: the drawer and the loader's windows stand under an open dialog (the game's confirmations and loading screen, an app's question) instead of above it.
 - Tools: `publish_wiki.py` writes the wiki's pages for app authors from `docs/`.
 - New: `ACEUIAppLoader.persist.updateStore(key, change)` changes one key of the game's storage safely and returns a promise that is done when the game has the save.
