@@ -1,31 +1,60 @@
 # A pack of apps
 
-One marker file for several apps.
+One marker file for several apps, where each app used to need its own.
 
-**Needs loader 0.30.0 or newer.** On an older loader a pack loads none of its apps: see [Moving from one marker per app](#moving-from-one-marker-per-app).
+> ⚠️ **A pack only works on loader 0.30.0 or newer.**
+>
+> A player on an older loader sees **none** of a pack's apps: no panels, no rows, nothing.
+>
+> ✅ **For now, ship both:** the pack, and one marker per app as before. Then every player gets your apps, whichever loader they have.
+
+## Ship both for now (recommended)
+
+Keep everything you ship today, and add the pack's folder and its marker:
 
 ```
 mods\uiresources\ACEUIAppLoader\
-    ringmate\            app.json                 the pack
+    ringmate\            app.json                 new: the pack
     ringmate-laps\       app.json  app.js  app.css
     ringmate-tyres\      app.json  app.js  app.css
 Video\
-    ACEUIAppLoader-ringmate.settingspreset        the only marker
+    ACEUIAppLoader-ringmate.settingspreset        new: the pack's marker
+    ACEUIAppLoader-ringmate-laps.settingspreset   kept, for older loaders
+    ACEUIAppLoader-ringmate-tyres.settingspreset  kept, for older loaders
 ```
 
-The pack's `app.json` lists the apps:
+The pack's `app.json`:
+
+```json
+{ "title": "RingMate", "apps": ["ringmate-laps", "ringmate-tyres"], "pages": ["none"] }
+```
+
+| The player has | What happens |
+| --- | --- |
+| loader 0.30.0 or newer | each app loads once; the pack's `pages` is ignored |
+| an older loader | the per-app markers load the apps, as they always did |
+
+On an older loader, `"pages": ["none"]` keeps the pack's folder from showing as an empty app in the car. One trace remains there: a line for the pack on the UI APPS tab, with a switch that does nothing.
+
+## The pack alone
+
+Drop the per-app markers only when you are ready to require loader 0.30.0. Say so plainly where players download your pack.
+
+```
+Video\
+    ACEUIAppLoader-ringmate.settingspreset        the only marker
+```
 
 ```json
 { "title": "RingMate", "apps": ["ringmate-laps", "ringmate-tyres"] }
 ```
 
-Each app keeps its own folder and its own `app.json`, exactly as before. Nothing about an app changes when it joins a pack.
+## What changes for your apps
 
-## What the player gets
+Nothing. Each app keeps its own folder, its own `app.json` and its name, so players keep their saved positions and options.
 
-- Every listed app, as if each had a marker of its own.
-- A row and a switch for each app. The pack has none.
-- Their saved positions and options, because the apps' names are the same.
+- Every listed app loads as if it had a marker of its own.
+- Each app has its own row and switch. The pack has none.
 
 ## Rules
 
@@ -37,18 +66,6 @@ Each app keeps its own folder and its own `app.json`, exactly as before. Nothing
 - **Names follow the usual rule** and cannot end in a dot. See [Naming your app](naming-your-app.md).
 
 A name that breaks a rule is left out, with a line in the log. The rest of the pack still loads.
-
-## Moving from one marker per app
-
-Players on a loader that does not know packs see nothing of your apps from a pack alone. To cover both, ship the pack and keep the old markers for a while:
-
-```json
-{ "title": "RingMate", "apps": ["ringmate-laps", "ringmate-tyres"], "pages": ["none"] }
-```
-
-- **A loader that knows packs** loads each app once and ignores `pages` in a pack file.
-- **An older loader** uses the per-app markers. With `pages` naming no real page, the pack shows nothing in the car.
-- **One trace remains on older loaders:** a line for the pack on the UI APPS tab, with a switch that does nothing.
 
 ## Good to know
 

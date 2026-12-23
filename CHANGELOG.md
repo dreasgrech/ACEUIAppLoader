@@ -2,6 +2,8 @@
 
 ## 0.30.0 — 2026-12-23
 
+No breaking changes: no public name was removed or changed, and apps made for 0.28 and 0.29 work unchanged.
+
 For players:
 
 - The drawer and the loader's windows now sit under an open dialog (the game's confirmations and loading screen) instead of above it.
@@ -12,6 +14,7 @@ For players:
 For app authors, new:
 
 - A pack of apps: a folder whose `app.json` has an `apps` list loads the apps it names, so several apps need one marker file.
+- A pack needs loader 0.30.0: on an older loader none of its apps load, so ship the per-app markers as well for now.
 - `me.notify(text, options)` shows a line of text in the game's own notifications.
 - `me.dialog(options)` asks a question in the game's own dialog and returns a promise of the answer.
 - `me.dialog.watch(fn)` and `dialog.showing()` tell an app when any dialog opens or closes.
