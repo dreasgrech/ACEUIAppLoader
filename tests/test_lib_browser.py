@@ -29,7 +29,7 @@ FIRST_PANEL = os.path.join(ROOT, "tests", "lib", "first-panel.html")
 # ACEUIAppLoader.pages against stand-in stock components: it registers ks-* tags and patches
 # their methods, which the big harness must not have
 PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
-PAGES_MIN_CASES = 37
+PAGES_MIN_CASES = 38
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
 CONTRACT_MIN_CASES = 36

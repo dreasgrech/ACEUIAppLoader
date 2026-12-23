@@ -171,12 +171,51 @@ ACEUIAppLoader.uiapps = (function () {
         return titleOf(a).toLowerCase() < titleOf(b).toLowerCase() ? -1 : 1;
     };
 
+    /** A name as the loader compares names: the engine finds a folder whatever the case. */
+    const nameKey = function (name) {
+        return String(name).toLowerCase();
+    };
+
+    /**
+     * The players' apps in the order of the list: the ones in no pack first, by title, then each
+     * pack's under the pack's title, by title. `[{ title, entries }]`, the first with no title;
+     * a group with nothing in it is left out. An app is of a pack when the pack lists it, a
+     * marker of its own or not, and of the first pack that does.
+     */
+    const grouped = function (players, packs) {
+        const groups = [{ title: "", entries: [] }];
+        const groupOf = Object.create(null);
+
+        (Array.isArray(packs) ? packs : []).forEach(function (pack) {
+            if (!pack || !Array.isArray(pack.listed)) { return; }
+
+            const group = { title: String(pack.title || pack.name || ""), entries: [] };
+
+            groups.push(group);
+            pack.listed.forEach(function (name) {
+                if (!groupOf[nameKey(name)]) { groupOf[nameKey(name)] = group; }
+            });
+        });
+
+        players.forEach(function (entry) {
+            (groupOf[nameKey(entry.name)] || groups[0]).entries.push(entry);
+        });
+
+        return groups.filter(function (group) { return group.entries.length > 0; }).sort(function (a, b) {
+            if (!a.title || !b.title) { return a.title ? 1 : (b.title ? -1 : 0); }
+
+            return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1;
+        });
+    };
+
     /**
      * Fill `body` with the apps in `entries` (the loader's list for this page) and wire `ctx`
      * (from pages.settingsSection) so Apply writes the switches and Cancel puts them back.
+     * `packs` is the loader's list of packs (`loader.packs`), the loader's own when not given:
+     * a pack's apps stand together under its title.
      * Returns what it built, for the tests: { toggles: { name: node }, devToggle, devBox }.
      */
-    const fill = function (body, ctx, entries) {
+    const fill = function (body, ctx, entries, packs) {
         const pages = ACEUIAppLoader.pages;
         const drawer = ACEUIAppLoader.drawer;
         const pending = { apps: {}, developer: drawer.developerShown(), devTouched: false };
@@ -232,7 +271,13 @@ ACEUIAppLoader.uiapps = (function () {
             body.appendChild(ACEUIAppLoader.dom.make("div", TEXT_STYLE, INTRO_TEXT));
         }
 
-        players.forEach(function (entry) { row(entry, body); });
+        const known = packs || (ACEUIAppLoader.loader ? ACEUIAppLoader.loader.packs : null);
+
+        grouped(players, known).forEach(function (group) {
+            if (group.title) { body.appendChild(heading(group.title.toUpperCase())); }
+
+            group.entries.forEach(function (entry) { row(entry, body); });
+        });
 
         if (developers.length) {
             const devBox = document.createElement("div");
@@ -373,6 +418,7 @@ ACEUIAppLoader.uiapps = (function () {
         noteOf: noteOf,
         infoText: infoText,
         fill: fill,
+        grouped: grouped,
         register: register
     };
 }());

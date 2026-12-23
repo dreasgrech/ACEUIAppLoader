@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- UI APPS tab: a pack's apps stand together under the pack's title.
+
 ## 0.30.0 — 2026-12-23
 
 No breaking changes: no public name was removed or changed, and apps made for 0.28 and 0.29 work unchanged.

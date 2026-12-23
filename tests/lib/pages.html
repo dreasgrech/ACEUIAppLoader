@@ -284,6 +284,26 @@ component("ks-page-settings-gameplay-hud",
         ok(U.infoText().indexOf("ACE UI App Loader " + ACEUIAppLoader.VERSION) === 0, "the info line leads with the version");
     });
 
+    t("uiapps: a pack's apps stand together under the pack's title, after the apps of no pack", function () {
+        const app = function (name, title, extra) { return Object.assign({ name: name, status: "loaded", info: { title: title, pages: ["hud.html"] } }, extra || {}); };
+        const list = [app("rm-tyres", "Tyres"), app("solo", "Solo"), app("RM-Laps", "Laps"), app("b-one", "One"), app("tool", "Tool", { info: { title: "Tool", developer: true } }), app("alpha", "Alpha")];
+        const packs = [
+            { name: "ringmate", title: "RingMate", apps: ["rm-tyres"], listed: ["rm-laps", "rm-tyres", "tool", "not-installed"] },
+            { name: "bpack", title: "B Pack", apps: ["b-one"], listed: ["b-one", "rm-laps"] },
+            { name: "empty", title: "Empty", apps: [], listed: ["nothing-here"] },
+            null, { name: "odd", listed: "x" }
+        ];
+        const body = document.createElement("div"); document.body.appendChild(body);
+        const built = U.fill(body, fakeCtx(), list, packs);
+        const seen = ACEUIAppLoader.toArray(body.querySelectorAll(".header-label, ks-slider [slot=name]")).map(function (n) { return n.classList.contains("header-label") ? "[" + n.textContent + "]" : n.firstChild.textContent; });
+        eq(seen.join(","), "Alpha,Solo,[B PACK],One,[RINGMATE],Laps,Tyres,[" + U.DEV_TITLE + "],Show developer apps,Tool,[" + U.LOADER_TITLE + "],Game update warning",
+            "loose apps first; packs by title; a member by the pack's list whatever the case and whether the pack loaded it; a developer app stays with the developer apps; an app in two packs is in the first; a pack with nothing installed has no heading");
+        ok(built.toggles["RM-Laps"] && built.toggles.solo, "every app still has its own switch under its own name");
+        eq(U.grouped(list.slice(0, 2), null).length, 1, "no packs: one group");
+        eq(U.grouped(list.slice(0, 2), undefined)[0].title, "", "which has no heading");
+        document.body.removeChild(body);
+    });
+
     let listed = null, listBody = null, listCtx = null;
     t("uiapps: every app gets its switch, sorted by name; one that did not load says why; developer apps wait behind their switch", function () {
         D.state.visible = { zeta: false }; D.state.developer = false;
