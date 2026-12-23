@@ -40,6 +40,9 @@ GAME_MIN_CASES = 33
 # an app's own screen in the game's pad and keyboard navigation
 NAV = os.path.join(ROOT, "tests", "lib", "nav.html")
 NAV_MIN_CASES = 15
+# packs: one marker for several apps, from the game's list to ready; and on a menu page, with the pack switched off
+PACKS = os.path.join(ROOT, "tests", "lib", "packs.html")
+PACKS_MENU = os.path.join(ROOT, "tests", "lib", "packs-menu.html")
 # a question in the game's own dialog
 DIALOG = os.path.join(ROOT, "tests", "lib", "dialog.html")
 DIALOG_MIN_CASES = 23
@@ -89,6 +92,12 @@ class LibraryBrowserTests(unittest.TestCase):
 
     def test_an_apps_screen_joins_the_games_navigation(self):
         headless.check_harness(self, NAV, NAV_MIN_CASES)
+
+    def test_a_pack_is_one_marker_for_several_apps(self):
+        headless.check_harness(self, PACKS, 8)
+
+    def test_a_packs_own_switch_never_hides_its_apps(self):
+        headless.check_harness(self, PACKS_MENU, 3)
 
     def test_an_app_asks_in_the_games_dialog(self):
         headless.check_harness(self, DIALOG, DIALOG_MIN_CASES)

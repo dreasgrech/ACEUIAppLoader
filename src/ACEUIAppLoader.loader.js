@@ -133,7 +133,8 @@ ACEUIAppLoader.loader = (function () {
     const log = ACEUIAppLoader.log;
 
     const state = {
-        apps: [],           // { name, info, status, base, builtin }
+        apps: [],           // { name, info, status, base, builtin }, and `pack` for one a pack brought
+        packs: [],          // { name, title, apps, listed }: the packs looked into on this page
         current: null,      // the entry whose scripts are running right now
         source: "",         // "presets" (the game answered) | "none" (no engine or no answer)
         filtering: false,   // engine.on wrapped, stock handlers never see markers
@@ -1316,7 +1317,87 @@ ACEUIAppLoader.loader = (function () {
         }
     };
 
-    const loadApp = function (name, root, onDone, slot) {
+    /**
+     * A PACK: one marker for several apps. A folder whose app.json has an `apps` list is not an
+     * app but a list of apps, each in its own folder beside it, exactly as if each had a marker
+     * of its own:
+     *
+     *     ACEUIAppLoader\ringmate\app.json     { "title": "RingMate", "apps": ["ringmate-laps", "ringmate-tyres"] }
+     *     Video\ACEUIAppLoader-ringmate.settingspreset
+     *
+     * (asked for by the author of a pack of seven apps, which needed seven markers, 2026-12-23).
+     * What it is held to, and why:
+     *
+     *   - A PACK IS NOT AN APP. It has no entry in `apps`, no root, no row, no switch; nothing
+     *     of its own is loaded, its `scripts` included. So a pack file may carry what a loader
+     *     from before packs needs: that loader reads the folder as an app (measured in the game
+     *     on 0.29.1: a row in the drawer and its scripts run, unless its `pages` name no page
+     *     that exists, when nothing shows in the car). `pages` and `root` are not read either:
+     *     the UI APPS tab lists every app from the menus, so a pack is looked into on every page.
+     *   - ITS SWITCH IS NEVER ASKED. A player on such an older loader may have switched the
+     *     pack's row off; that must not take its apps away after an update.
+     *   - AN APP IS LOADED ONCE, however many ways it is found: by a marker of its own, by two
+     *     packs, or bundled. One that is known already is left where it is, so a pack shipped
+     *     together with the old markers changes nothing about the order.
+     *   - ITS APPS LOAD AT THE PACK'S PLACE, in the order listed.
+     *   - THE NAMES ARE NEW INPUT. A marker's name is what the file system let it be; a list in a
+     *     file is anything. Each is held to the rule for an app's name before a file is asked
+     *     for (so nothing but `<name>/app.json` is ever requested), and beyond it: the engine
+     *     opens the same folder for a name in other case and for one with a dot at its end
+     *     (measured in the game, 2026-12-23), so names are compared without their case and one
+     *     ending in a dot is refused. Otherwise one app could be loaded twice under two ids.
+     *   - NO PACK IN A PACK, and at most PACK_MAX apps.
+     *   - An entry that is not right is left out and said in the log; the rest still load.
+     *   - Every other key of a pack file is ignored, so a later loader can give one a meaning.
+     */
+    const PACK_MAX = 32;
+
+    /** How a name is compared with another: the engine opens one folder for both cases. */
+    const nameKey = function (name) { return String(name).toLowerCase(); };
+
+    /** True for what `JSON.parse` gave when it is a pack file: an object with a list under `apps`. */
+    const isPack = function (info) {
+        return Boolean(info) && typeof info === "object" && !Array.isArray(info) && Array.isArray(info.apps);
+    };
+
+    /** The names a pack may load, in its order, each once; what is left out is said in the log. */
+    const packMembers = function (name, info) {
+        const seen = Object.create(null);
+        const members = [];
+        let over = false;
+
+        seen[nameKey(name)] = true;
+        info.apps.forEach(function (item, index) {
+            const where = "pack " + name + ": entry " + (index + 1) + " ";
+
+            if (members.length >= PACK_MAX) {
+                if (!over) { log("pack " + name + ": more than " + PACK_MAX + " apps listed, the rest left out"); }
+
+                over = true;
+
+                return;
+            }
+
+            if (!isAppName(item) || item.charAt(item.length - 1) === ".") {
+                log(where + "left out: " + (typeof item === "string" ? "\"" + item + "\" is not a name an app may have" : "not a name"));
+
+                return;
+            }
+
+            if (seen[nameKey(item)]) {
+                log(where + "left out: \"" + item + "\" is " + (nameKey(item) === nameKey(name) ? "the pack itself" : "listed twice"));
+
+                return;
+            }
+
+            seen[nameKey(item)] = true;
+            members.push(item);
+        });
+
+        return members;
+    };
+
+    const loadApp = function (name, root, onDone, slot, onPack, pack) {
         const base = root + name + "/";
         const entry = { name: name, info: null, status: "pending", base: base, builtin: root === BUILTIN_ROOT };
         // asked for already with all the others; on its own when called without (nothing in the library does)
@@ -1337,6 +1418,36 @@ ACEUIAppLoader.loader = (function () {
             }
 
             entry.info = info;
+
+            // which pack brought it, for whoever lists apps by where they came from
+            if (pack) { entry.pack = pack; }
+
+            if (isPack(info)) {
+                // (the one rule an app.json is held to that is about the folder: a pack's too)
+                if (info.name && info.name !== name) {
+                    entry.status = "invalid";
+                    log("app " + name + ": " + APP_FILE + " names it \"" + info.name + "\", skipped");
+                    onDone();
+
+                    return;
+                }
+
+                // not an app: out of the list it was put in while its file was awaited
+                state.apps.splice(state.apps.indexOf(entry), 1);
+
+                if (pack || typeof onPack !== "function") {
+                    log("pack " + name + ": " + (pack ? "listed by pack " + pack + ", and a pack is not listed by a pack" : "not looked into here") + ", skipped");
+                    onDone();
+                } else {
+                    onPack(packMembers(name, info), info);
+                }
+
+                return;
+            }
+
+            if (info && typeof info === "object" && !Array.isArray(info) && info.apps !== undefined) {
+                log("app " + name + ": \"apps\" in " + APP_FILE + " is not a list, so this is an app and not a pack");
+            }
 
             if (!styles.concat(scripts).every(isFileName)) {
                 entry.status = "invalid";
@@ -1451,7 +1562,28 @@ ACEUIAppLoader.loader = (function () {
             return;
         }
 
-        loadApp(wanted[index].name, wanted[index].root, function () { loadApps(wanted, index + 1, slots); }, slots ? slots[index] : null);
+        const item = wanted[index];
+        const next = function () { loadApps(wanted, index + 1, slots); };
+
+        loadApp(item.name, item.root, next, slots ? slots[index] : null, function (members, info) {
+            // every app there is to load, loaded already or still to come: one of those is left where it is
+            const known = Object.create(null);
+
+            wanted.forEach(function (other) { known[nameKey(other.name)] = true; });
+
+            const fresh = members.filter(function (member) { return !known[nameKey(member)]; });
+            const items = fresh.map(function (member) { return { name: member, root: item.root, pack: item.name }; });
+
+            log("pack " + item.name + ": " + fresh.length + " app(s)" + (fresh.length ? ": " + fresh.join(", ") : "")
+                + (members.length > fresh.length ? "; known already: " + members.filter(function (member) { return known[nameKey(member)]; }).join(", ") : ""));
+            state.packs.push({ name: item.name, title: typeof info.title === "string" && info.title ? info.title : item.name, apps: fresh.slice(), listed: members.slice() });
+
+            // asked for at once, as the first round was; then each in its turn, after the pack and before what follows it
+            if (slots) { Array.prototype.splice.apply(slots, [index + 1, 0].concat(fetchAppFiles(items))); }
+
+            Array.prototype.splice.apply(wanted, [index + 1, 0].concat(items));
+            next();
+        }, item.pack || "");
     };
 
     /**
@@ -1832,6 +1964,8 @@ ACEUIAppLoader.loader = (function () {
         MOUNTED_ATTR: MOUNTED_ATTR,
         DEV_VERSION: DEV_VERSION,
         apps: state.apps,
+        packs: state.packs,
+        PACK_MAX: PACK_MAX,
         app: app,
         adoptRemembered: adoptRemembered,
         source: source,

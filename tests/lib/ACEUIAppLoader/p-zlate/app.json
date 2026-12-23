@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "title": "p-zlate",
+  "scripts": [
+    "p-zlate.js"
+  ],
+  "pages": [
+    "*"
+  ]
+}

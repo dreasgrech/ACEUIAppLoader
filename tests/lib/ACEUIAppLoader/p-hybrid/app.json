@@ -1,0 +1,17 @@
+{
+  "title": "Hybrid",
+  "apps": [
+    "p-b1"
+  ],
+  "scripts": [
+    "p-hybrid.js",
+    "no/such"
+  ],
+  "pages": [
+    "none"
+  ],
+  "root": false,
+  "styles": [
+    "x.css"
+  ]
+}

@@ -18,6 +18,7 @@ The one file that describes an app. It holds only what cannot be worked out from
 | `files` | other files the app fetches itself, such as a `.wasm` | none |
 | `root` | `false` for no root element | a root is made |
 | `developer` | `true` for a tool, shown only with DEVELOPER APPS on | `false` |
+| `apps` | a list of app names: makes the folder [a pack of apps](a-pack-of-apps.md), not an app | |
 | `name` | must equal the folder's name if given; see [Naming your app](naming-your-app.md) | the folder's name |
 
 ## Good to know
@@ -39,4 +40,5 @@ A missing file is harmless: one warning in the log. A folder is fatal. The loade
 
 - [Your first app](your-first-app.md)
 - [Naming your app](naming-your-app.md)
+- [A pack of apps](a-pack-of-apps.md)
 - [Changing the game's menus](../menus/changing-the-games-menus.md) for apps that run on pages other than the HUD

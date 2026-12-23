@@ -5,6 +5,7 @@
 - New: `ACEUIAppLoader.game.request(name, payload)` asks the game something and returns a promise of its answer, with a time limit, an `error.code` on failure and one request per answer name at a time; `game.send` and `game.ok` with it.
 - New: `ACEUIAppLoader.dom.press(element)` presses one of the game's own controls from code.
 - New: `ACEUIAppLoader.nav.section(owner, options)` puts an app's own screen into the game's pad and keyboard navigation: moves, Confirm, and Back to the app first.
+- New: a pack of apps. A folder whose `app.json` has an `apps` list loads the apps it names, so several apps need one marker file; `loader.packs` lists the packs found.
 - New: `me.notify(text, options)` and `ACEUIAppLoader.notify.show` show a line of text in the game's own notifications.
 - New: `me.dialog(options)` and `ACEUIAppLoader.dialog.open` ask a question in the game's own dialog and return a promise of the answer.
 - New: `me.dialog.watch(fn)` (`ACEUIAppLoader.dialog.watch`) and `dialog.showing()` tell an app when any dialog opens or closes.

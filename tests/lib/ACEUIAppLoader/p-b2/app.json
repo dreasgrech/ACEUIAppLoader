@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "title": "p-b2",
+  "scripts": [
+    "p-b2.js"
+  ],
+  "pages": [
+    "*"
+  ]
+}

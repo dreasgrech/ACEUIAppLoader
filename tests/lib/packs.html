@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>packs: one marker for several apps</title>
+<!-- The whole way from the game's list to ready, with packs in it (tests/lib/ACEUIAppLoader/p-*). A page of its own
+     for the reason app-failures.html is one: every app listed here would be a row in the big harness's drawer.
+
+     The game lists nine markers. In name order, which is the order they are reached in:
+       p-big        a pack of 40 names, none of which has a folder: 32 are taken
+       p-empty      a pack that lists nothing
+       p-hybrid     a pack that also has what a loader from before packs reads: scripts, styles, pages that name no
+                    page, root false. A loader that knows packs loads none of it, and its one app
+       p-notlist    "apps" is a text, not a list: an app as before
+       p-othername  a pack whose app.json names another folder
+       p-own        an app with a marker of its own, which p-pack lists as well (and comes after)
+       p-pack       the pack under test: good names, and one of every kind that is not right
+       p-second     a second pack, sharing an app with p-pack
+       p-zlate      an app with a marker of its own, which p-pack lists as well (and comes before)
+     Measured in the game on 2026-12-23, and what the rules about names stand on: the engine opens the same folder for
+     a name in other case and for one with a dot at its end. -->
+<style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } .absolutecenter { position: absolute; left: 0; top: 0; width: 800px; height: 600px; } </style>
+<script src="doubles.js"></script>
+<script>
+window.__asked = [];
+window.__askedAfter = [];
+(function () {
+    // every request for a file, as the page makes them: what was asked for, and in what order
+    const open = XMLHttpRequest.prototype.open;
+
+    XMLHttpRequest.prototype.open = function (method, url) {
+        window.__asked.push(String(url));
+        // and which apps had run by then
+        window.__askedAfter.push((window.__ran || []).join(","));
+
+        return open.apply(this, arguments);
+    };
+}());
+window.__engine = { handlers: {} };
+window.engine = {
+    on: function (name, callback, context) {
+        const list = window.__engine.handlers[name] = window.__engine.handlers[name] || [];
+        const entry = { cb: callback, ctx: context };
+
+        list.push(entry);
+
+        return { clear: function () { const i = list.indexOf(entry); if (i >= 0) { list.splice(i, 1); } } };
+    },
+    trigger: function (name, command) {
+        if (command !== "SettingsRequestVideoPresetList") { return; }
+
+        window.setTimeout(function () {
+            const response = { __Type: "SettingsResponseVideoPresetList", response: "OK",
+                filenames: ["ACEUIAppLoader-p-zlate", "ACEUIAppLoader-p-pack", "ACEUIAppLoader-p-own", "ACEUIAppLoader-p-second", "ACEUIAppLoader-p-empty",
+                            "ACEUIAppLoader-p-hybrid", "ACEUIAppLoader-p-notlist", "ACEUIAppLoader-p-othername", "ACEUIAppLoader-p-big"] };
+
+            (window.__engine.handlers["SettingsResponseVideoPresetList"] || []).slice().forEach(function (e) { e.cb.call(e.ctx || window.engine, response); });
+        }, 0);
+    },
+    whenReady: Promise.resolve()
+};
+</script>
+<script src="lib.js"></script>
+</head>
+<body>
+<div class="absolutecenter" id="center"></div>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const L = ACEUIAppLoader.loader;
+    const logged = function (text) { return window.__log.filter(function (l) { return l === "[ACEUIAppLoader] " + text; }).length; };
+    const entryOf = function (name) { return L.apps.filter(function (a) { return a.name === name; })[0] || null; };
+    const statusOf = function (name) { const found = entryOf(name); return found ? found.status : "(not listed)"; };
+    const manifests = function () {
+        return window.__asked.filter(function (url) { return /app\.json$/.test(url) && url.indexOf("ACEUIAppLoaderBuiltIn") < 0; }).map(function (url) { return url.replace(/^.*ACEUIAppLoader\//, "").replace(/\/app\.json$/, ""); });
+    };
+    let finished = false;
+    const report = function () {
+        if (finished) { return; }
+
+        finished = true;
+
+        t("a pack's apps are loaded as if each had a marker of its own: in the pack's place, in the order it lists them", function () {
+            eq((window.__ran || []).join(","), "p-b1,p-notlist,p-own,p-two,p-one,p-shared,p-b2,p-zlate");
+            ["p-b1", "p-two", "p-one", "p-shared", "p-b2", "p-own", "p-zlate"].forEach(function (name) {
+                eq(statusOf(name), "loaded", name);
+                ok(document.getElementById(name), name + " has its root");
+                eq(typeof entryOf(name).attach, "function", name + " registered its start");
+            });
+            eq(entryOf("p-two").pack, "p-pack", "an app a pack brought says which"); eq(entryOf("p-b2").pack, "p-second"); eq(entryOf("p-b1").pack, "p-hybrid");
+            eq(entryOf("p-own").pack, undefined, "one with a marker of its own was not brought by a pack"); eq(entryOf("p-zlate").pack, undefined);
+            eq(logged("pack p-pack: 5 app(s): p-two, p-one, p-inner, p-missing, p-shared; known already: p-own, p-zlate"), 1);
+            eq(logged("pack p-second: 1 app(s): p-b2; known already: p-shared"), 1);
+        });
+
+        t("a pack is not an app: no entry, no root, no row; nothing of its own is loaded", function () {
+            ["p-pack", "p-second", "p-empty", "p-hybrid", "p-big", "p-inner"].forEach(function (name) {
+                eq(statusOf(name), "(not listed)", name);
+                eq(document.getElementById(name), null, name + " has no root");
+            });
+            ok((window.__ran || []).indexOf("p-hybrid") < 0, "a pack's own script is not run, though a loader from before packs runs it");
+            eq(window.__asked.filter(function (url) { return /p-hybrid\/(p-hybrid\.js|x\.css|no)/.test(url); }).length, 0, "nor asked for");
+            eq(document.querySelectorAll("link[href*=\"p-hybrid\"]").length, 0, "nor its stylesheet");
+            eq(logged("pack p-hybrid: 1 app(s): p-b1"), 1, "its pages name no page, and it is looked into all the same");
+            eq(logged("pack p-empty: 0 app(s)"), 1);
+            eq(JSON.stringify(L.packs.map(function (p) { return p.name + "=" + p.apps.length + "/" + p.listed.length; })), JSON.stringify(["p-big=32/32", "p-empty=0/0", "p-hybrid=1/1", "p-pack=5/7", "p-second=1/2"]));
+            eq(L.packs.filter(function (p) { return p.name === "p-pack"; })[0].title, "The Pack"); eq(L.packs.filter(function (p) { return p.name === "p-second"; })[0].title, "p-second", "no title: its name");
+        });
+
+        t("an app is loaded once, however many ways it is found", function () {
+            ["p-own", "p-zlate", "p-shared", "p-one", "p-b1"].forEach(function (name) {
+                eq(L.apps.filter(function (a) { return a.name.toLowerCase() === name; }).length, 1, name + " is listed once");
+                eq((window.__ran || []).filter(function (ran) { return ran === name; }).length, 1, name + " ran once");
+                eq(manifests().filter(function (asked) { return asked.toLowerCase() === name; }).length, 1, name + "'s app.json was asked for once");
+            });
+            ok((window.__ran || []).indexOf("p-zlate") > (window.__ran || []).indexOf("p-shared"), "one with a marker of its own stays at its own place, after the pack's");
+        });
+
+        t("an entry that is not right is left out and said; the rest of the pack still loads", function () {
+            eq(logged("pack p-pack: entry 3 left out: \"P-ONE\" is listed twice"), 1, "the same folder by another case");
+            eq(logged("pack p-pack: entry 4 left out: \"p-two.\" is not a name an app may have"), 1, "the same folder by a dot at the end");
+            eq(logged("pack p-pack: entry 5 left out: not a name"), 1); eq(logged("pack p-pack: entry 6 left out: not a name"), 1);
+            eq(logged("pack p-pack: entry 7 left out: \"bad name!\" is not a name an app may have"), 1);
+            eq(logged("pack p-pack: entry 8 left out: \"p-pack\" is the pack itself"), 1); eq(logged("pack p-pack: entry 9 left out: \"P-Pack\" is the pack itself"), 1);
+            eq(logged("pack p-pack: entry 15 left out: \"../p-one\" is not a name an app may have"), 1);
+            eq(logged("pack p-pack: entry 16 left out: \"\" is not a name an app may have"), 1);
+            eq(logged("pack p-inner: listed by pack p-pack, and a pack is not listed by a pack, skipped"), 1);
+            ok((window.__ran || []).indexOf("p-b1") === 0, "what the pack in a pack lists is not loaded by it (p-b1 is p-hybrid's)");
+            eq(statusOf("p-missing"), "missing", "a listed app with no folder is as any app with no folder");
+            eq(logged("app p-missing: no app.json, skipped"), 1);
+            // nothing was asked for but app.json files of names that passed, and the files those apps list
+            const odd = window.__asked.filter(function (url) { return /\.\.|%20|bad name|\/\/|p-two\.\//.test(url); });
+
+            eq(odd.join(" "), "", "no request was built from a name that is not right");
+        });
+
+        t("at most PACK_MAX apps in a pack; the rest are left out and said once", function () {
+            eq(L.PACK_MAX, 32);
+            eq(L.apps.filter(function (a) { return a.name.indexOf("p-big-") === 0; }).length, 32);
+            eq(statusOf("p-big-32"), "missing"); eq(statusOf("p-big-33"), "(not listed)");
+            eq(logged("pack p-big: more than 32 apps listed, the rest left out"), 1);
+            eq(manifests().filter(function (asked) { return asked.indexOf("p-big-") === 0; }).length, 32);
+        });
+
+        t("what is not a pack is an app as before: \"apps\" that is no list, and a pack file that names another folder", function () {
+            eq(statusOf("p-notlist"), "loaded"); ok((window.__ran || []).indexOf("p-notlist") >= 0);
+            eq(logged("app p-notlist: \"apps\" in app.json is not a list, so this is an app and not a pack"), 1);
+            ok(manifests().indexOf("p-b2") === manifests().lastIndexOf("p-b2"), "what it names is not looked for on its account");
+            eq(statusOf("p-othername"), "invalid", "the rule about the folder's name holds for a pack's file too");
+            eq(logged("app p-othername: app.json names it \"somebody-else\", skipped"), 1);
+            eq(L.packs.some(function (p) { return p.name === "p-othername" || p.name === "p-notlist"; }), false);
+        });
+
+        t("the files are asked for in two rounds: every marker's at once, then each pack's apps at once when the pack is reached", function () {
+            const asked = manifests();
+
+            eq(asked.slice(0, 9).join(","), "p-big,p-empty,p-hybrid,p-notlist,p-othername,p-own,p-pack,p-second,p-zlate", "the first round is the markers, as it always was");
+            ok(asked.indexOf("p-big-01") === 9, "then the first pack's");
+            ok(asked.indexOf("p-two") > asked.indexOf("p-b1"), "each pack's when it is reached");
+            eq(asked.indexOf("p-inner") - asked.indexOf("p-two"), 2, "a pack's apps are asked for together");
+
+            const at = function (part) { return window.__asked.map(function (url) { return url.indexOf(part) >= 0; }).indexOf(true); };
+
+            ok(at("p-shared/app.json") > 0, "the pack's last app was asked for");
+            eq(window.__askedAfter[at("p-shared/app.json")].indexOf("p-two"), -1, "before its first app had run: at once, not one by one");
+        });
+
+        t("every app ends with a status, and ready fires once", function () {
+            eq(window.__readyCount, 1);
+            eq(L.apps.filter(function (a) { return a.status === "pending"; }).length, 0);
+            eq(L.apps.filter(function (a) { return !a.builtin; }).length, 32 + 1 + 1 + 1 + 1 + 4 + 1 + 1, "p-big's 32, p-b1, p-notlist, p-othername, p-own, p-pack's four (one missing), p-b2, p-zlate");
+            ok(L.apps.filter(function (a) { return a.builtin; }).length >= 1, "and the bundled apps, first, as always");
+            eq(L.apps.filter(function (a) { return a.builtin; }).every(function (a) { return L.apps.indexOf(a) < L.apps.indexOf(L.apps.filter(function (x) { return !x.builtin; })[0]); }), true);
+        });
+
+        H.finish(window.__warn.filter(function (w) { return w.indexOf("p-big-") < 0 && w.indexOf("p-missing") < 0; }).map(function (w) { return "WARN " + w; }));
+    };
+
+    window.__readyCount = 0;
+    ACEUIAppLoader.ready(function () {
+        window.__readyCount += 1;
+        window.setTimeout(report, 50);
+    });
+    window.setTimeout(function () {
+        if (finished) { return; }
+
+        t("the loader became ready", function () { throw new Error("ready never fired; apps: " + L.apps.map(function (a) { return a.name + "=" + a.status; }).join(" ")); });
+        finished = true;
+        H.finish(window.__log.slice(-12));
+    }, 12000);
+}());
+</script>
+</body>
+</html>

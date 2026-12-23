@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>packs on a menu page: a pack's own switch is never asked</title>
+<!-- On a menu page an app that is switched off is not loaded at all. A pack has no switch; but a player who had the
+     pack's folder on a loader from before packs had a row for it there, and may have switched that row off (measured
+     in the game on 0.29.1, 2026-12-23: a pack's folder is listed on the UI APPS tab, with a switch). That switch must
+     never take the pack's apps away. The apps' own switches count as they always did.
+     This page says it is a menu page, and three names are switched off before the loader starts: the two packs, an
+     app with a marker of its own, and one app of a pack. -->
+<style> body { margin: 0; background: #222; color: #ddd; font: 12px monospace; } #results { white-space: pre; } .absolutecenter { position: absolute; left: 0; top: 0; width: 800px; height: 600px; } </style>
+<script src="doubles.js"></script>
+<script>
+window.__asked = [];
+(function () {
+    // every request for a file, as the page makes them: what was asked for, and in what order
+    const open = XMLHttpRequest.prototype.open;
+
+    XMLHttpRequest.prototype.open = function (method, url) {
+        window.__asked.push(String(url));
+
+        return open.apply(this, arguments);
+    };
+}());
+window.__engine = { handlers: {} };
+window.engine = {
+    on: function (name, callback, context) {
+        const list = window.__engine.handlers[name] = window.__engine.handlers[name] || [];
+        const entry = { cb: callback, ctx: context };
+
+        list.push(entry);
+
+        return { clear: function () { const i = list.indexOf(entry); if (i >= 0) { list.splice(i, 1); } } };
+    },
+    trigger: function (name, command) {
+        if (command !== "SettingsRequestVideoPresetList") { return; }
+
+        window.setTimeout(function () {
+            const response = { __Type: "SettingsResponseVideoPresetList", response: "OK",
+                filenames: ["ACEUIAppLoader-p-pack", "ACEUIAppLoader-p-own", "ACEUIAppLoader-p-hybrid"] };
+
+            (window.__engine.handlers["SettingsResponseVideoPresetList"] || []).slice().forEach(function (e) { e.cb.call(e.ctx || window.engine, response); });
+        }, 0);
+    },
+    whenReady: Promise.resolve()
+};
+</script>
+<script src="lib.js"></script>
+<script>
+// a stock menu page, and what the player switched off: read by the loader before it loads anything
+ACEUIAppLoader.page = "blank.html";
+["p-pack", "p-hybrid", "p-own", "p-two"].forEach(function (name) { ACEUIAppLoader.drawer.state.visible[name] = false; });
+</script>
+</head>
+<body>
+<div class="absolutecenter" id="center"></div>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
+    const L = ACEUIAppLoader.loader;
+    const logged = function (text) { return window.__log.filter(function (l) { return l === "[ACEUIAppLoader] " + text; }).length; };
+    const statusOf = function (name) { const found = L.apps.filter(function (a) { return a.name === name; })[0]; return found ? found.status : "(not listed)"; };
+    let finished = false;
+    const report = function () {
+        if (finished) { return; }
+
+        finished = true;
+
+        t("this page is a menu page to the loader, and the four names are switched off", function () {
+            eq(ACEUIAppLoader.drawer.MENU_PAGES.indexOf(ACEUIAppLoader.page) >= 0, true);
+            ["p-pack", "p-hybrid", "p-own", "p-two"].forEach(function (name) { eq(ACEUIAppLoader.drawer.isVisible(name), false, name); });
+            eq(ACEUIAppLoader.drawer.isVisible("p-one"), true);
+        });
+
+        t("a pack that is switched off is looked into all the same: its apps load", function () {
+            eq(logged("pack p-pack: 6 app(s): p-two, p-one, p-inner, p-missing, p-zlate, p-shared; known already: p-own"), 1);
+            eq(logged("pack p-hybrid: 1 app(s): p-b1"), 1);
+            eq(statusOf("p-one"), "loaded"); eq(statusOf("p-b1"), "loaded");
+            eq((window.__ran || []).join(","), "p-b1,p-one,p-zlate,p-shared", "all of them but the one whose own switch is off");
+            eq(statusOf("p-pack"), "(not listed)"); eq(statusOf("p-hybrid"), "(not listed)");
+            eq(logged("app p-pack: switched off in UI APPS, not loaded on this page"), 0); eq(logged("app p-hybrid: switched off in UI APPS, not loaded on this page"), 0);
+        });
+
+        t("an app's own switch counts as it always did, whether a marker or a pack brought it", function () {
+            eq(statusOf("p-own"), "switched-off"); eq(statusOf("p-two"), "switched-off");
+            eq(logged("app p-own: switched off in UI APPS, not loaded on this page"), 1); eq(logged("app p-two: switched off in UI APPS, not loaded on this page"), 1);
+            eq(document.getElementById("p-two"), null); eq(document.getElementById("p-own"), null);
+        });
+
+        H.finish(window.__warn.filter(function (w) { return w.indexOf("p-missing") < 0; }).map(function (w) { return "WARN " + w; }));
+    };
+
+    ACEUIAppLoader.ready(function () { window.setTimeout(report, 50); });
+    window.setTimeout(function () {
+        if (finished) { return; }
+
+        t("the loader became ready", function () { throw new Error("ready never fired; apps: " + L.apps.map(function (a) { return a.name + "=" + a.status; }).join(" ")); });
+        finished = true;
+        H.finish(window.__log.slice(-12));
+    }, 12000);
+}());
+</script>
+</body>
+</html>

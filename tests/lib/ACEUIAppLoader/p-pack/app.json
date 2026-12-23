@@ -1,0 +1,21 @@
+{
+  "title": "The Pack",
+  "apps": [
+    "p-two",
+    "p-one",
+    "P-ONE",
+    "p-two.",
+    5,
+    null,
+    "bad name!",
+    "p-pack",
+    "P-Pack",
+    "p-inner",
+    "p-missing",
+    "p-own",
+    "p-zlate",
+    "p-shared",
+    "../p-one",
+    ""
+  ]
+}

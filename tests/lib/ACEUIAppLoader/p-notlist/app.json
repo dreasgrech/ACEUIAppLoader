@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0",
+  "title": "Not a list",
+  "apps": "p-b2",
+  "scripts": [
+    "p-notlist.js"
+  ],
+  "pages": [
+    "*"
+  ]
+}
