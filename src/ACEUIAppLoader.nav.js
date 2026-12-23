@@ -61,9 +61,12 @@
  * box; Back taken twice with the game doing nothing, the pause menu not opening from the HUD;
  * the third Back, not taken, doing what it always does. Two things that session showed besides:
  *
- *   - IN THE CAR THE GAME SENDS NO DIRECTIONS AND NO CONFIRM. The arrow keys are the seat
- *     there. A section is for the menus, and for the HUD page while the game shows a menu of
- *     its own on it. Back and Menu arrived on every page tried.
+ *   - IN THE CAR THE KEYBOARD SENDS NO DIRECTIONS AND NO CONFIRM. The arrow keys are the seat
+ *     there. A controller's D-pad does send them in the car (measured with an Xbox controller,
+ *     2026-12-23), so a section there works with a pad and not with the keyboard. Back and
+ *     Menu arrived on every page tried, from both.
+ *   - ON A CONTROLLER, B IS BACK AND START IS MENU, each alone (same session). Only the
+ *     keyboard's Escape is the two at once.
  *   - A SECTION DOES NOT TAKE THE FOCUS BY BEING MADE. A page that has just loaded focuses an
  *     element of its own a moment later, after anything an app focused. Call `focus` when
  *     the app's screen opens, which is when the player asked for it.
@@ -287,6 +290,11 @@ ACEUIAppLoader.nav = (function () {
         const entry = sections.length ? sectionOf(target) : null;
 
         if (!entry || GAME_TAG.test(String(target.tagName))) { return; }
+
+        // A dialog is open over everything: Confirm is the dialog's. The focus can still be on an element of a
+        // section underneath (seen in the game with a controller, 2026-12-23: a dialog with one button takes no
+        // focus by the game's own doing), and pressing that would be acting behind the dialog.
+        if (document.body && document.body.classList.contains(DIALOG_CLASS)) { return; }
 
         if (typeof entry.onConfirm === "function") {
             ACEUIAppLoader.safely("[nav] " + entry.name + " onConfirm", function () { entry.onConfirm(target); });

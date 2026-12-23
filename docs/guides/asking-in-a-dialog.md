@@ -54,7 +54,8 @@ This is the game's own rule for its dialogs.
 - **One dialog at a time.** The game has one dialog for everything, its loading screen included.
 - **The dialog is closed when you hear the answer.** You can open the next one at once.
 - **Escape on the HUD does not pause the game** while your dialog is open.
-- **In the car there are no arrow keys or Enter for menus.** The mouse and Escape work.
+- **In the car the keyboard's arrow keys and Enter are the game's, not the dialog's.** The mouse, Escape and a controller work.
+- **With a controller, a button of the dialog is highlighted when it opens**, so A answers at once.
 - **Check for it** with `if (me.dialog)` when the app also runs on older loaders.
 
 ## Knowing when a dialog is open

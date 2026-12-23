@@ -17,11 +17,18 @@
          cancel answer and hides when "autohide" is there; either way it stops the event;
        - Hide: takes "visible" and the body's class off, empties the title and the message, unblocks Back, calls onHide,
          and puts three new empty functions where the answers were;
-       - the game showing a message of its own (ksUI.showModal) is Show and then its own three answer functions.
+       - the game showing a message of its own (ksUI.showModal) is Show and then its own three answer functions;
+       - with a pad (the body has the class "spatialnav"), Show focuses the dialog's Cancel button three frames later,
+         shown or not; a button that is not shown is `display: none` and cannot take the focus (seen in the game with
+         a controller, 2026-12-23: with a Cancel button the focus was on it within 100 ms; with one button it stayed
+         on the element that opened the dialog, underneath).
      Timers are the page's own here, held and stepped by hand. -->
 <style>
     body { margin: 0; background: #222; color: #ddd; font: 12px monospace; }
     #results { white-space: pre; }
+    /* as the game's stylesheet has it: a button of the dialog is there only when its class is on the dialog */
+    ks-modaldialog ks-btnbasic { display: none; width: 60px; height: 20px; }
+    ks-modaldialog.show-confirm .confirm, ks-modaldialog.show-discard .discard, ks-modaldialog.show-cancel .cancel { display: block; }
 </style>
 <script src="doubles.js"></script>
 <script>
@@ -56,6 +63,7 @@ window.engine = {
         const button = document.createElement("ks-btnbasic");
 
         button.className = "focusable rounded " + kind;
+        button.setAttribute("tabindex", "-1");
         button.setLabelText = function (text) { button.innerHTML = "<div slot=\"name\">" + text + "</div>"; };
         button.setLabelId = function (id) { button.setLabelText(window.engine.translate(id)); };
         button.setLabelId("btn" + capital(kind));
@@ -117,6 +125,9 @@ window.engine = {
             document.body.classList.add("ks-modaldialog-active");
 
             if (opt.autoHide === undefined || opt.autoHide) { modal.classList.add("autohide"); }
+
+            // with a pad the game focuses its last button, Cancel, three frames on: shown or not
+            if (document.body.classList.contains("spatialnav")) { clock.frames.push(function () { modal.btnCancel.focus(); }); }
 
             return modal;
         };
@@ -690,6 +701,23 @@ window.engine = {
             const section = ACEUIAppLoader.nav.section("dialogapp", { selector: ".dlg-item", onCancel: function () { taken += 1; return true; } });
 
             action("cancel"); eq(taken, 1, "with no dialog, the section takes Back");
+            // Confirm on an element of the section presses it; under a dialog it does not
+            let presses = 0;
+
+            item.addEventListener("click", function () { presses += 1; });
+            item.dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+            eq(presses, 1, "with no dialog, Confirm is a press");
+            modal.gameShows();
+            item.dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+            eq(presses, 1, "behind a dialog of the game's, nothing is pressed");
+            modal.Hide();
+            ask({ message: "Ours" });
+            item.dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+            eq(presses, 1, "nor behind one of the loader's");
+            D.close(); await turn();
+            answers.length = 0;
+            item.dispatchEvent(new CustomEvent("sn:enter-down", { bubbles: true }));
+            eq(presses, 2, "and again once it is closed");
             modal.gameShows();
             action("cancel");
             eq(taken, 1, "a dialog of the game's is open: Back is the dialog's"); eq(modal.gameHeardBack, 1);
@@ -701,6 +729,104 @@ window.engine = {
             action("cancel"); eq(taken, 2, "and the section's again once it is closed");
             section.leave();
         } finally { window.SpatialNavigation = had; item.remove(); }
+    });
+
+    add("with a pad the focus is kept in the dialog: on the last button that is shown, when the game's own focus did not land in it", true, async function (modal, ask, answers) {
+        const under = document.createElement("div");
+        const frames = function () { clock.frames.splice(0).forEach(function (run) { run(); }); };
+        const at = function () { const el = document.activeElement; return el === under ? "under" : (el && el.className ? String(el.className).split(" ").pop() : "nothing"); };
+        const before = logged("[dialog] ");
+
+        under.setAttribute("tabindex", "-1"); under.style.cssText = "width: 50px; height: 20px;";
+        document.body.appendChild(under);
+        document.body.classList.add("spatialnav");
+        try {
+            // one button: the game's Cancel is not shown and cannot take the focus, which would stay underneath
+            under.focus(); eq(at(), "under");
+            ask({ message: "One button" });
+            eq(at(), "confirm", "on the one button, at once where it can be");
+            frames(); eq(at(), "confirm", "the game's own try at its hidden Cancel changes nothing");
+            eq(mine(60).length, 0, "and nothing more is tried");
+            modal.btnConfirm.press(); step(0); await turn();
+            eq(answers[0], "confirm");
+            // a Cancel button: the game's own focus lands on it, and it is left there
+            under.focus();
+            ask({ message: "Two", cancel: true });
+            eq(at(), "cancel", "the last button that is shown: the one the game means");
+            frames(); eq(at(), "cancel");
+            D.close(); await turn();
+            // Confirm and Discard, no Cancel: the last one shown
+            under.focus();
+            ask({ message: "Confirm and discard", discard: true });
+            eq(at(), "discard");
+            D.close(); await turn();
+            // a move that takes the focus out of the dialog (the game's navigation knows nothing of dialogs): back it goes
+            ask({ message: "Three", discard: true, cancel: true });
+            modal.btnConfirm.focus(); eq(at(), "confirm");
+            action("left"); eq(at(), "confirm", "a move inside the dialog is the player's");
+            under.focus(); action("down");
+            eq(at(), "cancel", "a move that left the dialog is undone");
+            under.focus(); action("confirm"); eq(at(), "under", "only a move is looked at");
+            D.close(); await turn();
+            // an element just shown cannot take the focus at once: tried again for a moment, and no longer than that
+            const real = modal.btnConfirm.focus;
+            let tries = 0;
+
+            modal.btnConfirm.focus = function () { tries += 1; if (tries >= 3) { real.call(modal.btnConfirm); } };
+            under.focus();
+            ask({ message: "Not yet focusable" });
+            eq(at(), "under"); eq(mine(60).length, 1);
+            step(60); eq(at(), "under"); step(60); eq(at(), "confirm", "the third try");
+            eq(mine(60).length, 0);
+            D.close(); await turn();
+            modal.btnConfirm.focus = function () { tries += 1; };
+            tries = 0; under.focus();
+            ask({ message: "Never focusable" });
+            for (let i = 0; i < 10 && mine(60).length; i++) { step(60); }
+            eq(tries, 6, "six tries, then it is left"); eq(at(), "under");
+            // nor once the dialog has been answered, though it is still on the screen for a turn
+            D.close(); await turn();
+            tries = 0; under.focus();
+            ask({ message: "Answered while still trying" });
+            step(60);
+            const triedBy = tries;
+
+            modal.onConfirm();
+            eq(modal.classList.contains("visible"), true, "answered, and not yet hidden");
+            step(60);
+            eq(tries, triedBy, "no try after the answer");
+            step(0); await turn();
+            // one that throws is said once, and not tried again
+            modal.btnConfirm.focus = function () { throw new Error("no focus here"); };
+            ask({ message: "Throws" });
+            eq(mine(60).length, 0); eq(logged("[dialog] the dialog's button could not be focused: "), 1);
+            D.close(); await turn();
+            modal.btnConfirm.focus = real;
+            // not for a dialog the game has taken, nor after the answer
+            ask({ message: "Taken" });
+            modal.gameShowsKeepingAnswers("fromgame");
+            under.focus(); action("down");
+            eq(at(), "under", "the game's dialog is the game's to focus");
+            step(200); await turn();
+            modal.Hide();
+            ok(logged("[dialog] ") <= before + 1);
+        } finally {
+            document.body.classList.remove("spatialnav");
+            under.remove();
+        }
+    });
+
+    add("with the mouse nothing is focused by the loader, as in the game's own dialogs", true, async function (modal, ask) {
+        const under = document.createElement("div");
+
+        under.setAttribute("tabindex", "-1"); document.body.appendChild(under);
+        try {
+            under.focus();
+            ask({ message: "One button" });
+            eq(document.activeElement, under); eq(mine(60).length, 0);
+            action("down");
+            eq(document.activeElement, under, "nor after a move, while the game is not driven by a pad"); eq(mine(60).length, 0);
+        } finally { under.remove(); }
     });
 
     add("watch: told when a dialog opens and when it has closed, the game's own or the loader's; showing() says how things stand", true, async function (modal, ask) {

@@ -74,6 +74,10 @@ ACEUIAppLoader.dialog = (function () {
     const ANSWERS = ["confirm", "discard", "cancel", "closed", "taken", "busy", "unavailable", "refused"];
     const UI_ACTION = "ui.action";
     const WATCH_MS = 200;
+    const NAV_CLASS = "spatialnav";     // on the body while the game is driven by a pad or the keyboard's menu keys
+    const FOCUS_TRY_MS = 60;
+    const FOCUS_TRIES = 6;
+    const MOVES = ["up", "down", "left", "right"];
     const PAIR_MS = 50;             // Escape is Back and Menu in the same millisecond (measured)
     const MAX_TITLE = 80;
     const MAX_LINE = 200;
@@ -278,6 +282,53 @@ ACEUIAppLoader.dialog = (function () {
         });
     };
 
+    /** True while `current` is still the dialog on the screen: `stillOurs`, declared below, by its name for what is above it. */
+    const ours = function (current) { return stillOurs(current); };
+
+    /**
+     * THE FOCUS, with a pad. The game focuses a dialog's Cancel button as it opens, shown or not;
+     * a button that is not shown cannot take it, so with no Cancel button the focus stays where it
+     * was: on whatever opened the dialog, underneath it. Confirm then presses THAT, behind the
+     * dialog, and the dialog cannot be answered but by Back (seen in the game with a controller,
+     * 2026-12-23: one button, A opened the dialog a second time; with a Cancel button the game's
+     * own focus was on it within 100 ms and A answered).
+     *
+     * So while a dialog of the loader's is open and the game is driven by a pad (the body's
+     * class), the focus is kept in the dialog: when it is outside, it is put on the last button
+     * that is shown -- the one the game means, where there is one. Looked at as the dialog opens
+     * and after every move, a few times each, because an element just shown cannot take the
+     * focus at once. With the mouse nothing is focused, as in the game's own dialogs.
+     */
+    const lastShown = function (current) {
+        const modal = current.modal;
+
+        return current.mask & MASK.cancel ? modal.btnCancel : (current.mask & MASK.discard ? modal.btnDiscard : modal.btnConfirm);
+    };
+
+    const keepFocus = function (current, triesLeft) {
+        if (current.done || triesLeft <= 0 || !document.body.classList.contains(NAV_CLASS)) { return; }
+
+        try {
+            if (!ours(current)) { return; }
+
+            const at = document.activeElement;
+
+            if (at && at !== current.modal && current.modal.contains(at)) { return; }
+
+            const button = lastShown(current);
+
+            if (button && typeof button.focus === "function") { button.focus(); }
+
+            if (document.activeElement === button) { return; }
+        } catch (e) {
+            once("focus", "the dialog's button could not be focused: " + ACEUIAppLoader.errorText(e));
+
+            return;
+        }
+
+        window.setTimeout(function () { keepFocus(current, triesLeft - 1); }, FOCUS_TRY_MS);
+    };
+
     /**
      * True while the game's dialog is still showing what `current` put there. Three things say
      * it is not: the function that answers Confirm is no longer ours (the game's "show_modal"
@@ -387,6 +438,7 @@ ACEUIAppLoader.dialog = (function () {
         current.shown = modal.activeOptions;
         state.current = current;
         current.timer = window.setTimeout(function () { lookAgain(current); }, WATCH_MS);
+        keepFocus(current, FOCUS_TRIES);
     };
 
     const open = function (options) {
@@ -452,6 +504,9 @@ ACEUIAppLoader.dialog = (function () {
         }
 
         state.tookBackAt = 0;
+
+        // a move has been made by now (the game moves, then says so): if it took the focus out of the dialog, back it goes
+        if (current && MOVES.indexOf(e.detail) >= 0) { keepFocus(current, FOCUS_TRIES); }
 
         if (e.detail !== "cancel" || !current) { return; }
 

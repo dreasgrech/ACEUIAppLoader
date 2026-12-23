@@ -20,6 +20,8 @@ That last rule is why an app's elements must not carry the class `focusable`: wh
 | Confirm | `sn:enter-down` on the focused element, then `ui.action` with `confirm` |
 | Back | `ui.action` with `cancel` |
 | Escape | Back and Menu at once, in the same millisecond |
+| B on a controller | Back, alone |
+| Start on a controller | Menu, alone |
 
 On the HUD, the Menu half of an Escape is what pauses the game.
 

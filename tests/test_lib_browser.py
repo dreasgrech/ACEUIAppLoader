@@ -45,7 +45,7 @@ PACKS = os.path.join(ROOT, "tests", "lib", "packs.html")
 PACKS_MENU = os.path.join(ROOT, "tests", "lib", "packs-menu.html")
 # a question in the game's own dialog
 DIALOG = os.path.join(ROOT, "tests", "lib", "dialog.html")
-DIALOG_MIN_CASES = 23
+DIALOG_MIN_CASES = 25
 # a line of text in the game's own notifications
 NOTIFY = os.path.join(ROOT, "tests", "lib", "notify.html")
 NOTIFY_MIN_CASES = 24

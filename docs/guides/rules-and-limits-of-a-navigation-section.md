@@ -16,7 +16,8 @@ What an app's elements must not do in a section made with `ACEUIAppLoader.nav`, 
 | --- | --- | --- |
 | the main menu and the pause menu | yes | yes |
 | the HUD page in the pits, on the setup screen | yes | yes |
-| the HUD while driving | no: the arrow keys are the seat | yes |
+| the HUD while driving, on the keyboard | no: the arrow keys are the seat | yes |
+| the HUD while driving, on a controller | the D-pad moves; A was not tried there | yes |
 
 Seen in the game on each of these, with a test screen. Other menu pages use the same navigation, but were not tried.
 
