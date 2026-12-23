@@ -9,7 +9,7 @@
  * on the script tag overrides that.
  */
 (function () {
-    const FILES = ["core", "console", "dom", "keys", "scroll", "persist", "panel", "loop", "input", "shared", "game", "nav", "notify", "pages", "loader", "drawer", "window", "settings", "uiapps"];
+    const FILES = ["core", "console", "dom", "keys", "scroll", "persist", "panel", "loop", "input", "shared", "game", "dialog", "nav", "notify", "pages", "loader", "drawer", "window", "settings", "uiapps"];
     const script = document.currentScript;
     const base = script.getAttribute("data-src") || script.src.replace(/tests\/lib\/lib\.js.*$/, "src/");
 

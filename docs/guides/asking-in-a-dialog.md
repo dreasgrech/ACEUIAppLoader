@@ -1,0 +1,72 @@
+# Asking in a dialog
+
+A question in the game's own dialog: a title, a message, and up to three buttons. In loader releases after 0.29.1.
+
+```js
+const me = ACEUIAppLoader.app("myapp");
+
+me.dialog({ message: "Delete this lap?", confirm: "DELETE", cancel: "KEEP" }).then(function (answer) {
+    if (answer === "confirm") { deleteLap(); }
+});
+```
+
+![A dialog from an app over the HUD: a title, a message, and two buttons](../images/dialog.jpg)
+
+## Options
+
+| Option | What it is | Default |
+| --- | --- | --- |
+| `title` | the heading | the app's title |
+| `message` | a text, or a list of lines | none |
+| `confirm` | the first button's label | the game's own word |
+| `discard` | `true` or a label: shows a middle button | not shown |
+| `cancel` | `true` or a label: shows a last button | not shown |
+
+`true` gives a button the game's own word, in the player's language.
+
+## The answer
+
+The promise is always fulfilled, with one of these:
+
+| Answer | Meaning |
+| --- | --- |
+| `"confirm"`, `"discard"`, `"cancel"` | the player's choice |
+| `"closed"` | closed by code, or the app was stopped |
+| `"taken"` | the game took the dialog for something of its own |
+| `"busy"` | not opened: a dialog was already showing |
+| `"unavailable"` | not opened: this page has no usable dialog yet |
+| `"refused"` | not opened: the options were not right; the log says why |
+
+Act only on the answer you asked for. Everything else means "not confirmed".
+
+## Escape and Back
+
+- **With one button**, Back answers `"confirm"`.
+- **With more**, Back answers `"cancel"`, whether a Cancel button is shown or not.
+
+This is the game's own rule for its dialogs.
+
+## Good to know
+
+- **Texts are shown as text.** Markup in them is not read.
+- **Your own panels stay above it.** The dialog sits at `z-index: 100`; anything of yours above that stays visible and clickable. Hide it, or ignore clicks, while you wait.
+- **One dialog at a time.** The game has one dialog for everything, its loading screen included.
+- **The dialog is closed when you hear the answer.** You can open the next one at once.
+- **Escape on the HUD does not pause the game** while your dialog is open, in the usual setup. The [reference](../reference/dialog-reference.md#what-it-does-to-the-page) has the exception.
+- **In the car there are no arrow keys or Enter for menus.** The mouse and Escape work.
+- **Check for it** with `if (me.dialog)` when the app also runs on older loaders.
+
+## Closing it yourself
+
+```js
+ACEUIAppLoader.dialog.close();
+```
+
+The answer is then `"closed"`. It closes the loader's dialog whichever app opened it, so call it only for your own.
+
+The loader closes your dialog for you when it stops your app.
+
+## See also
+
+- [dialog reference](../reference/dialog-reference.md)
+- [Showing a notification](showing-a-notification.md)

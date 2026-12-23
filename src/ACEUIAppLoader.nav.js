@@ -64,6 +64,10 @@
  *     element of its own a moment later, after anything an app focused. Call `focus` when
  *     the app's screen opens, which is when the player asked for it.
  *
+ * A DIALOG COMES FIRST: while the game's dialog is open (the body then has the class
+ * "ks-modaldialog-active", which the game's own pages go by as well), Back is the dialog's and
+ * no section is asked. See ACEUIAppLoader.dialog.
+ *
  * What it does not do:
  *
  *   - it does not switch the game's own navigation off while an app's screen is open.
@@ -94,6 +98,7 @@ ACEUIAppLoader.nav = (function () {
     const ACTION_EVENT = "UIExInputsAction";
     const UI_ACTION_EVENT = "ui.action";
     const CANCEL = "cancel";
+    const DIALOG_CLASS = "ks-modaldialog-active";
     const MENU = "menu";
     const ENTER_EVENT = "sn:enter-down";
     /** Every section made here is named with this in front, so that it cannot be taken for one of the game's (those are named after their tags). */
@@ -307,6 +312,9 @@ ACEUIAppLoader.nav = (function () {
         state.tookBackAt = 0;
 
         if (e.detail !== CANCEL || !sections.length) { return; }
+
+        // a dialog of the game's is open over everything: Back is the dialog's, not a section's
+        if (document.body && document.body.classList.contains(DIALOG_CLASS)) { return; }
 
         // asked in the order they stood when Back came: a handler may leave sections, its own included
         const taken = sections.slice().reverse().some(function (entry) {

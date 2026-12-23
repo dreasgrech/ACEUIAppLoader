@@ -203,6 +203,21 @@ document.addEventListener("DOMContentLoaded", function () {
         } finally { panel.remove(); }
     });
 
+    t("contract: a question in the game's dialog (loader releases after 0.29.1)", function () {
+        const D = A.dialog;
+
+        ["open", "close", "isOpen", "available", "busy", "leaveOwner"].forEach(function (name) { eq(typeof D[name], "function", name); });
+        ["WATCH_MS", "MAX_TITLE", "MAX_LINE", "MAX_LINES", "MAX_LABEL"].forEach(function (name) { eq(typeof D[name], "number", name); });
+        eq(D.ANSWERS.join(","), "confirm,discard,cancel,closed,taken,busy,unavailable,refused");
+        eq(typeof A.app("contractdialog").dialog, "function");
+        // always a promise, whatever it is given, and never a throw; with nothing open there is nothing to close
+        [D.open(), D.open(5), D.open({}), D.open({ message: "no dialog on this page" }), A.app("contractdialog").dialog(), A.app("contractdialog").dialog({ message: "m" })].forEach(function (answer) {
+            ok(answer && typeof answer.then === "function", "a promise");
+        });
+        eq(D.isOpen(), false); eq(D.close(), false); eq(D.leaveOwner("contractdialog"), false);
+        eq(D.available(), false, "this page has no dialog of the game's"); eq(D.busy(), false);
+    });
+
     t("contract: changing the game's storage (loader releases after 0.29.1)", function () {
         const had = window.STORAGE;
         const map = { there: 1 };

@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACEUIAppLoader.dialog: a question in the game's own dialog</title>
+<!-- The dialog here is a stand-in written after the game's own (components.js, game 0.10.2: ModalDialog, Btnbasic,
+     ksUI.showModal / hideModal), and ACEUIAppLoader.dialog was tried in the game with a test screen on the main menu
+     and the HUD on 2026-12-22. What the stand-in keeps, because the module is built round each of them:
+       - Show: blocks Back (ksUI.preventBack), marks the dialog "visible" and the body "ks-modaldialog-active", shows the
+         buttons of the mask, sets every button's label anew (the game's own word unless one is given) with innerHTML,
+         sets a title given as `titleText` with innerHTML, sets the message's width ONLY when it is given a message of
+         its own, and adds the class "autohide" when asked - a class that nothing ever takes off again;
+       - Show before the template has loaded does nothing but call itself again three frames later;
+       - a button pressed calls the dialog's answer function, and then Hide when the class "autohide" is there;
+       - Back (the window event "ui.action" with "cancel", heard by a listener the dialog adds after the library's):
+         with Confirm as the only button it calls the confirm answer and does NOT hide; with any other set it calls the
+         cancel answer and hides when "autohide" is there; either way it stops the event;
+       - Hide: takes "visible" and the body's class off, empties the title and the message, unblocks Back, calls onHide,
+         and puts three new empty functions where the answers were;
+       - the game showing a message of its own (ksUI.showModal) is Show and then its own three answer functions.
+     Timers are the page's own here, held and stepped by hand. -->
+<style>
+    body { margin: 0; background: #222; color: #ddd; font: 12px monospace; }
+    #results { white-space: pre; }
+</style>
+<script src="doubles.js"></script>
+<script>
+window.engine = {
+    on: function () { return { clear: function () { return undefined; } }; },
+    off: function () { return undefined; },
+    trigger: function () { return undefined; },
+    call: function () { return Promise.resolve(null); },
+    translate: function (id) { return ({ btnConfirm: "CONFIRM", btnDiscard: "DISCARD", btnCancel: "CANCEL" })[id] || id; }
+};
+</script>
+<script src="lib.js"></script>
+</head>
+<body>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>
+(function () {
+    const H = window.__harness, eq = H.eq, ok = H.ok;
+    const D = ACEUIAppLoader.dialog;
+    const realSetTimeout = window.setTimeout, realClearTimeout = window.clearTimeout, realNow = Date.now;
+    const clock = { now: 1000000, timers: [], ids: 9000, frames: [] };
+    const pageHeard = [];
+    const cases = [];
+
+    const logged = function (text) { return window.__log.filter(function (line) { return line.indexOf(text) >= 0; }).length; };
+
+    const capital = function (kind) { return kind.charAt(0).toUpperCase() + kind.slice(1); };
+
+    /** One of the game's buttons: its label is set with innerHTML, and it is pressed by a click or by Confirm. */
+    const makeButton = function (kind, modal) {
+        const button = document.createElement("ks-btnbasic");
+
+        button.className = "focusable rounded " + kind;
+        button.setLabelText = function (text) { button.innerHTML = "<div slot=\"name\">" + text + "</div>"; };
+        button.setLabelId = function (id) { button.setLabelText(window.engine.translate(id)); };
+        button.setLabelId("btn" + capital(kind));
+        button.press = function () {
+            modal["on" + capital(kind)]();
+
+            if (modal.classList.contains("autohide")) { modal.Hide(); }
+        };
+
+        return button;
+    };
+
+    /** The game's dialog. `loaded` false is one whose template has not loaded yet. */
+    const makeModal = function (loaded) {
+        const modal = document.createElement("ks-modaldialog");
+        const part = function (className) { const el = document.createElement("div"); el.className = className; modal.appendChild(el); return el; };
+        const empty = function () { return function () { return undefined; }; };
+
+        modal.calls = []; modal.hides = 0; modal.shows = 0; modal.gameHeardBack = 0;
+        modal.templateLoaded = false;
+        modal.onConfirm = empty(); modal.onDiscard = empty(); modal.onCancel = empty();
+        modal.onHide = function () { return undefined; };
+        modal.load = function () {
+            // (the game's component holds its title element under the name every element has for its tooltip text)
+            Object.defineProperty(modal, "title", { value: part("modalTitle"), configurable: true, writable: true });
+            modal.message = part("modalMessage");
+            modal.messageVariables = part("message-variables");
+            modal.btnConfirm = makeButton("confirm", modal); modal.btnDiscard = makeButton("discard", modal); modal.btnCancel = makeButton("cancel", modal);
+            [modal.btnConfirm, modal.btnDiscard, modal.btnCancel].forEach(function (b) { modal.appendChild(b); });
+            modal.templateLoaded = true;
+        };
+        modal.Show = function (opt) {
+            modal.calls.push(opt);
+            window.ksUI.preventBack = true;
+
+            if (!modal.templateLoaded) { clock.frames.push(function () { modal.Show(opt); }); return undefined; }
+
+            modal.shows += 1;
+            // a new set on every Show, as the game makes one ({ ...its defaults, ...what it was given })
+            modal.activeOptions = Object.assign({}, opt);
+            modal.dataset.mode = opt.dataMode || "";
+            modal.classList.add("visible");
+            modal.classList.toggle("show-title", Boolean(opt.showTitle));
+            modal.classList.toggle("show-message", Boolean(opt.showMessage));
+            modal.classList.toggle("show-confirm", Boolean(0x100 & opt.buttons));
+            modal.classList.toggle("show-discard", Boolean(0x010 & opt.buttons));
+            modal.classList.toggle("show-cancel", Boolean(0x001 & opt.buttons));
+            modal.buttons = opt.buttons;
+
+            if (opt.titleText !== undefined && opt.titleText !== "") { modal.title.innerHTML = opt.titleText; }
+
+            if (opt.title) { modal.title.setAttribute("data-l10n-id", opt.title); }
+
+            if (opt.message) { modal.message.setAttribute("data-l10n-id", opt.message); modal.message.style.width = opt.messageWidth || "auto"; }
+
+            modal.btnConfirm.setLabelId(opt.confirm || "btnConfirm");
+            modal.btnCancel.setLabelId(opt.cancel || "btnCancel");
+            modal.btnDiscard.setLabelId(opt.discard || "btnDiscard");
+            document.body.classList.add("ks-modaldialog-active");
+
+            if (opt.autoHide === undefined || opt.autoHide) { modal.classList.add("autohide"); }
+
+            return modal;
+        };
+        modal.Hide = function () {
+            modal.hides += 1;
+            modal.classList.remove("visible");
+            modal.title.removeAttribute("data-l10n-id"); modal.title.textContent = "";
+            modal.message.removeAttribute("data-l10n-id"); modal.message.textContent = "";
+            document.body.classList.remove("ks-modaldialog-active");
+            window.ksUI.preventBack = false;
+            modal.onHide();
+            modal.onCancel = empty(); modal.onConfirm = empty(); modal.onDiscard = empty();
+
+            return modal;
+        };
+        /** The game's own Back handling, as its listener on window does it. */
+        modal.onNavCancel = function (e) {
+            if (modal.dataset.mode === "loadingScreen") { return; }
+
+            if (!modal.classList.contains("visible") || e.detail !== "cancel") { return; }
+
+            e.stopImmediatePropagation();
+            modal.gameHeardBack += 1;
+
+            if (modal.buttons === 0x100) { modal.onConfirm(); return; }
+
+            modal.onCancel();
+
+            if (modal.classList.contains("autohide")) { modal.Hide(); }
+        };
+        /** The game shows its loading screen, or one of its own messages that sets no answers: the answer functions stay whose they were. */
+        modal.gameShowsKeepingAnswers = function (mode) { modal.Show({ buttons: mode ? 0x111 : 0x000, dataMode: mode || "loadingScreen", autoHide: false }); };
+        /** The game shows a message of its own in the dialog (ksUI.showModal). */
+        modal.gameShows = function () {
+            modal.Show({ buttons: 0x100, dataMode: "fromgame", autoHide: false });
+            modal.onConfirm = empty(); modal.onDiscard = empty(); modal.onCancel = empty();
+        };
+
+        if (loaded !== false) { modal.load(); }
+
+        document.body.appendChild(modal);
+        window.addEventListener("ui.action", modal.onNavCancel);
+
+        return modal;
+    };
+
+    const action = function (name) { return window.dispatchEvent(new CustomEvent("ui.action", { detail: name })); };
+
+    /** The module's own timers of one delay: other parts of the library use the page's timers too (the console's, on a log line). */
+    const mine = function (ms) { return clock.timers.filter(function (timer) { return timer.ms === ms; }); };
+
+    /** The next of the module's timers of that delay comes due. */
+    const step = function (ms) {
+        const next = mine(ms)[0];
+
+        if (!next) { throw new Error("no timer of " + ms + " ms is waiting"); }
+
+        clock.timers = clock.timers.filter(function (timer) { return timer !== next; });
+        clock.now += ms;
+        next.run();
+    };
+
+    /** Let what the promises owe run. */
+    const turn = async function () { for (let i = 0; i < 5; i++) { await null; } };
+
+    const add = function (name, loaded, fn) { cases.push({ name: name, loaded: loaded, fn: fn }); };
+
+    /** One case with a dialog of its own (`loaded` null: none on the page), a clock of its own, and everything taken away after. */
+    const play = async function (entry) {
+        const modal = entry.loaded === null ? null : makeModal(entry.loaded);
+        const answers = [];
+        const ask = function (options, viaHandle) {
+            const promise = viaHandle ? viaHandle.dialog(options) : D.open(options);
+
+            promise.then(function (answer) { answers.push(answer); });
+
+            return promise;
+        };
+
+        clock.now += 1000000; clock.timers = []; clock.frames = []; pageHeard.length = 0;
+        window.ksUI = { preventBack: false };
+        Date.now = function () { return clock.now; };
+        window.setTimeout = function (run, ms) { clock.ids += 1; clock.timers.push({ run: run, ms: ms || 0, id: clock.ids }); return clock.ids; };
+        window.clearTimeout = function (id) { clock.timers = clock.timers.filter(function (timer) { return timer.id !== id; }); };
+        try {
+            await entry.fn(modal, ask, answers);
+            H.results.push({ name: entry.name, pass: true });
+        } catch (e) {
+            H.results.push({ name: entry.name, pass: false, msg: String(e && e.message || e) });
+        } finally {
+            try { D.close(); } catch (e) { H.results.push({ name: entry.name + " (closing)", pass: false, msg: String(e) }); }
+
+            for (let i = 0; i < 20 && mine(0).length; i++) { step(0); }
+
+            await turn();
+            Date.now = realNow; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout;
+            Array.prototype.slice.call(document.querySelectorAll("ks-modaldialog")).forEach(function (el) { window.removeEventListener("ui.action", el.onNavCancel); el.remove(); });
+            document.body.classList.remove("ks-modaldialog-active");
+            delete window.ksUI;
+        }
+    };
+
+    // a listener of the page's own, added after the library's: what the page still hears
+    window.addEventListener("ui.action", function (e) { pageHeard.push(e.detail); });
+
+    const SHOWN = { title: "", titleText: "", message: "", confirm: "", cancel: "", discard: "", extraCssClass: "", msgVariables: {}, showContent: false,
+        horizontalControls: false, opaque: false, logo: false, dataMode: "", autoHide: false, useKeyEvent: false, forceAllowMouseHover: false,
+        toggleMouseHover: true, hideAfter: 0, restoreFocusOnHide: true, escOnKeyDown: true, messageWidth: "auto" };
+    const label = function (button) { return button.textContent; };
+    const sortedKeys = function (object) { return Object.keys(object).sort().join(","); };
+
+    add("a question: the dialog is shown with a fixed set of the game's options, and the texts are set as text afterwards", true, async function (modal, ask, answers) {
+        eq(D.available(), true); eq(D.busy(), false); eq(D.isOpen(), false);
+        ask({ title: "DELETE THIS LAP?", message: "It cannot be brought back.", confirm: "DELETE", cancel: "KEEP" });
+        eq(modal.shows, 1); eq(D.isOpen(), true); eq(D.busy(), true);
+        eq(sortedKeys(modal.calls[0]), sortedKeys(Object.assign({ buttons: 0, showTitle: 0, showMessage: 0 }, SHOWN)), "every option the game reads is said, and no other");
+        Object.keys(SHOWN).forEach(function (key) { eq(JSON.stringify(modal.calls[0][key]), JSON.stringify(SHOWN[key]), key); });
+        eq(modal.calls[0].buttons, 0x101); eq(modal.calls[0].showTitle, true); eq(modal.calls[0].showMessage, true);
+        eq(modal.title.textContent, "DELETE THIS LAP?"); eq(modal.message.textContent, "It cannot be brought back.");
+        eq(label(modal.btnConfirm), "DELETE"); eq(label(modal.btnCancel), "KEEP"); eq(label(modal.btnDiscard), "DISCARD", "a button that is not shown keeps the game's word");
+        eq(modal.classList.contains("show-cancel"), true); eq(modal.classList.contains("show-discard"), false);
+        await turn(); eq(answers.length, 0, "no answer yet");
+        modal.btnConfirm.press();
+        await turn(); eq(answers.length, 0, "the answer comes a turn later, when the game's own handling of the button is over");
+        step(0);
+        await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm"]));
+        eq(modal.hides, 1, "hidden once, by the loader");
+        eq(D.isOpen(), false); eq(D.busy(), false); eq(window.ksUI.preventBack, false);
+        eq(modal.classList.contains("autohide"), false, "the class the game never takes off again was not put on its dialog");
+        eq(mine(200).length, 0, "the watcher is called off");
+    });
+
+    add("each button answers with its name; a discard button is shown when it is asked for", true, async function (modal, ask, answers) {
+        ask({ message: "Three", discard: "NEITHER", cancel: true });
+        eq(modal.calls[0].buttons, 0x111); eq(label(modal.btnDiscard), "NEITHER"); eq(label(modal.btnCancel), "CANCEL", "true is the game's own word"); eq(label(modal.btnConfirm), "CONFIRM");
+        modal.btnDiscard.press(); step(0); await turn();
+        ask({ message: "Three", discard: true, cancel: "NO" });
+        eq(label(modal.btnDiscard), "DISCARD"); eq(label(modal.btnCancel), "NO");
+        modal.btnCancel.press(); step(0); await turn();
+        ask({ message: "One", cancel: false, discard: null });
+        eq(modal.calls[2].buttons, 0x100, "Confirm alone when nothing else is asked for");
+        modal.btnConfirm.press(); step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["discard", "cancel", "confirm"]));
+        eq(JSON.stringify(D.ANSWERS), JSON.stringify(["confirm", "discard", "cancel", "closed", "taken", "busy", "unavailable", "refused"]));
+        eq(D.WATCH_MS, 200);
+    });
+
+    add("markup in the title, the message and the labels stays text; a message is lines, and an empty line keeps its room", true, async function (modal, ask) {
+        ask({ title: "<i>T</i> & more", message: ["<b>bold</b>", "", "last"], confirm: "<u>YES</u>", discard: "<s>N</s>", cancel: "<em>NO</em>" });
+        eq(modal.title.textContent, "<i>T</i> & more"); eq(modal.title.children.length, 0);
+        eq(modal.message.children.length, 3); eq(modal.message.querySelectorAll("b").length, 0);
+        eq(modal.message.children[0].textContent, "<b>bold</b>"); eq(modal.message.children[1].textContent, "\u00a0"); eq(modal.message.children[2].textContent, "last");
+        eq(label(modal.btnConfirm), "<u>YES</u>"); eq(modal.btnConfirm.querySelectorAll("u").length, 0);
+        eq(label(modal.btnDiscard), "<s>N</s>"); eq(modal.btnDiscard.querySelectorAll("s").length, 0);
+        eq(label(modal.btnCancel), "<em>NO</em>"); eq(modal.btnCancel.querySelectorAll("em").length, 0);
+        eq(modal.calls[0].titleText, "", "the game's own title option takes markup: it is not used");
+        D.close();
+        ask({ message: "one\ntwo" });
+        eq(modal.message.children.length, 2, "a text with line breaks is lines too");
+        eq(modal.calls[1].showTitle, false, "no title, no title line");
+    });
+
+    add("what a dialog before left behind is put right: a translation key on the title or message, and the message's width", true, async function (modal, ask) {
+        modal.title.setAttribute("data-l10n-id", "lblOld"); modal.message.setAttribute("data-l10n-id", "msgOld"); modal.message.style.width = "40rem";
+        ask({ title: "T", message: "M" });
+        eq(modal.title.hasAttribute("data-l10n-id"), false); eq(modal.message.hasAttribute("data-l10n-id"), false);
+        eq(modal.message.style.width, "auto", "the game sets the width only for a message of its own");
+    });
+
+    add("Back: the loader answers it before the game's dialog and before the page; one button is confirm, any other set is cancel", true, async function (modal, ask, answers) {
+        ask({ message: "One button" });
+        action("cancel");
+        await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm"]), "answered at once: nothing of the game's is in the middle of it");
+        eq(modal.hides, 1, "and hidden by the loader"); eq(modal.gameHeardBack, 0, "the game's own listener never heard it"); eq(pageHeard.length, 0, "nor did the page");
+        ask({ message: "Two", cancel: "NO" });
+        action("cancel"); await turn();
+        ask({ message: "Confirm and discard, no cancel button", discard: "NEITHER" });
+        action("cancel"); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm", "cancel", "cancel"]), "the game's rule: cancel, shown or not");
+        eq(modal.hides, 3); eq(pageHeard.length, 0);
+        clock.now += 1000;
+        action("cancel");
+        eq(JSON.stringify(pageHeard), JSON.stringify(["cancel"]), "with no dialog open, Back is the page's again");
+    });
+
+    add("Escape is Back and Menu at once: the Menu half is kept from the page, and Menu alone while a dialog is open as well", true, async function (modal, ask, answers) {
+        ask({ message: "On the HUD, Menu pauses the game", cancel: true });
+        action("menu");
+        eq(pageHeard.length, 0, "Menu alone, a dialog open: kept from the page"); eq(D.isOpen(), true);
+        action("cancel"); action("menu");
+        await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["cancel"])); eq(pageHeard.length, 0, "neither half of the Escape reached the page");
+        action("menu");
+        eq(JSON.stringify(pageHeard), JSON.stringify(["menu"]), "the next Menu is the page's");
+        pageHeard.length = 0;
+        ask({ message: "again", cancel: true });
+        action("cancel"); clock.now += 50; action("menu");
+        eq(pageHeard.length, 0, "50 ms on is still its other half");
+        ask({ message: "again", cancel: true });
+        action("cancel"); clock.now += 51; action("menu");
+        eq(JSON.stringify(pageHeard), JSON.stringify(["menu"]), "a Menu 51 ms after the Back is not");
+        pageHeard.length = 0;
+        ask({ message: "once more", cancel: true });
+        action("cancel"); clock.now -= 5000; action("menu");
+        eq(JSON.stringify(pageHeard), JSON.stringify(["menu"]), "nor one from before it, by the clock");
+        pageHeard.length = 0;
+        ask({ message: "a last one", cancel: true });
+        action("cancel"); action("down"); action("menu");
+        eq(JSON.stringify(pageHeard), JSON.stringify(["down", "menu"]), "nor one that comes after another action");
+    });
+
+    add("Back where the game's dialog hears it first (the library came in by the HUD page): the same answers, and the loader closes what the game leaves open", true, async function (modal, ask, answers) {
+        const back = function () { modal.onNavCancel({ detail: "cancel", stopImmediatePropagation: function () { return undefined; } }); };
+
+        ask({ message: "One button" });
+        back();
+        eq(modal.hides, 0, "the game answers Back on one button without hiding");
+        await turn(); eq(answers.length, 0);
+        step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm"])); eq(modal.hides, 1, "hidden by the loader a turn later"); eq(modal.classList.contains("visible"), false);
+        ask({ message: "Two", cancel: true });
+        back();
+        step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm", "cancel"])); eq(modal.hides, 2);
+        // with the class an earlier dialog of the game's left on it, the game hides after Back itself
+        modal.classList.add("autohide");
+        ask({ message: "Two again", cancel: true });
+        back();
+        eq(modal.hides, 3, "hidden by the game");
+        step(0); await turn();
+        eq(answers[2], "cancel"); eq(modal.hides, 3, "and not a second time by the loader");
+    });
+
+    add("an answer from a button that is not shown follows the rule for Back: the game focuses its Cancel button, shown or not", true, async function (modal, ask, answers) {
+        ask({ message: "One button" });
+        modal.btnCancel.press(); step(0); await turn();
+        ask({ message: "One button" });
+        modal.btnDiscard.press(); step(0); await turn();
+        ask({ message: "Confirm and cancel", cancel: true });
+        modal.btnDiscard.press(); step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm", "confirm", "cancel"]));
+    });
+
+    add("the game does not hide after a button unless an earlier dialog left its class behind: the loader hides, a turn after the answer, and only if the game has not", true, async function (modal, ask, answers) {
+        // the class is there from a dialog of the game's before: the game hides, the loader does not hide again
+        modal.classList.add("autohide");
+        ask({ message: "Hidden by the game" });
+        modal.btnConfirm.press();
+        eq(modal.hides, 1);
+        step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["confirm"])); eq(modal.hides, 1, "not a second time");
+        answers.length = 0; modal.hides = 0; modal.shows = 0;
+        modal.classList.remove("autohide");
+        ask({ message: "Not hidden by the game", cancel: true });
+        modal.btnConfirm.press();
+        eq(modal.hides, 0); eq(modal.classList.contains("visible"), true);
+        eq(D.isOpen(), false, "answered: no longer the loader's to answer"); eq(D.busy(), true, "but still on the screen");
+        ask({ message: "too early" });
+        await turn(); eq(JSON.stringify(answers), JSON.stringify(["busy"]), "nothing is opened over it meanwhile");
+        step(0); await turn();
+        eq(modal.hides, 1); eq(JSON.stringify(answers), JSON.stringify(["busy", "confirm"]));
+        eq(D.busy(), false, "free when the app hears the answer");
+        ask({ message: "at once after the answer" });
+        eq(modal.shows, 2);
+        eq(modal.classList.contains("autohide"), false);
+    });
+
+    add("the game takes the dialog for a message of its own: the answer is \"taken\", and the game's dialog is left alone", true, async function (modal, ask, answers) {
+        ask({ message: "Ours", cancel: true });
+        eq(mine(200).length, 1, "a watcher runs while it is open");
+        step(200);
+        eq(mine(200).length, 1, "still ours: it looks again"); await turn(); eq(answers.length, 0);
+        modal.gameShows();
+        step(200); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["taken"]));
+        eq(modal.hides, 0, "not hidden: it is the game's now"); eq(modal.classList.contains("visible"), true);
+        eq(D.isOpen(), false); eq(D.busy(), true); eq(mine(200).length, 0); eq(mine(0).length, 0);
+        // Back and Menu are the game's again
+        action("cancel"); eq(modal.gameHeardBack, 1); action("menu"); eq(pageHeard.indexOf("menu") >= 0, true, "Menu reached the page");
+        eq(D.close(), false, "and close has nothing of the loader's to close");
+    });
+
+    add("the game takes the dialog and leaves the answer functions alone (its loading screen does): \"taken\" all the same, and nothing of the loader's touches it", true, async function (modal, ask, answers) {
+        ask({ message: "One button" });
+        modal.gameShowsKeepingAnswers();
+        ok(modal.onConfirm !== undefined);
+        // before the watcher has looked: Back, Menu, close and a stopped app leave the game's screen alone
+        action("cancel"); action("menu");
+        eq(modal.hides, 0, "the loading screen is not hidden by Back"); eq(pageHeard.indexOf("menu") >= 0, true, "and Menu reached the page");
+        await turn(); eq(answers.length, 0, "nor did Back answer the app");
+        ask({ message: "Second", owner: "x" });
+        await turn(); eq(answers[0], "busy");
+        eq(D.close(), false); eq(modal.hides, 0);
+        await turn(); eq(JSON.stringify(answers), JSON.stringify(["busy", "taken"]));
+        eq(modal.classList.contains("visible"), true); eq(modal.dataset.mode, "loadingScreen");
+        // seen by the watcher
+        modal.Hide();
+        ask({ message: "Again" });
+        modal.gameShowsKeepingAnswers();
+        step(200); await turn();
+        eq(answers[2], "taken"); eq(modal.hides, 1);
+        // and a button of the game's that still calls our function answers nothing more, and hides nothing
+        modal.Hide();
+        ask({ message: "A third" });
+        const ours = modal.onConfirm;
+
+        modal.gameShowsKeepingAnswers();
+        ours();
+        await turn();
+        eq(answers[3], "taken", "a button of the game's dialog is no answer to the app's question");
+        eq(modal.hides, 2, "and the game's screen is not hidden for it"); eq(mine(0).length, 0);
+        // the same by Back, on a dialog of the game's own that is not the loading screen
+        modal.Hide();
+        ask({ message: "One more", cancel: true });
+        modal.gameShowsKeepingAnswers("fromgame");
+        modal.onNavCancel({ detail: "cancel", stopImmediatePropagation: function () { return undefined; } });
+        await turn();
+        eq(answers[4], "taken"); eq(modal.classList.contains("visible"), true);
+        answers.pop();
+        // the dialog taken off the page altogether
+        modal.Hide();
+        ask({ message: "A fourth" });
+        modal.remove();
+        step(200); await turn();
+        eq(answers[4], "taken"); eq(D.isOpen(), false);
+        document.body.appendChild(modal);
+    });
+
+    add("the game hides the dialog (a page change, its own \"hide\"): \"taken\" as well, and Back before the watcher looks is not answered by the loader", true, async function (modal, ask, answers) {
+        ask({ message: "Ours", cancel: true });
+        modal.Hide();
+        action("cancel");
+        eq(JSON.stringify(pageHeard), JSON.stringify(["cancel"]), "Back went to the page: the dialog is gone");
+        action("menu");
+        eq(JSON.stringify(pageHeard), JSON.stringify(["cancel", "menu"]), "and so did Menu");
+        await turn(); eq(answers.length, 0);
+        step(200); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["taken"])); eq(modal.hides, 1);
+        // taken between the answer and the turn after it: the game's dialog is not hidden by the loader
+        ask({ message: "Ours again" });
+        modal.onConfirm();
+        modal.gameShows();
+        step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["taken", "confirm"])); eq(modal.hides, 1, "the game's message stays"); eq(modal.classList.contains("visible"), true);
+        // no longer shown, though nothing replaced the answers: gone all the same
+        modal.Hide();
+        ask({ message: "Unshown" });
+        modal.classList.remove("visible");
+        step(200); await turn();
+        eq(answers[2], "taken");
+        answers.pop();
+        // and close() on one the game has taken says so
+        modal.Hide();
+        ask({ message: "A third" });
+        modal.gameShows();
+        eq(D.close(), false);
+        await turn(); eq(answers[2], "taken"); eq(modal.classList.contains("visible"), true);
+    });
+
+    add("close(): the answer is \"closed\" and the dialog is hidden at once; with none open it is false", true, async function (modal, ask, answers) {
+        eq(D.close(), false);
+        ask({ message: "Closing", cancel: true });
+        eq(D.close(), true);
+        eq(modal.hides, 1); eq(D.isOpen(), false);
+        await turn(); eq(JSON.stringify(answers), JSON.stringify(["closed"]));
+        eq(D.close(), false); eq(mine(200).length, 0);
+        modal.btnConfirm.press();
+        await turn(); eq(answers.length, 1, "a button afterwards answers nothing");
+        // an answer function called twice (the game's Back and a button in the same moment) is one answer and one closing
+        ask({ message: "Twice", cancel: true });
+        const answerConfirm = modal.onConfirm, answerCancel = modal.onCancel;
+
+        answerConfirm(); answerCancel(); answerConfirm();
+        eq(mine(0).length, 1, "one closing is owed, not three");
+        step(0); await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["closed", "confirm"])); eq(modal.hides, 2, "one more than before it");
+    });
+
+    add("one dialog at a time: a second is \"busy\", as is any while the game's own is showing or the page says a dialog is open", true, async function (modal, ask, answers) {
+        ask({ message: "First" }); ask({ message: "Second" });
+        await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["busy"])); eq(modal.shows, 1); eq(modal.message.textContent, "First");
+        D.close(); await turn();
+        modal.gameShows();
+        ask({ message: "Over the game's" });
+        await turn(); eq(answers[2], "busy"); eq(modal.shows, 2, "not shown again");
+        modal.Hide();
+        document.body.classList.add("ks-modaldialog-active");
+        eq(D.busy(), true);
+        ask({ message: "The page says a dialog is open" });
+        await turn(); eq(answers[3], "busy");
+        document.body.classList.remove("ks-modaldialog-active");
+        // and the dialog's own mark alone
+        modal.classList.add("visible");
+        eq(D.busy(), true);
+        ask({ message: "The dialog says it is shown" });
+        await turn(); eq(answers[4], "busy");
+        modal.classList.remove("visible");
+        ask({ message: "Free again" });
+        eq(modal.shows, 3);
+    });
+
+    add("no usable dialog: \"unavailable\", and nothing is called - none on the page, a template that has not loaded, a part missing", null, async function (none, ask, answers) {
+        eq(D.available(), false); eq(D.busy(), false);
+        ask({ message: "No dialog" });
+        await turn(); eq(JSON.stringify(answers), JSON.stringify(["unavailable"]));
+
+        const early = makeModal(false);
+
+        eq(D.available(), false);
+        ask({ message: "Too early" });
+        await turn(); eq(answers[1], "unavailable"); eq(early.calls.length, 0, "Show is not called: the game would show it again three frames later and wipe the texts");
+        early.load();
+        eq(D.available(), true);
+        // every part there, but the game has not said its template is loaded
+        early.templateLoaded = false;
+        eq(D.available(), false);
+        ask({ message: "Parts but no template" });
+        await turn(); eq(answers[2], "unavailable"); eq(early.calls.length, 0);
+        answers.pop();
+        early.templateLoaded = true;
+        early.btnDiscard = undefined;
+        eq(D.available(), false);
+        ask({ message: "A part is missing" });
+        await turn(); eq(answers[2], "unavailable"); eq(early.calls.length, 0);
+        early.btnDiscard = makeButton("discard", early);
+        early.Hide = undefined;
+        ask({ message: "No Hide" });
+        await turn(); eq(answers[3], "unavailable");
+    });
+
+    add("a dialog that throws when shown, or does not show: \"unavailable\", said in the log, and not left on the screen", true, async function (modal, ask, answers) {
+        const show = modal.Show;
+        const before = logged("[dialog] the game's dialog could not be opened: ");
+
+        modal.Show = function (opt) { show(opt); throw new Error("boom"); };
+        ask({ message: "Throws" });
+        await turn();
+        eq(JSON.stringify(answers), JSON.stringify(["unavailable"])); eq(logged("[dialog] the game's dialog could not be opened: "), before + 1);
+        eq(modal.classList.contains("visible"), false, "hidden again"); eq(D.isOpen(), false); eq(window.ksUI.preventBack, false);
+        modal.Show = function () { return undefined; };
+        ask({ message: "Does not show" });
+        await turn(); eq(answers[1], "unavailable"); eq(D.isOpen(), false);
+        modal.Show = show;
+        ask({ message: "Works again" });
+        eq(D.isOpen(), true);
+    });
+
+    add("options that are not right: \"refused\", said once each, never a throw; texts are cut", true, async function (modal, ask, answers) {
+        const bare = Object.create(null);
+        const trap = {};
+        const before = logged("[dialog] ");
+
+        Object.defineProperty(trap, "message", { get: function () { throw new Error("no reading"); } });
+        [undefined, null, "text", 5, {}, { title: "  ", message: "" }, { message: 5 }, { message: ["a", 5] }, { title: 5, message: "m" }, { message: "m", confirm: 5 },
+            { message: "m", cancel: "" }, { message: "m", discard: {} }, { message: "m", owner: 5 }, trap, { message: "m", cancel: bare }].forEach(function (options) { ask(options); });
+        await turn();
+        eq(answers.length, 15); ok(answers.every(function (a) { return a === "refused"; }), answers.join(","));
+        eq(modal.calls.length, 0);
+        ok(logged("[dialog] ") > before, "said");
+        eq(logged("[dialog] a dialog's title is a text; got number: not opened"), 1, "each by its own reason");
+        eq(logged("[dialog] a dialog's message is a text, or a list of lines of text; got number: not opened"), 1);
+
+        const said = logged("[dialog] ");
+
+        ask({ message: 5 }); ask("text");
+        await turn(); eq(logged("[dialog] "), said, "the same again is not said again");
+        eq(D.MAX_TITLE, 80); eq(D.MAX_LINE, 200); eq(D.MAX_LINES, 12); eq(D.MAX_LABEL, 30);
+        ask({ title: "  " + new Array(100).join("T") + "  ", message: new Array(20).join("line " + new Array(60).join("word ") + "\n"), confirm: "  " + new Array(50).join("L") });
+        eq(modal.title.textContent.length, 80); eq(modal.title.textContent.slice(-1), "\u2026");
+        eq(modal.message.children.length, 12); eq(modal.message.children[0].textContent.length, 200);
+        eq(label(modal.btnConfirm).length, 30);
+        D.close();
+        ask({ title: "Only a title" });
+        eq(modal.calls[1].showTitle, true); eq(modal.calls[1].showMessage, false); eq(D.isOpen(), true);
+        D.close();
+        ask({ title: "A title and an empty message", message: "" });
+        eq(modal.calls[2].showMessage, false, "a message of nothing is no message"); eq(modal.message.children.length, 0);
+        D.close();
+        ask({ title: "Empty lines", message: ["", "  "] });
+        eq(modal.calls[3].showMessage, false);
+    });
+
+    add("the app handle's dialog: the app's title when none is given, and the loader closes it when it stops the app", true, async function (modal, ask, answers) {
+        const me = ACEUIAppLoader.app("dialogapp");
+
+        eq(typeof me.dialog, "function");
+        ask({ message: "From the handle", extraCssClass: "x", hideAfter: 100 }, me);
+        eq(modal.title.textContent, me.title); eq(modal.calls[0].extraCssClass, ""); eq(modal.calls[0].hideAfter, 0);
+        eq(D.leaveOwner("another"), false, "another app's is not closed"); eq(D.isOpen(), true);
+        eq(D.leaveOwner(""), false); eq(D.leaveOwner(), false);
+        eq(D.leaveOwner("dialogapp"), true);
+        await turn(); eq(JSON.stringify(answers), JSON.stringify(["closed"])); eq(modal.hides, 1);
+        ask({ title: "Own title", message: "m", confirm: "OK" }, me);
+        eq(modal.title.textContent, "Own title"); eq(label(modal.btnConfirm), "OK");
+        D.close(); await turn();
+        ask("text", me); ask(undefined, me);
+        await turn(); eq(answers[2], "refused"); eq(answers[3], "refused");
+        // one opened without an owner is nobody's to sweep
+        ask({ message: "No owner" });
+        eq(D.leaveOwner("dialogapp"), false); eq(D.leaveOwner(""), false); eq(D.leaveOwner(), false); eq(D.isOpen(), true);
+        D.close(); await turn();
+        ask({ message: "Every button, by the handle", confirm: "A", discard: "B", cancel: "C" }, me);
+        eq(modal.calls[modal.calls.length - 1].buttons, 0x111); eq(label(modal.btnConfirm), "A"); eq(label(modal.btnDiscard), "B"); eq(label(modal.btnCancel), "C");
+    });
+
+    add("a section of ACEUIAppLoader.nav stands aside while a dialog is open, the game's own included", true, async function (modal, ask, answers) {
+        const had = window.SpatialNavigation;
+        const item = document.createElement("div");
+        let taken = 0;
+
+        item.className = "dlg-item"; document.body.appendChild(item);
+        window.SpatialNavigation = { sections: {}, add: function (id, c) { this.sections[id] = c; }, remove: function (id) { delete this.sections[id]; }, getSections: function () { return this.sections; },
+            makeFocusable: function () { return undefined; }, focus: function () { return false; } };
+        try {
+            const section = ACEUIAppLoader.nav.section("dialogapp", { selector: ".dlg-item", onCancel: function () { taken += 1; return true; } });
+
+            action("cancel"); eq(taken, 1, "with no dialog, the section takes Back");
+            modal.gameShows();
+            action("cancel");
+            eq(taken, 1, "a dialog of the game's is open: Back is the dialog's"); eq(modal.gameHeardBack, 1);
+            modal.Hide();
+            ask({ message: "Ours over the section", cancel: true });
+            action("cancel"); await turn();
+            eq(taken, 1); eq(answers[0], "cancel");
+            clock.now += 1000;
+            action("cancel"); eq(taken, 2, "and the section's again once it is closed");
+            section.leave();
+        } finally { window.SpatialNavigation = had; item.remove(); }
+    });
+
+    const run = async function () {
+        for (const entry of cases) { await play(entry); }
+    };
+
+    run().then(function () {
+        H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
+    }, function (e) {
+        H.t("the page ran to its end", function () { throw e; });
+        H.finish([]);
+    });
+}());
+</script>
+</body>
+</html>

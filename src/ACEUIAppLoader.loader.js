@@ -647,6 +647,9 @@ ACEUIAppLoader.loader = (function () {
         // whatever its detach forgot or never reached: a section left behind would go on taking Back on this page
         if (ACEUIAppLoader.nav) { ACEUIAppLoader.nav.leaveOwner(name); }
 
+        // and a dialog it left open would wait for an answer nobody hears
+        if (ACEUIAppLoader.dialog) { ACEUIAppLoader.dialog.leaveOwner(name); }
+
         entry.instance = null;
 
         if (root) { root.removeAttribute(MOUNTED_ATTR); }
@@ -1136,6 +1139,33 @@ ACEUIAppLoader.loader = (function () {
             }
         };
 
+        /**
+         * A question in the game's own dialog, under this app's name (see ACEUIAppLoader.dialog):
+         * the loader closes it when it stops the app. With no title given, the app's title.
+         * Always a promise, always fulfilled.
+         */
+        const dialog = function (options) {
+            if (!ACEUIAppLoader.dialog) { return Promise.resolve("unavailable"); }
+
+            // anything that is not an object is for the call itself to refuse and say
+            if (!options || typeof options !== "object") { return ACEUIAppLoader.dialog.open(options); }
+
+            try {
+                return ACEUIAppLoader.dialog.open({
+                    owner: name,
+                    title: options.title === undefined || options.title === null ? String(title) : options.title,
+                    message: options.message,
+                    confirm: options.confirm,
+                    discard: options.discard,
+                    cancel: options.cancel
+                });
+            } catch (e) {
+                log("dialog failed: " + ACEUIAppLoader.errorText(e));
+
+                return Promise.resolve("refused");
+            }
+        };
+
         return {
             name: name,
             title: title,
@@ -1164,6 +1194,7 @@ ACEUIAppLoader.loader = (function () {
             options: optionsFor,
             widgets: widgetsFor,
             notify: notify,
+            dialog: dialog,
             mount: mount
         };
     };

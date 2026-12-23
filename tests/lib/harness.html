@@ -6456,6 +6456,42 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
+        t("loader: stopping an app closes the dialog it left open, and nobody else's", function () {
+            const D = ACEUIAppLoader.dialog;
+            const hadUi = window.ksUI;
+            const modal = document.createElement("ks-modaldialog");
+            const root = document.createElement("div");
+            const entry = { name: "dialogleft", info: { title: "Dialog left" }, status: "loaded" };
+            const part = function () { const el = document.createElement("div"); modal.appendChild(el); return el; };
+
+            // the game's dialog, as far as opening and hiding it goes (tests/lib/dialog.html has the whole of it)
+            Object.defineProperty(modal, "title", { value: part(), configurable: true, writable: true });
+            modal.message = part(); modal.btnConfirm = part(); modal.btnDiscard = part(); modal.btnCancel = part();
+            modal.templateLoaded = true; modal.hides = 0;
+            modal.Show = function () { modal.classList.add("visible"); return modal; };
+            modal.Hide = function () { modal.hides += 1; modal.classList.remove("visible"); modal.onConfirm = function () { return undefined; }; return modal; };
+            document.body.appendChild(modal);
+            root.id = "dialogleft"; root.setAttribute("data-app", "dialogleft");
+            document.getElementById("center").appendChild(root);
+            ACEUIAppLoader.loader.apps.push(entry);
+            entry.attach = function () { ACEUIAppLoader.app("dialogleft").dialog({ message: "Left open" }); return {}; };
+            entry.detach = function () { return undefined; };
+            try {
+                eq(ACEUIAppLoader.loader.activate("dialogleft"), true);
+                eq(D.isOpen(), true);
+                // another app stopping does not close it
+                D.leaveOwner("someoneelse");
+                eq(D.isOpen(), true); eq(modal.hides, 0);
+                eq(ACEUIAppLoader.loader.deactivate("dialogleft"), true, "stopped");
+                eq(D.isOpen(), false, "its dialog is closed"); eq(modal.hides, 1); eq(modal.classList.contains("visible"), false);
+            } finally {
+                D.close();
+                modal.remove(); root.remove();
+                window.ksUI = hadUi;
+                ACEUIAppLoader.loader.apps.splice(ACEUIAppLoader.loader.apps.indexOf(entry), 1);
+            }
+        });
+
         t("drawer: an app whose attach returns nothing can still be stopped and started again", function () {
             const d = ACEUIAppLoader.drawer;
             /* The loader took "attach returned something" as "running": an app returning nothing
