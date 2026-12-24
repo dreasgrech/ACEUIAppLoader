@@ -74,5 +74,6 @@ Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG
 | `dialog.jpg`, `notification.jpg` | the 0.30.0 release notes | The first pictures of a dialog and of notifications; the release notes link them. |
 | `name-notice.jpg` | When an app takes over a name | The notification, cut from a main-menu screenshot of two test apps sharing the folder `nametest` (2026-12-23). |
 | `first-app.jpg` | Your first app | The page's own code, installed as `myapp` and photographed in the car after being dragged (2026-12-24). |
+| `ui-apps-tab.jpg` | Using your apps | The UI APPS tab, cut from a settings screenshot above its pack heading (2026-12-23). |
 | `row-highlight.jpg` | Highlighting your app from the drawer | A drawer row pointed at and its app tinted red, cut from a HUD screenshot. |
 | `window.jpg` | Windows | The App drawer options window, cut from the README's drawer settings picture. |

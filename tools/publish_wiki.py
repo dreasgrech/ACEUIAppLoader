@@ -33,6 +33,13 @@ BRANCH = "main"
 # A third item is the page's name in the sidebar and on Home, where its title would repeat its group's
 # heading down a whole list ("dom" under "Reference", for the page "dom reference").
 GROUPS = (
+    ("For players", (
+        ("players/installing-the-loader.md", "Installing the loader"),
+        ("players/installing-an-app.md", "Installing an app"),
+        ("players/using-your-apps.md", "Using your apps"),
+        ("players/when-something-is-not-right.md", "When something is not right"),
+        ("players/updating-and-removing.md", "Updating and removing"),
+    )),
     ("Getting started", (
         ("getting-started/your-first-app.md", "Your first app"),
         ("getting-started/app-json.md", "The app.json file"),
@@ -227,8 +234,9 @@ def listed(groups, heading):
 
 def home(groups=GROUPS):
     # no heading of its own: the wiki heads the page with its name
-    lines = ["Support for custom UI apps in Assetto Corsa EVO. The loader, its downloads and how to install it are on the [repository's front page](" + REPO_URL + "#readme).",
-             "", "These pages are for people who write apps and mods for it. New here? Start with [Your first app](Your-first-app).", ""]
+    lines = ["Support for custom UI apps in Assetto Corsa EVO. The loader and its downloads are on the [repository's front page](" + REPO_URL + "#readme).",
+             "", "- **Playing with apps?** Start with [Installing the loader](Installing-the-loader).",
+             "- **Writing an app or a mod?** Start with [Your first app](Your-first-app).", ""]
     lines += listed(groups, lambda group: "## " + group)
     lines += ["They are published from the `docs` folder of the repository, where the rest of the documentation is: [docs](" + REPO_URL + "/tree/" + BRANCH + "/docs).",
               "", MARK, ""]
