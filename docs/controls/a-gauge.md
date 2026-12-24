@@ -2,6 +2,8 @@
 
 A needle on a dial. It is one element, turned with `transform: rotate`.
 
+![The advanced example of this page in the car: a dark round dial with a white needle a little left of upright, and 45% under it](../images/control-gauge.jpg)
+
 ## A simple example
 
 A needle that follows a value between two angles.

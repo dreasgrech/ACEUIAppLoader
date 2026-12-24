@@ -4,7 +4,7 @@ The two controls most apps start with: a number the player reads, and a bar that
 
 Both follow the same rule: build the elements once, and afterwards change only text and `transform`. See [Keeping an app fast](../practice/keeping-an-app-fast.md).
 
-![The two examples of this page in the car: the readout says SPEED 141 km/h, and under it the bar is full and red at full throttle](../images/control-readout-bar.jpg)
+![The two examples of this page in the car: the readout says SPEED 69 km/h, and under it the bar is a third full and green, with a white marker where the throttle was a moment ago](../images/control-readout-bar.jpg)
 
 ## A simple example
 
