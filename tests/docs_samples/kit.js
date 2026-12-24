@@ -29,3 +29,17 @@ window.__sampleKey = function (type, code, target) {
 
     return e;
 };
+
+/**
+ * A case that waits: `fn` may return a promise. Returns a promise that is fulfilled when the
+ * case is over, passed or failed, so a fixture can run its cases in turn and then finish.
+ */
+window.__sampleCase = function (name, fn) {
+    const results = window.__harness.results;
+
+    return Promise.resolve().then(fn).then(function () {
+        results.push({ name: name, pass: true });
+    }, function (e) {
+        results.push({ name: name, pass: false, msg: String(e && e.message || e) });
+    });
+};
