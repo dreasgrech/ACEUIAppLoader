@@ -39,15 +39,21 @@ An app that could not load is listed with the reason.
 
 Click **OPTIONS** at the top of the drawer.
 
-- **Open it another way:** with a key of your choice, or with a click at the edge.
+- **Open it another way:** with a key of your choice, or with a click at the edge. The key is unset until you choose one.
+- **Make the edge easier or harder to hit:** a wider zone, only part of the edge, or a short wait.
 - **Put it on the left edge**, or keep it open with the pin.
-- **Change its size and look.**
+- **Change its size and look**, or have it fade in if the slide stutters.
 - **Switch off** the red outline, or right-click for options.
+
+Every option is listed on [The app drawer's own options](../surfaces/the-app-drawers-own-options.md).
 
 ## Good to know
 
-- **A second monitor to the right?** If the pointer leaves the screen before the drawer opens, put the drawer on the left edge, or give it a key.
+- **A second monitor to the right?** If the pointer leaves the screen before the drawer opens, put the drawer on the left edge, widen the zone, or give it a key.
+- **Triple screens:** the experimental "Triple screen" option puts the drawer at the edge of the centre screen.
+- **The drawer needs a mouse.** A controller alone cannot open it yet.
 - **The drawer does not open over a hidden HUD.**
+- **Options are shared between racing and free roam.** Positions are kept for each; an app you have not moved on one starts where it is on the other.
 - **Developer tools are hidden** until you switch on DEVELOPER APPS, at the foot of the drawer.
 
 ## See also

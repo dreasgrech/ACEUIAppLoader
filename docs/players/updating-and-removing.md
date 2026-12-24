@@ -34,14 +34,7 @@ What stays behind is a few small records in the game's own settings file: which 
 
 ## Is it safe?
 
-| | |
-| --- | --- |
-| **Nothing runs** | no program, no installer, nothing in the background. It is a file the game reads |
-| **Your game folder is untouched** | everything lives in `Saved Games`, beside your settings and setups |
-| **It does not go online** | no account, no telemetry, no update check |
-| **It works in multiplayer** | it changes only what you see on your own screen |
-| **It is not a cheat** | it changes the interface, and nothing about how the car drives |
-| **You can read all of it** | every line is in the repository |
+The loader runs no program, stays out of your game folder, and does not go online. The full answer is on the [front page](../../README.md#is-it-safe).
 
 An app is another author's code. Install apps from authors you trust.
 

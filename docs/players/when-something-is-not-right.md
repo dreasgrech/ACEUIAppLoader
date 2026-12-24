@@ -30,6 +30,9 @@ Open the newest file in `%USERPROFILE%\Saved Games\ACE\Logs` and search it for `
 - Check the HUD is not hidden.
 - Check no mouse button is held.
 - If you set it to open with a key only, check a key is set.
+- If you changed its options, open it with its key and press "Reset to defaults" in its OPTIONS.
+
+Reinstalling the loader does not reset the drawer's options. They are kept in the game's own settings file.
 
 ## An app is not in the drawer
 

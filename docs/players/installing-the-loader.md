@@ -35,8 +35,24 @@ Nothing there? See [When something is not right](when-something-is-not-right.md)
 ## Good to know
 
 - **Do not use Windows' "Extract All".** It makes an extra folder named after the zip. Drag the `mods` folder itself.
-- **The other zip, `-alternate`, is the same loader** packed another way. It is for the rare install where the first one is not picked up.
 - **Each release is built for one version of the game.** After a big game update, come back for the matching release.
+- **Apps go in the same way.** The loader makes `mods\uiresources\ACEUIAppLoader`, which is where they live.
+
+## The two downloads
+
+Every release has two zips. Almost everyone wants the first.
+
+The loader works by giving the game a replacement for two of its own files. The game gathers the files of every mod into one list, and where two offer the same file, the order of the list decides.
+
+With many other mods installed, once in a few thousand combinations the game's own file lands ahead of the loader's.
+
+The `-alternate` zip is the same loader, packed so that it sorts differently. In testing over eight thousand mod folders, the two never both lost in the same folder.
+
+1. Install the normal zip.
+2. If the drawer never appears, and the newest log in `Saved Games\ACE\Logs` has no `ACEUIAppLoader` lines, delete `mods\ACEUIAppLoader.kspkg` and install the alternate zip the same way.
+3. If the drawer disappears again after you install another mod, swap back.
+
+Apps, options and everything else work the same with either.
 
 ## See also
 
