@@ -91,11 +91,11 @@ Saved Games\ACE\
 
 ## 5. See it in the game
 
-Load into a car. A small dark box near the top left shows the throttle, and you can drag it anywhere.
+Load into a car. A small dark box near the top left shows the throttle, and you can drag it anywhere. The game remembers where you left it.
 
 To pick up a change, copy the changed files over again, then press Escape and resume: that reloads the HUD.
 
-![The Pedal Graph app's panel at the foot of the HUD, in the car](https://github.com/user-attachments/assets/a36fa2b8-d63a-4fb0-a7e1-3d80d447fe4d)
+![What the code on this page shows in the car: a small dark box reading "Throttle 90%"](../images/first-app.jpg)
 
 ## Good to know
 
