@@ -34,7 +34,7 @@ A section made again under the same name replaces the one before.
 
 One listener for the game's menu actions and two on the window, when the library loads. They do nothing until an app makes a section.
 
-While a section that takes over exists, the game's `ksUI.spatialNavigationActive` is a property the loader answers for. It is an ordinary value again a moment after the last such section is left.
+From loader 0.31.0 (not released yet): while a section that takes over exists, the game's `ksUI.spatialNavigationActive` is a property the loader answers for. It is an ordinary value again a moment after the last such section is left.
 
 ## See also
 

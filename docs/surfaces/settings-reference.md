@@ -1,6 +1,6 @@
 # settings reference
 
-`ACEUIAppLoader.settings` is a options window per app. Source: `src/ACEUIAppLoader.settings.js`.
+`ACEUIAppLoader.settings` is an options window per app. Source: `src/ACEUIAppLoader.settings.js`.
 
 Start with [An options window for your app](an-options-window-for-your-app.md).
 

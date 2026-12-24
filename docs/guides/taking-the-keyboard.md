@@ -3,8 +3,8 @@
 An app that takes typed input has to stop the game reading those keys as car controls. Otherwise typing toggles headlights and wipers, and the arrow keys move the seat.
 
 ```js
-const release = ACEUIAppLoader.input.bindFocus(myTextBox, "myapp");      // a text box
-const release = ACEUIAppLoader.input.bindClickFocus(myPanel, "myapp");  // click to focus
+const releaseBox = ACEUIAppLoader.input.bindFocus(myTextBox, "myapp");       // a text box
+const releasePanel = ACEUIAppLoader.input.bindClickFocus(myPanel, "myapp");  // click to focus
 ACEUIAppLoader.input.capture("myapp");        // or by hand
 ACEUIAppLoader.input.release("myapp");        // and in detach
 ```

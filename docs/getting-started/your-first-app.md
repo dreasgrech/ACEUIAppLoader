@@ -23,20 +23,49 @@ The app's name is the folder's name: give it a prefix of your own, as [Naming yo
 
 ## 3. Write the script
 
+`myapp.js`, a panel that shows the throttle:
+
 ```js
 const me = ACEUIAppLoader.app("myapp");
 
 const attach = function (root) {
-    const state = create(root);                                         // build your markup in root
-    state.ui = me.panel(root, function (now) { tick(state, now); });   // draggable panel + frame loop
+    const state = { value: document.createElement("div"), shown: "", ui: null };
+
+    root.appendChild(state.value);                      // build your markup once
+
+    state.ui = me.panel(root, function () {             // draggable, remembers its place, runs every frame
+        const car = window.ModelCurrentCar;
+        const text = car && car.has_focused_car ? "Throttle " + Math.round((car.gas_percent || 0) * 100) + "%" : "-";
+
+        if (text !== state.shown) {                     // touch the page only when something changed
+            state.shown = text;
+            state.value.textContent = text;
+        }
+    });
+
     return state;
 };
 
 const detach = function (state) {
     state.ui.stop();
+    state.value.remove();
 };
 
 me.mount(attach, detach);
+```
+
+`myapp.css`:
+
+```css
+#myapp {
+    position: absolute;
+    left: 2rem;
+    top: 5rem;
+    padding: 0.5rem 1rem;
+    background-color: rgba(0, 0, 0, 0.75);
+    color: #ffffff;
+    font-size: 1.25rem;
+}
 ```
 
 The loader creates `<div id="myapp">` on the HUD before your script runs and hands it to `attach`. What `attach` returns is what `detach` gets.
@@ -48,6 +77,8 @@ python tools/install_app.py <repo>/myapp
 ```
 
 This copies the folder into `Saved Games\ACE\mods\uiresources\ACEUIAppLoader\` and writes the empty marker file.
+
+Or do the same by hand: copy the `myapp` folder there, and make an empty file named `ACEUIAppLoader-myapp.settingspreset` in `Saved Games\ACE\Video`.
 
 ## 5. See it in the game
 

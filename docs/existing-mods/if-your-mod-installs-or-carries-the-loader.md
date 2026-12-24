@@ -11,7 +11,7 @@ Do all of it with the game closed, as you would for your own files.
 See [Reading which loader is installed](reading-which-loader-is-installed.md) for where the version is written.
 
 - **Never put an older loader over a newer one.** Install yours only when the one in `mods` is missing or older.
-- **The loader is built for one game build.** Do not install one made for another build: the two game files inside it would be the wrong game's.
+- **The loader is built for one game series.** A small patch (0.10.1 to 0.10.2) needs no new loader. Do not install one made for another series (0.9 against 0.10): the two game files inside it would be the wrong game's.
 - **The normal and the alternate download are the same version.** Do not switch a player back from the alternate.
 
 "Not the exact package I ship" is the wrong test. It takes away an update the player installed themselves, and with it whatever a newer app needs.

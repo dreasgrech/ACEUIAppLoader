@@ -6,6 +6,12 @@ Most apps do not call it directly: `me.panel(root, onFrame)` does it for you.
 
 ```js
 const panel = ACEUIAppLoader.panel.attach(root, { hudId: me.hudId, storageKey: me.storageKey, log: me.log });
+
+// every frame, from your own loop: without this the stored position is never restored
+ACEUIAppLoader.panel.update(panel, now);
+
+// in detach
+ACEUIAppLoader.panel.detach(panel);
 ```
 
 ## Options of `attach`

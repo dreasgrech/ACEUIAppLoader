@@ -9,7 +9,7 @@ The loader's package says what it is, in a file of its own that no other mod rep
 Every release since 0.24.0 has these three lines, and a test holds the build to them:
 
 ```
-/* ACEUIAppLoader 0.29.1 -- the library, loaded by our copy of hud.html.
+/* ACEUIAppLoader 0.30.0 -- the library, loaded by our copy of hud.html.
 ACEUIAppLoader.builtFor = "0.10.2+release.122";
 ACEUIAppLoader.records = 96;
 ```

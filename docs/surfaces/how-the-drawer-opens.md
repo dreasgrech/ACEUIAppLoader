@@ -45,7 +45,7 @@ The jump rule exists because of a second monitor. With the drawer on the left ed
 ## When it stays open
 
 - **It is pinned.**
-- **Its own settings pane is open**, so the panel settings can be seen changing.
+- **Its own options window is open**, so its options can be seen changing.
 - **It was opened by the hotkey.** It does not close by itself until the pointer has reached it.
 
 Otherwise a press outside the panel closes it.

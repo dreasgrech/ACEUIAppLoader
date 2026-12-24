@@ -6,15 +6,15 @@ Start with [Showing a notification](../guides/showing-a-notification.md).
 
 | Name | What it is |
 | --- | --- |
-| `show(text, options)` | shows a notice; `true` when the panel took it or it is held |
-| `available()` | whether this page's notification panel can take a notice now |
+| `show(text, options)` | shows a notification; `true` when the panel took it or it is held |
+| `available()` | whether this page's notification panel can take a notification now |
 | `PRIORITIES` | the four names `priority` takes |
-| `DEFAULT_MS` | how long the game shows a notice with no time given |
+| `DEFAULT_MS` | how long the game shows a notification with no time given |
 | `MIN_MS`, `MAX_MS` | the limits of `ms` |
 | `MAX_TEXT`, `MAX_LABEL` | where the text and the label are cut |
-| `WAIT_MS` | how long a notice is held for a page that is still loading |
-| `MAX_IN_WINDOW`, `WINDOW_MS` | at most this many notices in this time |
-| `REPEAT_MS` | a notice that was taken or held is not shown again within this time |
+| `WAIT_MS` | how long a notification is held for a page that is still loading |
+| `MAX_IN_WINDOW`, `WINDOW_MS` | at most this many notifications in this time |
+| `REPEAT_MS` | a notification that was taken or held is not shown again within this time |
 
 ## Options of `show`
 
@@ -31,8 +31,8 @@ Start with [Showing a notification](../guides/showing-a-notification.md).
 
 Each is said in the log once a page.
 
-It also answers `false`, with nothing wrong in the call, for a repeat within `REPEAT_MS` and for a notice over the limit.
+It also answers `false`, with nothing wrong in the call, for a repeat within `REPEAT_MS` and for a notification over the limit.
 
 ## How it reaches the game
 
-The notice is handed to the panel's own function on the page. Nothing is sent through `engine.trigger`, which passes an event to the game itself when no listener on the page takes it.
+The notification is handed to the panel's own function on the page. Nothing is sent through `engine.trigger`, which passes an event to the game itself when no listener on the page takes it.

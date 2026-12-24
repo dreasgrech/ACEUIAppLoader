@@ -21,11 +21,14 @@ So the padding and the record counts were measured for a game that no longer exi
 
 At start-up the loader compares `builtFor` with `ModelUIState.game_version`.
 
-- When they differ, it logs a line.
-- On the HUD it draws a red strip across the top. The strip says which build the package was made for, and tells the player to get the matching release.
-- Apps still load. They do not depend on those two files.
+- **The same release:** nothing.
+- **A small patch in the same series** (0.10.1 to 0.10.2): a line in the log, and the version line on the UI APPS tab turns amber. No strip.
+- **Another series** (0.10 to 0.11): on the HUD a red strip across the top says which build the package was made for, and tells the player to get the matching release.
+- Apps still load in every case. They do not depend on those two files.
 
-It compares the release only (`0.9.1`), because that is all the game publishes to the UI. A hotfix that changes just the build number (`+release.7`) cannot be told apart from inside the page.
+The player can switch the strip off: "Game update warning", on the UI APPS tab and in the drawer's options.
+
+It compares the release only (`0.10.2`), because that is all the game publishes to the UI. A hotfix that changes just the build number (`+release.122`) cannot be told apart from inside the page.
 
 The strip is the one thing a stale package can still do for the player. Its two game files are the old game's. If the HUD around the strip looks wrong, that is why.
 

@@ -1,10 +1,10 @@
 # Laying out the options window
 
-How to keep a options window with many rows from reading as a wall.
+How to keep an options window with many rows from reading as a wall.
 
-![The Better Delta Bar's settings: sections, two controls to a row, joined pills and a row of chips](https://github.com/user-attachments/assets/c4445eca-0d39-4944-ae6d-fcd206bff457)
+![The Better Delta Bar's options window: sections, two controls to a row, joined pills and a row of chips](https://github.com/user-attachments/assets/c4445eca-0d39-4944-ae6d-fcd206bff457)
 
-The default page is one control per row in a narrow window, with a hint under every row. That is right for a handful of settings and wrong for twenty. Everything here is opt-in.
+The default layout is one control per row in a narrow window, with a hint under every row. That is right for a handful of options and wrong for twenty. Everything here is opt-in.
 
 ## Sections
 
@@ -70,7 +70,7 @@ A section of switches named after coloured things is skimmed by colour, not read
 
 ## The reference
 
-The Better Delta Bar's page: four sections, two controls to a row, a row of chips that changes with the layout, and no hint text until you point at something.
+The Better Delta Bar's options window: four sections, two controls to a row, a row of chips that changes with the layout, and no hint text until you point at something.
 
 ## See also
 

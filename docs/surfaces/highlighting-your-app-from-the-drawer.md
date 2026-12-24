@@ -19,7 +19,10 @@ me.panel(root, onFrame);
 A panel you attach yourself is found by its id. Start the id with your app's own, `me.hudId`.
 
 ```js
-ACEUIAppLoader.panel.attach(gauges, { hudId: me.hudId + "_gauges", storageKey: "myapp.gauges" });
+const second = ACEUIAppLoader.panel.attach(gauges, { hudId: me.hudId + "_gauges", storageKey: "myapp.gauges" });
+
+// in your frame loop, every frame: it puts the panel back where the player left it
+ACEUIAppLoader.panel.update(second, now);
 ```
 
 ## 3. Anything else: name it

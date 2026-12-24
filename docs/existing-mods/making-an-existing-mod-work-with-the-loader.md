@@ -4,6 +4,8 @@ For authors of a UI mod that already works on its own, by replacing the game's H
 
 Starting a new app? Read [Your first app](../getting-started/your-first-app.md) instead. It is shorter.
 
+These pages say "mod" for what you have today and "app" for what it becomes: a folder the loader loads.
+
 ## Why the two clash
 
 The loader gets into the game by shipping its own copy of two of the game's files: `uiresources\js\cohtml.js` and `uiresources\hud.html`. A mod that ships its own copy of either is competing for the same file.
@@ -21,14 +23,14 @@ A folder named after your app, holding `app.json` and your files:
 ```
 Saved Games\ACE\mods\uiresources\ACEUIAppLoader\<name>\app.json
 Saved Games\ACE\mods\uiresources\ACEUIAppLoader\<name>\<name>.js
-Saved Games\ACE\Video\ACEUIAppLoader-<name>.settingspreset      (an empty file)
+Saved Games\ACE\Video\ACEUIAppLoader-<name>.settingspreset      (the marker: an empty file)
 ```
 
 ```json
 { "version": "1.0.0", "title": "My Mod", "scripts": ["mymod.js"] }
 ```
 
-The empty file in `Video` is how the loader finds the app. Without it the folder is never looked at. See [The app.json file](../getting-started/app-json.md) for `pages` and the other keys.
+The marker, the empty file in `Video`, is how the loader finds the app. Without it the folder is never looked at. See [The app.json file](../getting-started/app-json.md) for `pages` and the other keys.
 
 ### 2. Leave the two game files out when the loader is installed
 

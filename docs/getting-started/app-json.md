@@ -13,10 +13,11 @@ The one file that describes an app. It holds only what cannot be worked out from
 | `version` | the app's version | |
 | `scripts` | script files, run in order | |
 | `styles` | stylesheets | none |
-| `title` | the prefix of the app's log lines | the folder's name |
+| `title` | the app's name as players see it: in the drawer, on the UI APPS tab, on its notifications and dialogs | the folder's name |
 | `author` | who made the app; see [When an app takes over a name](when-an-app-takes-over-a-name.md). Needs loader 0.31.0 (not released yet); older loaders ignore it | none |
 | `pages` | the pages to load on; `"*"` means every page | `["hud.html"]` |
-| `files` | other files the app fetches itself, such as a `.wasm` | none |
+| `files` | other files the app fetches itself, such as a `.wasm`. Read by the install tool only: the loader ignores it | none |
+| `show` | where the app shows until the player chooses: `"on"`, `"off"`, `"racing"`, `"freeroam"`; see [the two HUDs](../surfaces/apps-on-the-racing-and-free-roam-huds.md) | `"on"` |
 | `root` | `false` for no root element | a root is made |
 | `developer` | `true` for a tool, shown only with DEVELOPER APPS on | `false` |
 | `apps` | a list of app names: makes the folder [a pack of apps](a-pack-of-apps.md), not an app | |

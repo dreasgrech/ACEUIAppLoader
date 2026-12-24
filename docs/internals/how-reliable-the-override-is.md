@@ -22,7 +22,7 @@ No folder was lost by two of the four counts.
 - **The normal download** carries the count `tune_dups.py --release --stream=200` chooses.
 - **The alternate download** carries the best other count.
 
-For 0.24.0 those were 64 and 32. A player whose folder beats the normal one is handed the alternate: one swap.
+For 0.24.0 those were 64 and 32 (0.30.0: 96 and 32). A player whose folder beats the normal one is handed the alternate: one swap.
 
 The loader's first log line says which is installed: `loader 0.24.0 on /hud.html (64 records)`.
 

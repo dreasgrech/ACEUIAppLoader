@@ -6,7 +6,7 @@ What an author can rely on when building on the loader.
 
 No name in the loader's public interface is removed, renamed or changes type.
 
-A test in the loader's repository compares every name of release 0.28.0 against each new build.
+Tests in the loader's repository compare every name of releases 0.28.0 and 0.29.1 against each new build.
 
 ## Behaviour that released apps rely on is kept
 

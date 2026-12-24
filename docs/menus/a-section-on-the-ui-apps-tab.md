@@ -3,15 +3,29 @@
 Apps share one "UI APPS" tab in Settings > Gameplay, next to Gameplay and HUD, with a section each.
 
 ```js
-pages.settingsSection({ owner: "myapp", title: "MY APP", build: function (body, ctx) {
-    let pending = options.show;
+const me = ACEUIAppLoader.app("myapp");
+const pages = ACEUIAppLoader.pages;
+const persist = ACEUIAppLoader.persist;
+const KEY = "myapp.showThing";
 
-    body.appendChild(pages.toggle({ label: "Show the thing", value: pending, onChange: function (on) {
+pages.settingsSection({ owner: me.name, title: "MY APP", build: function (body, ctx) {
+    let saved = persist.readStore(KEY) !== false;  // what is in force: on unless switched off
+    let pending = saved;                           // what the player has set, not applied yet
+
+    const toggle = pages.toggle({ label: "Show the thing", value: saved, owner: me.name, onChange: function (on) {
         pending = on;
         ctx.markDirty();
-    } }));
-    ctx.onApply(function () { save(pending); });
-    ctx.onCancel(function () { pending = options.show; });
+    } });
+
+    body.appendChild(toggle);
+    ctx.onApply(function () {
+        saved = pending;
+        persist.writeStore(KEY, saved);            // the game's storage: the HUD reads the same value
+    });
+    ctx.onCancel(function () {
+        pending = saved;
+        pages.setToggle(toggle, saved);            // Cancel puts the control back, too
+    });
 } });
 ```
 
@@ -36,8 +50,10 @@ After `markDirty()`, the page also asks before the player leaves with changes.
 
 It comes first:
 
-- **APPS**: every app as a one-line row with its Off and On switch. Its version and where it runs show in the hint bar while the row is under the pointer or the focus.
+- **APPS**: every app as a one-line row. An app that runs in the car has four places: OFF, ON, RACING ONLY and FREE ROAM ONLY. A menu-only app has Off and On.
+- **The hint bar** shows what the value does and the app's version, while a row is under the pointer or the focus.
 - **DEVELOPER APPS**: the switch that shows them.
+- **LOADER**: "Game update warning", the switch for the red strip after a big game update.
 
 ## See also
 

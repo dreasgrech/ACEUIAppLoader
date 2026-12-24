@@ -9,12 +9,12 @@ Every app shows up in the app drawer: a panel that lives off one edge of the scr
 - **A row per app**, installed or bundled with the loader. Each row is a switch that shows or hides that app.
 - **The choice is kept** across the HUD reload on Escape and resume, and across a game restart.
 - **An app that failed to load still gets a row**, saying why. It does not vanish silently.
-- **An OPTIONS button** on a row opens that app's settings.
+- **An OPTIONS button** on a row opens that app's options window.
 - **A DEVELOPER APPS switch** at the foot.
 
 The drawer is part of the loader, not an app, because the loader is the only thing that knows what is installed.
 
-## Only in the car
+## Only on the HUD
 
 The drawer is built on the HUD, never on a menu page, and it lists only the apps that run on the HUD.
 
@@ -35,11 +35,13 @@ ACEUIAppLoader.app("telemetry").mount(ACEUITelemetry.attach, ACEUITelemetry.deta
 
 Declaring settings puts the button on your row; most apps need nothing more. See [An options window for your app](an-options-window-for-your-app.md).
 
-An app with something more bespoke registers what to open:
+An app with a screen of its own gives the loader what to open:
 
 ```js
-ACEUIAppLoader.drawer.registerOpener("telemetry", function () { myWindow.open(); });
+me.options(function () { myWindow.open(); });
 ```
+
+A right-click on the app's panel then calls it too. `ACEUIAppLoader.drawer.registerOpener(name, open)` is the older call and still works.
 
 If the opener throws, the failure is logged and the rest of the drawer keeps working.
 

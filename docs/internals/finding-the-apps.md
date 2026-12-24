@@ -8,10 +8,10 @@ So the loader borrows a list the game makes: the video settings presets in `Save
 
 1. On every page, the loader sends the game's own `SettingsRequestVideoPresetList`.
 2. It keeps the answers beginning `ACEUIAppLoader-`.
-3. The rest of each name is an installed app.
+3. The rest of each name is an installed app, or [a pack of apps](../getting-started/a-pack-of-apps.md).
 4. It reads that app's `ACEUIAppLoader/<name>/app.json`, and adds its stylesheets and scripts, in order, on the pages the app asked for.
 
-So an app is two things: a folder and a marker file. There is no registration step.
+So an app is two things: a folder and a marker file. There is no registration step. A pack is one marker for several folders.
 
 ## The marker must stay empty
 
@@ -23,7 +23,7 @@ The game shows the same list in its video presets menu. So the loader wraps `eng
 
 ## When there is no answer
 
-The game's answer is the only source of app names. Without an engine, or without an answer in time, the loader says why and loads nothing.
+The game's answer is the only source of app names. Without an engine, or without an answer in time, the loader says why and loads no installed apps. Its own bundled tools still load: they need no marker.
 
 ## Two folders, on purpose
 

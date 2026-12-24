@@ -23,7 +23,7 @@ The script the page adds sits at a new path, which always resolves. So winning t
 
 ## When both win
 
-Both can win at once, so the second copy is wrapped in `if (window.ACEUIAppLoader) { return; }`.
+Both can win at once, so the second copy first checks whether the loader is already on the page, by the loader's own mark and shape and not by the name alone, and does nothing if it is.
 
 `cohtml.js` runs first, above the added tag. When that route works, the second file does nothing at all.
 

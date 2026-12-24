@@ -4,9 +4,10 @@ A right-click on an app opens its options window beside it. A right-click on the
 
 ## When it applies
 
-It comes with every panel made by `me.panel`, in an app that declares settings.
+It comes with every panel made by `me.panel`.
 
-- It opens the options window only, never what an app registered with `registerOpener`.
+- **In an app that declares settings,** it opens the options window.
+- **In an app that gave its own opener with `me.options(open)`** and declares no settings, it calls that opener.
 - The log says `[settings] <app>: opened by a right-click on the app`.
 
 ## Where the window goes
@@ -56,10 +57,14 @@ Only the left button drags a panel, a window, a scrollbar or an order row. A mid
 
 ## A panel you attach yourself
 
-A panel built with `ACEUIAppLoader.panel.attach` gets the behaviour by passing:
+A panel built with `ACEUIAppLoader.panel.attach` gets the behaviour by passing `onRightClick`:
 
 ```js
-onRightClick: function () { return ACEUIAppLoader.settings.rightClick(name, root); }
+const panel = ACEUIAppLoader.panel.attach(root, {
+    hudId: me.hudId,
+    storageKey: me.storageKey,
+    onRightClick: function () { return ACEUIAppLoader.settings.rightClick(me.name, root); }
+});
 ```
 
 ## See also

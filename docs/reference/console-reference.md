@@ -4,7 +4,7 @@
 
 ## What it does
 
-- **It hooks `console.log`, `info`, `debug`, `warn` and `error`** before the game's own script runs. The originals are still called, and nothing is echoed.
+- **It hooks `console.log`, `info`, `debug`, `warn`, `error`, `trace`, `dir` and `table`**, and `assert` when its condition is false, before the game's own script runs. The originals are still called, and nothing is echoed.
 - **It keeps the last 500 entries**, each as `{seq, t, level, text}`.
 - **It captures uncaught errors and unhandled rejections.**
 - **It survives the HUD reload.** The tail is mirrored to `localStorage` and restored on load, so the lines you pressed Escape to go and read are still there.
@@ -25,7 +25,7 @@
 
 - **Restored entries are marked `carried`.**
 - **Ordinary logging saves the mirror on a timer.** `save()` writes immediately.
-- **It makes its own `localStorage` calls and does not use `persist`.** It loads first, on purpose, so that it catches what every later part logs.
+- **It makes its own `localStorage` calls and does not use `persist`.** It loads straight after `core`, on purpose, so that it catches what every later part logs.
 
 ## See also
 

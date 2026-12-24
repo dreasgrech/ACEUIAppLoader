@@ -4,7 +4,8 @@
 
 ## What the section shows
 
-- **APPS**: every app as a one-line row with its switch. Its version and where it runs are shown in the game's hint bar.
+- **APPS**: every app as a one-line row. One that runs in the car has four places (OFF, ON, RACING ONLY, FREE ROAM ONLY); a menu-only app has Off and On. What the value does, and the version, show in the game's hint bar.
+- **A pack's apps** stand together under the pack's title. From loader 0.31.0 (not released yet).
 - **DEVELOPER APPS**: a heading with the developer switch.
 - **The reason** for an app that did not load.
 - **The loader's version**, at the foot.

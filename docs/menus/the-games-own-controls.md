@@ -22,7 +22,7 @@ Options: `label`, `onPress`, `id`, `className`, `tooltip`, `audio`, `owner`.
 pages.slider({ label: "Mode", values: ["OFF", "RACING ONLY", "ALWAYS"], value: "OFF", onChange: changed });
 ```
 
-Options: `label`, `values`, `value`, `onChange`, `unit`, `min`, `max`, `step`, `id`, `className`, `tooltip`, `owner`.
+Options: `label`, `values`, `value`, `onChange`, `unit`, `min`, `max`, `step`, `id`, `className`, `tooltip`, `note`, `owner`.
 
 - It is one of the game's `ks-slider` controls.
 - `values` is a list of strings. The game's own keys are translated.
@@ -45,7 +45,7 @@ An Off and On slider. `onChange(on)` gets a boolean.
 
 | Option or call | What it does |
 | --- | --- |
-| `note` on a control | dimmer text beside the label |
+| `note` on a slider or toggle | dimmer text beside the label |
 | `tooltip` on a control | text in the game's hint bar |
 | `tooltip(node, text)` | the same, for any element |
 
