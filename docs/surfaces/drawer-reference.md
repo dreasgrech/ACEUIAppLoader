@@ -40,7 +40,7 @@ Most apps never call it. The app handle covers the common needs: `me.show(on)`, 
 
 | Name | What it is |
 | --- | --- |
-| `PLACES` | the four places, in the order the UI APPS tab offers them |
+| `PLACES` | the four places: `"off"`, `"on"`, `"racing"`, `"freeroam"`, always in this order |
 | `PLACE_OFF`, `PLACE_ON` | `"off"` and `"on"` |
 | `MODE_RACING`, `MODE_FREEROAM` | `"racing"` and `"freeroam"` |
 | `MENU_PAGES` | the game's pages that are menus |

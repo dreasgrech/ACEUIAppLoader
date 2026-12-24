@@ -55,7 +55,7 @@ ACEUIAppLoader.uiapps = (function () {
     const HUD_PAGE = "hud.html";
     const ANY_PAGE = "*";
 
-    /** What the slider shows for each of the drawer's places, in the drawer's PLACES order. */
+    /** What the slider shows for each of the drawer's places. */
     const PLACE_LABELS = { off: "OFF", on: "ON", racing: "RACING ONLY", freeroam: "FREE ROAM ONLY" };
     /** What each place means, for the hint bar: the row under the pointer says what its value does. */
     const PLACE_HINTS = {
@@ -105,8 +105,25 @@ ACEUIAppLoader.uiapps = (function () {
         return pages.indexOf(HUD_PAGE) >= 0 || pages.indexOf(ANY_PAGE) >= 0;
     };
 
+    /**
+     * The drawer's places in the order the slider offers them: Off at one end, On at the
+     * other, the places for one HUD between. A slider at its far end then means "shown
+     * everywhere", as a full bar reads. What is stored is the place's name, never its position
+     * on the slider, so nothing saved means something else for this order. `drawer.PLACES`
+     * keeps the order it has always had: apps may read it.
+     */
+    const placeOrder = function () {
+        const drawer = ACEUIAppLoader.drawer;
+        const ends = [drawer.PLACE_OFF, drawer.PLACE_ON];
+        const has = function (place) { return drawer.PLACES.indexOf(place) >= 0; };
+
+        return ends.slice(0, 1).filter(has)
+            .concat(drawer.PLACES.filter(function (place) { return ends.indexOf(place) < 0; }))
+            .concat(ends.slice(1).filter(has));
+    };
+
     const placeLabels = function () {
-        return ACEUIAppLoader.drawer.PLACES.map(function (place) { return PLACE_LABELS[place]; });
+        return placeOrder().map(function (place) { return PLACE_LABELS[place]; });
     };
 
     const titleOf = function (entry) {
@@ -254,7 +271,7 @@ ACEUIAppLoader.uiapps = (function () {
                     values: placeLabels(),
                     value: PLACE_LABELS[drawer.placeOf(entry.name)],
                     owner: OWNER,
-                    onChange: function (value, index) { changed(drawer.PLACES[index]); }
+                    onChange: function (value, index) { changed(placeOrder()[index]); }
                 })
                 : pages.toggle({
                     label: titleOf(entry),
@@ -414,6 +431,7 @@ ACEUIAppLoader.uiapps = (function () {
         behindText: behindText,
         PROBLEMS: PROBLEMS,
         PLACE_LABELS: PLACE_LABELS,
+        placeOrder: placeOrder,
         PLACE_HINTS: PLACE_HINTS,
         INTRO_TEXT: INTRO_TEXT,
         hintOf: hintOf,

@@ -28,10 +28,12 @@ In the menus, open **Settings > Gameplay > UI APPS**. Every app is listed with a
 
 | Value | The app is shown |
 | --- | --- |
-| ON | in racing sessions and in free roam |
+| OFF | nowhere |
 | RACING ONLY | in racing sessions |
 | FREE ROAM ONLY | in free roam |
-| OFF | nowhere |
+| ON | in racing sessions and in free roam |
+
+From loader 0.31.0 (not released yet) the slider runs in that order, so a full slider means the app is shown everywhere. Before that, ON was the second position. Your saved choices are the same either way.
 
 An app that could not load is listed with the reason.
 

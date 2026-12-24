@@ -322,7 +322,7 @@ component("ks-page-settings-gameplay-hud",
         eq(listed.toggles.broken, undefined, "and gets no switch");
         ok(listBody.textContent.indexOf(U.INTRO_TEXT) === 0, "the list opens with what the rows are for");
         eq(listed.devBox.style.display, "none", "developer apps hidden while their switch is off");
-        eq(listed.toggles.zeta.getAttribute("values"), "[\"OFF\",\"ON\",\"RACING_ONLY\",\"FREE_ROAM_ONLY\"]", "an app in the car has four places, handed to the slider as keys");
+        eq(listed.toggles.zeta.getAttribute("values"), "[\"OFF\",\"RACING_ONLY\",\"FREE_ROAM_ONLY\",\"ON\"]", "an app in the car has four places, handed to the slider as keys: Off to On, a full slider being everywhere");
         // the stock slider shows a value through engine.translate: "RACING_ONLY" was on screen in game (2026-12-13)
         eq(engine.translate("RACING_ONLY"), "RACING ONLY", "and the game's translate answers our keys with their text");
         eq(engine.translate("FREE_ROAM_ONLY"), "FREE ROAM ONLY");
@@ -347,6 +347,45 @@ component("ks-page-settings-gameplay-hud",
         t("uiapps: each switch starts where the drawer's switch is", function () {
             eq(listed.toggles.zeta.quietValue, "OFF", "off in the drawer, off here");
             eq(listed.toggles.alpha.quietValue, "optionOn");
+        });
+        t("uiapps: the slider runs from Off to On with the one-HUD places between, and a position means its place whatever the drawer's own order", function () {
+            const had = D.setSwitches;
+            const hadPlaces = D.PLACES.slice();
+            const hadDirty = listCtx.dirty;
+            let got = null;
+            const move = function (label, index) { listed.toggles.zeta.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: label.replace(/ /g, "_"), index: index } })); };
+            const applied = function () { listCtx.apply.forEach(function (fn) { fn(); }); return got && got.apps; };
+
+            eq(U.placeOrder().join(","), "off,racing,freeroam,on", "a full slider is On: shown everywhere");
+            eq(JSON.parse(listed.toggles.zeta.getAttribute("values")).join(","), "OFF,RACING_ONLY,FREE_ROAM_ONLY,ON", "what the row offers, in that order");
+            eq(D.PLACES.join(","), "off,on,racing,freeroam", "the drawer's own list is as it always was: apps may read it");
+
+            D.setSwitches = function (apps) { got = { apps: JSON.stringify(apps) }; };
+
+            try {
+                move("ON", 3);
+                eq(applied(), "{\"zeta\":\"on\"}", "the far end is On");
+                move("RACING ONLY", 1);
+                eq(applied(), "{\"zeta\":\"racing\"}");
+                move("FREE ROAM ONLY", 2);
+                eq(applied(), "{\"zeta\":\"freeroam\"}");
+                move("OFF", 0);
+                eq(applied(), "{\"zeta\":\"off\"}");
+
+                // a place the drawer may one day add stands between the ends; one it drops is not offered
+                D.PLACES.push("replay");
+                eq(U.placeOrder().join(","), "off,racing,freeroam,replay,on");
+                D.PLACES.length = 0; D.PLACES.push("on", "racing");
+                eq(U.placeOrder().join(","), "racing,on");
+                D.PLACES.length = 0; D.PLACES.push("off", "racing");
+                eq(U.placeOrder().join(","), "off,racing");
+            } finally {
+                D.PLACES.length = 0;
+                hadPlaces.forEach(function (place) { D.PLACES.push(place); });
+                D.setSwitches = had;
+                listCtx.cancel.forEach(function (fn) { fn(); });
+                listCtx.dirty = hadDirty;
+            }
         });
         t("uiapps: a change waits for Apply, which sets the drawer's switches once", function () {
             const had = D.setSwitches;
@@ -393,7 +432,7 @@ component("ks-page-settings-gameplay-hud",
             D.setSwitches = function (apps, dev) { calls.push({ apps: JSON.stringify(apps), dev: dev }); };
             listCtx.apply.forEach(function (fn) { fn(); });
             eq(calls.length, 0, "a stock setting's Apply leaves the switches alone");
-            listed.toggles.zeta.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "optionOn", index: 1 } }));
+            listed.toggles.zeta.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: "ON", index: 3 } }));
             listCtx.apply.forEach(function (fn) { fn(); });
             eq(calls.length, 1);
             eq(calls[0].apps, "{\"zeta\":\"on\"}", "a place, by the slider's index");
