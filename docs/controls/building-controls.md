@@ -88,7 +88,7 @@ me.mount(attach, detach);
 #controls.controls-nograph .myapp-graph { display: none; }
 ```
 
-The script file is the six functions from the four pages, then this. The stylesheet is theirs, then this.
+The script file is `(function () {`, the six functions from the four pages, this, and `}());` to close. Wrapped like that, its names are its own: every app's script runs in the same page. The stylesheet is theirs, then this.
 
 ## Before you build your own
 

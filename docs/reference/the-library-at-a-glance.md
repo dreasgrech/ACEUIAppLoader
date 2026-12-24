@@ -28,6 +28,8 @@ One global, `ACEUIAppLoader` (also `window.ACEUIAppLoader`), with one part per s
 
 Each part builds on ones that load before it. The exact load order is `LIB_ORDER` in `tools/build_loader.py`.
 
+Looking for a part by what it does? See [Which part do I need](which-part-do-i-need.md).
+
 ## Where to start instead
 
 Most apps need only the app handle and a few calls:

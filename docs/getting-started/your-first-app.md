@@ -30,32 +30,34 @@ The app's name is the folder's name: give it a prefix of your own, as [Naming yo
 `myapp.js`, a panel that shows the throttle:
 
 ```js
-const me = ACEUIAppLoader.app("myapp");
+(function () {
+    const me = ACEUIAppLoader.app("myapp");
 
-const attach = function (root) {
-    const state = { value: document.createElement("div"), shown: "", ui: null };
+    const attach = function (root) {
+        const state = { value: document.createElement("div"), shown: "", ui: null };
 
-    root.appendChild(state.value);                      // build your markup once
+        root.appendChild(state.value);                      // build your markup once
 
-    state.ui = me.panel(root, function () {             // draggable, remembers its place, runs every frame
-        const car = window.ModelCurrentCar;
-        const text = car && car.has_focused_car ? "Throttle " + Math.round((car.gas_percent || 0) * 100) + "%" : "-";
+        state.ui = me.panel(root, function () {             // draggable, remembers its place, runs every frame
+            const car = window.ModelCurrentCar;
+            const text = car && car.has_focused_car ? "Throttle " + Math.round((car.gas_percent || 0) * 100) + "%" : "-";
 
-        if (text !== state.shown) {                     // touch the page only when something changed
-            state.shown = text;
-            state.value.textContent = text;
-        }
-    });
+            if (text !== state.shown) {                     // touch the page only when something changed
+                state.shown = text;
+                state.value.textContent = text;
+            }
+        });
 
-    return state;
-};
+        return state;
+    };
 
-const detach = function (state) {
-    state.ui.stop();
-    state.value.remove();
-};
+    const detach = function (state) {
+        state.ui.stop();
+        state.value.remove();
+    };
 
-me.mount(attach, detach);
+    me.mount(attach, detach);
+}());
 ```
 
 `myapp.css`:
@@ -73,6 +75,8 @@ me.mount(attach, detach);
 ```
 
 The loader creates `<div id="myapp">` on the HUD before your script runs and hands it to `attach`. What `attach` returns is what `detach` gets.
+
+The script is wrapped in `(function () { ... }());` so that its names are its own. Every app's script runs in the same page, and two that both declared `me` at the top would stop each other.
 
 ## 4. Install it
 
@@ -104,6 +108,7 @@ To pick up a change, copy the changed files over again, then press Escape and re
 
 ## See also
 
+- [A complete app](../example/a-complete-app.md): the next step, with options and remembered state
 - [The app lifecycle](the-app-lifecycle.md): when `attach` and `detach` run
 - [The app handle](the-app-handle.md): everything on `me`
 - [What the library already does](what-the-library-already-does.md): before you write a scroll bar or a hotkey

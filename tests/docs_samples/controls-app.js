@@ -1,8 +1,10 @@
 /*
  * The app of docs/controls/building-controls.md, put together from the pages by tests/test_docs_samples.py
- * (`window.__samples` is { script, sheet }), run as the loader runs an app: its root made, its script run, frames stepped.
+ * (`window.__samples` is { script, sheet }), run as the loader runs an app: known to the loader, its root made, its script
+ * run as a script of the page and started by its own `me.mount`, frames stepped.
  */
-(function () {
+// once the page is whole, as an app's page is by the time its script runs: mount starts the app at once from then on
+document.addEventListener("DOMContentLoaded", function () {
     const H = window.__harness, t = H.t, eq = H.eq, ok = H.ok;
     const S = window.__samples;
     const root = document.createElement("div");
@@ -10,8 +12,9 @@
     let at = 1000;
     const frames = function (n) { let i; for (i = 0; i < n; i += 1) { at += 16; window.__clock.step(at); } };
 
-    root.id = "controls";
+    root.id = "controls"; root.setAttribute(ACEUIAppLoader.loader.APP_ATTR, "controls");
     document.getElementById("center").appendChild(root);
+    ACEUIAppLoader.loader.apps.push({ name: "controls", status: "loaded", info: { title: "Controls", version: "1.0.0" }, base: "" });
     style.textContent = S.sheet;
     document.head.appendChild(style);
     window.ModelCurrentCar = { has_focused_car: true, display_speed_kmh: 183.6, gas_percent: 0.97, rpm_percent: 0.95 };
@@ -23,8 +26,9 @@
         script.textContent = S.script;
         document.head.appendChild(script);
 
-        // the loader starts an app it loaded itself; here its own start function is called, as the loader would
-        if (!root.firstChild) { window.eval("attach")(root); }
+        // nothing of the app's is a name of the page's, and its own `me.mount` has started it
+        ["me", "attach", "detach", "makeBar", "makeGauge"].forEach(function (name) { eq(window.eval("typeof " + name), "undefined", name + " is not a name of the page's"); });
+        ok(root.firstChild !== null, "started by its own mount");
 
         frames(400);
         eq(root.querySelector(".myapp-readout-value").textContent, "184 km/h");
@@ -55,4 +59,4 @@
     });
 
     H.finish([]);
-}());
+});

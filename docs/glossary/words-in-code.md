@@ -25,7 +25,7 @@ Part of the [Glossary](glossary.md).
 - **Focus.** The control the highlight is on.
 - **Section.** A group of an app's controls that takes part in navigation.
 - **Menu action.** What the game hears from a controller or key on a menu: up, down, Confirm, Back, Menu.
-- **Take over.** A section receiving every menu action itself while its screen is open, with the game doing nothing of its own (not released yet).
+- **Take over.** A section receiving every menu action itself while its screen is open, with the game doing nothing of its own. From loader 0.31.0 (not released yet).
 
 ## Keeping promises
 

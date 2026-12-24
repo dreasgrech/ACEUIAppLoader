@@ -104,22 +104,26 @@ class RealPagesTests(unittest.TestCase):
                 self.assertIn(link.split("#")[0], names, name + ": " + link + " is neither a wiki page nor an address")
                 self.assertFalse(link.split("#")[0].endswith(".md"), name + ": " + link)
 
-    def test_home_and_the_sidebar_list_every_page(self):
-        for _, pages in W.GROUPS:
+    def test_the_sidebar_lists_every_page_and_home_every_section_with_where_to_start(self):
+        """Home once listed every page too: a second copy of the sidebar, 650 words of links. It now says what
+        each section holds and links its first page (2026-12-24)."""
+        for group, pages in W.GROUPS:
             for page in pages:
-                entry = "[" + page[-1] + "](" + W.page_name(page[1]) + ")"
-                self.assertIn(entry, self.files[W.HOME])
-                self.assertIn(entry, self.files[W.SIDEBAR])
+                self.assertIn("[" + page[-1] + "](" + W.page_name(page[1]) + ")", self.files[W.SIDEBAR])
+            self.assertIn(group, W.ABOUT, "say on Home what the section \"" + group + "\" holds: ABOUT in tools/publish_wiki.py")
+            self.assertLessEqual(len(W.ABOUT[group].split()), 22, group)
+            self.assertIn("| **" + group + "** | " + W.ABOUT[group] + " | [" + pages[0][-1] + "](" + W.page_name(pages[0][1]) + ") |", self.files[W.HOME])
+        self.assertEqual(sorted(W.ABOUT), sorted(group for group, _ in W.GROUPS), "ABOUT names a section the wiki does not have")
+        self.assertLessEqual(len(self.files[W.HOME].split()), 450, "Home is a landing page, not a list of every page")
 
     def test_a_reference_page_is_listed_by_its_short_name_and_keeps_its_title(self):
         """Seventeen links each ending in "reference", under the heading "Reference", read badly: the lists say "dom"."""
         self.assertIn("- [dom](dom-reference)", self.files[W.SIDEBAR])
-        self.assertIn("- [settings](settings-reference)", self.files[W.HOME])
+        self.assertIn("- [settings](settings-reference)", self.files[W.SIDEBAR])
         self.assertNotIn(" reference](", self.files[W.SIDEBAR])
         self.assertIn("dom-reference.md", self.files, "the page itself keeps its own name")
         self.assertIn(("reference/dom-reference.md", "dom reference"), W.PAGES)
         for group, _ in W.GROUPS:
-            self.assertIn("## " + group, self.files[W.HOME])
             self.assertIn("**" + group + "**", self.files[W.SIDEBAR])
 
     def test_titles_are_unique_since_a_wiki_has_no_folders(self):
@@ -154,6 +158,26 @@ class RealPagesTests(unittest.TestCase):
                     else:
                         # a paragraph or a list item is one line in these files
                         self.assertLessEqual(len(line.split()), 45, source + ": a paragraph of " + str(len(line.split())) + " words: " + line[:80])
+
+    def test_what_is_marked_as_not_released_names_a_loader_that_is_not_out(self):
+        """A page may describe the next loader before it is out, marked as such. Each mark names that loader's version, and
+        none names a version that is out: the release that carries a thing takes its marks off, and cannot be made before."""
+        with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as handle:
+            current = tuple(int(part) for part in handle.read().strip().split("."))
+        marks = W.unreleased()
+        for source, number, version, line in marks:
+            where = "docs/" + source + ":" + str(number)
+            self.assertIsNotNone(version, where + " says \"not released yet\" without naming the loader it comes with: " + line[:90])
+            self.assertGreater(version, current, where + " still says loader " + ".".join(str(part) for part in version)
+                               + " is not released, and VERSION is " + ".".join(str(part) for part in current)
+                               + ": take the mark off (python tools/publish_wiki.py --unreleased lists them all)")
+
+    def test_the_marks_are_found_by_line_with_the_newest_version_the_line_names(self):
+        with tempfile.TemporaryDirectory() as docs:
+            with open(os.path.join(docs, "a.md"), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write("# A\n\nFrom loader 0.31.0 (not released yet), new. Before 0.30.0 it was not.\n\n> **Not released yet.** No number here.\n\nReleased in 0.29.0.\n")
+            marks = W.unreleased(docs, (("G", (("a.md", "A"),)),))
+        self.assertEqual([(mark[0], mark[1], mark[2]) for mark in marks], [("a.md", 3, (0, 31, 0)), ("a.md", 5, None)])
 
     def test_no_page_repeats_its_name_as_a_heading(self):
         """A wiki shows the page's name above it: a first heading saying the same would stand there twice."""

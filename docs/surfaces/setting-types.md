@@ -24,9 +24,11 @@ A pair of − and + buttons. Takes `min`, `max` and `step`. With `unit` it shows
 
 Cycles through its `options` on click.
 
+It shows the value as it is, so give values a player can read.
+
 With `segmented: true` it shows every option at once as a row of joined pills, the current one lit. Keep that for a handful of short options.
 
-Options are shown with a capital: `full` reads "Full". `labels: { full: "Full layout" }` names them otherwise.
+There, options are shown with a capital: `full` reads "Full". `labels: { full: "Full layout" }` names them otherwise.
 
 ## `key`
 

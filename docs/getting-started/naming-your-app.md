@@ -36,7 +36,7 @@ The loader cannot tell them apart. To it, the second one is the first at a new v
 - **The second zip is merged into the same folder.** Its files replace the first app's where the names match.
 - **The player ends up with one app**, usually the second.
 - **It inherits the first app's saved state**: where its panel was, whether it was switched on, and stored values with the same key.
-- **Nothing is reported** in loader 0.30.0. The log shows an ordinary load.
+- **Nothing is reported** up to loader 0.30.0. The log shows an ordinary load.
 
 From loader 0.31.0 (not released yet), an app that names its author lets the loader tell the player. See [When an app takes over a name](when-an-app-takes-over-a-name.md).
 

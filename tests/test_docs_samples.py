@@ -24,7 +24,7 @@ HEADINGS = {"simple": "## A simple example", "advanced": "## An advanced example
 # where the pages with samples are; a fixture's name is the page's, without ".md"
 FOLDERS = ["reference", "surfaces", "controls"]
 # fixtures that are not a page's two samples: the kit, and the two that have a test of their own below
-OTHER = ["kit.js", "console-recipes.js", "controls-app.js"]
+OTHER = ["kit.js", "console-recipes.js", "controls-app.js", "complete-app.js", "app-recipes.js"]
 
 PAGE = """<!DOCTYPE html>
 <html>
@@ -132,7 +132,8 @@ def controls_app():
     together = home[home.index("\n## Putting them together\n"):]
     script.append(re.search(r"```js\n(.*?)```", together, re.S).group(1))
     sheet.append(re.search(r"```css\n(.*?)```", together, re.S).group(1))
-    return "\n".join(script), "\n".join(sheet)
+    # as the page says the file is made: the functions and the page's own script, inside one function of the app's own
+    return "(function () {\n" + "\n".join(script) + "\n}());\n", "\n".join(sheet)
 
 
 class ControlsApp(unittest.TestCase):
@@ -146,6 +147,105 @@ class ControlsApp(unittest.TestCase):
                 handle.write(PAGE.format(name="controls-app", lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
                                          samples=json.dumps({"script": script, "sheet": sheet}).replace("</", "<\\/")))
             headless.check_harness(self, page, 2)
+
+
+EXAMPLE_HOME = os.path.join(ROOT, "docs", "example", "a-complete-app.md")
+EXAMPLE_STEPS = os.path.join(ROOT, "docs", "example", "a-complete-app-step-by-step.md")
+# what the game's engine does not draw or take, as tools/appkit.py holds every app to
+ENGINE_REFUSES_CSS = ["text-transform", "inline-flex", "inline-block", "var(--"]
+ENGINE_REFUSES_JS = ["<svg", "<canvas", 'createElement("style")', "background:", "var(--", "textTransform", "inline-flex", "inline-block", "=>"]
+
+
+def complete_app():
+    """The app of docs/example/: (script, stylesheet, app.json as the page gives it).
+
+    The script is every js block of the step-by-step page, in the page's order; the stylesheet and
+    app.json are the first page's. What the pages show is therefore what runs.
+    """
+    with open(EXAMPLE_STEPS, encoding="utf-8") as handle:
+        blocks = re.findall(r"```js\n(.*?)```", handle.read(), re.S)
+    with open(EXAMPLE_HOME, encoding="utf-8") as handle:
+        home = handle.read()
+    return "\n".join(blocks), re.search(r"```css\n(.*?)```", home, re.S).group(1), json.loads(re.search(r"```json\n(.*?)```", home, re.S).group(1))
+
+
+class CompleteApp(unittest.TestCase):
+    """The worked example runs, as its two pages give it."""
+
+    def test_the_pages_give_a_whole_app(self):
+        script, sheet, info = complete_app()
+        self.assertEqual(script.count("```"), 0)
+        self.assertEqual(len(re.findall(r"^    const attach = ", script, re.M)), 1)
+        # every app's script runs in the same page: names at the top of one would meet another app's (a second
+        # `const me` is an error that stops the whole script), so the example keeps all of its own inside one function
+        self.assertTrue(script.startswith("(function () {\n"), "the script opens a function of its own")
+        self.assertTrue(script.rstrip().endswith("}());"), "and closes it at the end")
+        self.assertEqual(re.findall(r"^(?:const|let|var|function)\b.*", script, re.M), [], "nothing is declared outside it")
+        self.assertGreaterEqual(script.count("\n"), 90, "the five blocks of the script were not all found")
+        self.assertEqual(info["scripts"], ["topspeed.js"])
+        self.assertEqual(info["styles"], ["topspeed.css"])
+        self.assertIn('ACEUIAppLoader.app("my-topspeed")', script, "the name in the script is the folder's")
+        self.assertIn("#my-topspeed", sheet)
+        with open(EXAMPLE_HOME, encoding="utf-8") as handle:
+            home = handle.read()
+        self.assertIn("ACEUIAppLoader-my-topspeed.settingspreset", home, "and the marker's")
+        for word in ENGINE_REFUSES_CSS:
+            self.assertNotIn(word, sheet, word + " in the example's stylesheet: the game's engine does not take it")
+        for word in ENGINE_REFUSES_JS:
+            self.assertNotIn(word, script, word + " in the example's script: the game's engine does not take it")
+        # every class the script gives an element is one the stylesheet knows, and the other way round
+        used = set(re.findall(r'"(topspeed-[a-z]+)"', script))
+        styled = set(re.findall(r"\.(topspeed-[a-z]+)", sheet))
+        self.assertEqual(used, styled)
+
+    def test_it_runs(self):
+        script, sheet, info = complete_app()
+        with tempfile.TemporaryDirectory(prefix="ace-docs-example-") as folder:
+            page = os.path.join(folder, "complete-app.html")
+            with open(page, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(PAGE.format(name="complete-app", lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
+                                         samples=json.dumps({"script": script, "sheet": sheet, "info": info}).replace("</", "<\\/")))
+            headless.check_harness(self, page, 2)
+
+
+RECIPE_PAGES = {"panel": os.path.join(ROOT, "docs", "example", "recipes-for-a-panel.md"),
+                "game": os.path.join(ROOT, "docs", "example", "recipes-for-the-game-and-the-player.md")}
+
+
+def recipes_of(path):
+    """{heading: code}: the js block under each `## ` heading of a recipes page. A heading with none, or with two, is an error."""
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    out = {}
+    for section in re.split(r"^## ", text, flags=re.M)[1:]:
+        heading, _, body = section.partition("\n")
+        blocks = re.findall(r"```js\n(.*?)```", body, re.S)
+        if heading.strip() == "See also":
+            continue
+        if len(blocks) != 1:
+            raise AssertionError(os.path.basename(path) + ": \"" + heading.strip() + "\" has " + str(len(blocks)) + " js blocks, not one")
+        out[heading.strip()] = blocks[0]
+    return out
+
+
+class AppRecipes(unittest.TestCase):
+    """Every recipe of the two recipes pages is run, as it stands on the page (tests/docs_samples/app-recipes.js)."""
+
+    def test_every_recipe_is_run(self):
+        found = {key: recipes_of(path) for key, path in RECIPE_PAGES.items()}
+        self.assertEqual(len(found["panel"]), 10)
+        self.assertEqual(len(found["game"]), 8)
+        with open(os.path.join(FIXTURES, "app-recipes.js"), encoding="utf-8") as handle:
+            fixture = handle.read()
+        for key, recipes in found.items():
+            for heading in recipes:
+                self.assertIn('recipe("' + key + '", "' + heading + '")', fixture, "a recipe the fixture does not run: " + heading)
+        with tempfile.TemporaryDirectory(prefix="ace-docs-app-recipes-") as folder:
+            page = os.path.join(folder, "app-recipes.html")
+            with open(page, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(PAGE.format(name="app-recipes", lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
+                                         samples=json.dumps(found).replace("</", "<\\/")))
+            headless.check_harness(self, page, 4)
 
 
 class ConsoleRecipes(unittest.TestCase):

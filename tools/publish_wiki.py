@@ -8,6 +8,7 @@ This writes that copy into a clone of the wiki's own repository; it never commit
     python tools/publish_wiki.py                 write into ../ACEUIAppLoader.wiki
     python tools/publish_wiki.py <folder>        write into another clone of the wiki
     python tools/publish_wiki.py --check         change nothing; exit 1 if the wiki is behind docs/
+    python tools/publish_wiki.py --unreleased    list every "not released yet" mark, for the release that takes them off
 
 Clone the wiki once, next to this repository:
 
@@ -49,6 +50,7 @@ GROUPS = (
     ("Getting started", (
         ("getting-started/your-first-app.md", "Your first app"),
         ("getting-started/trying-your-app.md", "Trying your app"),
+        ("getting-started/when-your-app-misbehaves.md", "When your app misbehaves"),
         ("getting-started/shipping-your-app.md", "Shipping your app"),
         ("getting-started/app-json.md", "The app.json file"),
         ("getting-started/naming-your-app.md", "Naming your app"),
@@ -59,12 +61,19 @@ GROUPS = (
         ("getting-started/what-the-library-already-does.md", "What the library already does"),
         ("getting-started/naming-work-for-the-profiler.md", "Naming work for the profiler"),
     )),
+    ("Examples and recipes", (
+        ("example/a-complete-app.md", "A complete app"),
+        ("example/a-complete-app-step-by-step.md", "A complete app, step by step"),
+        ("example/recipes-for-a-panel.md", "Recipes for a panel"),
+        ("example/recipes-for-the-game-and-the-player.md", "Recipes for the game and the player"),
+    )),
     ("Guides", (
         ("guides/reading-the-games-data.md", "Reading the game's data"),
         ("guides/keeping-state.md", "Keeping state"),
         ("guides/how-the-games-storage-behaves.md", "How the game's storage behaves"),
         ("guides/asking-the-game.md", "Asking the game"),
         ("guides/how-requests-are-kept-apart.md", "How requests are kept apart"),
+        ("guides/working-with-a-controller.md", "Working with a controller"),
         ("guides/joining-the-games-navigation.md", "Joining the game's navigation"),
         ("guides/taking-over-the-menu-actions.md", "Taking over the menu actions"),
         ("guides/rules-and-limits-of-a-navigation-section.md", "Rules and limits of a navigation section"),
@@ -111,6 +120,7 @@ GROUPS = (
     ("Good practice", (
         ("practice/keeping-an-app-fast.md", "Keeping an app fast"),
         ("practice/being-a-good-neighbour.md", "Being a good neighbour"),
+        ("practice/after-an-update.md", "After an update"),
         ("practice/how-we-write-our-code.md", "How we write our code"),
     )),
     ("The built-in tools", (
@@ -122,6 +132,7 @@ GROUPS = (
         ("tools/the-capabilities-probe.md", "The Capabilities Probe"),
     )),
     ("Reference", (
+        ("reference/which-part-do-i-need.md", "Which part do I need"),
         ("reference/the-library-at-a-glance.md", "The library at a glance"),
         ("reference/core-reference.md", "core reference", "core"),
         ("reference/console-reference.md", "console reference", "console"),
@@ -170,9 +181,27 @@ GROUPS = (
         ("internals/what-the-game-provides-for-mods.md", "What the game provides for mods"),
         ("internals/when-the-game-updates.md", "When the game updates"),
         ("internals/builds-that-come-out-the-same.md", "Builds that come out the same"),
+        ("internals/working-on-the-loader-itself.md", "Working on the loader itself"),
     )),
 )
 PAGES = tuple(page[:2] for _, pages in GROUPS for page in pages)
+# What each group holds, in a few words: Home says this for each group and links its first page.
+# The whole list of pages is the sidebar's; a second copy of it made Home a wall of links.
+ABOUT = {
+    "For players": "installing the loader and apps, using them, and what to do when something is not right",
+    "Glossary": "what the words on these pages mean: mod, app, page, panel and the rest",
+    "Getting started": "a first app, how to try and ship it, its files, its name and its life",
+    "Examples and recipes": "one whole app step by step, and short answers to \"how do I...\"",
+    "Guides": "the game's data, keeping state, asking the game, controllers, notifications, dialogs and the keyboard",
+    "Changing the game's menus": "the game's nineteen pages, and adding to its menus with its own controls",
+    "The app drawer, windows and options": "the drawer, windows, and an options window drawn for your app",
+    "Building controls": "a readout, a bar, a button, a switch, a gauge and a graph, built for this engine",
+    "Good practice": "keeping an app fast, living beside other apps, and surviving updates",
+    "The built-in tools": "the Dev Console, the UI Profiler and the Capabilities Probe",
+    "Reference": "every part of the library, call by call, with two tested examples each",
+    "For authors of existing mods": "making a mod that replaces the game's files work beside the loader",
+    "How the loader works": "how the game is made to load it, and how reliable that is",
+}
 PICTURES = (".png", ".gif", ".jpg", ".jpeg", ".svg")
 HOME = "Home.md"
 SIDEBAR = "_Sidebar.md"
@@ -257,6 +286,27 @@ def missing_pictures(docs=DOCS, groups=GROUPS):
     return waiting
 
 
+UNRELEASED = re.compile(r"not released yet", re.I)
+VERSION_WORD = re.compile(r"\b(\d+)\.(\d+)\.(\d+)\b")
+
+
+def unreleased(docs=DOCS, groups=GROUPS):
+    """Every line of a published page that says something is not released yet: (docs file, line number, version or None, the line).
+
+    The version is the newest one the line names: the loader the thing comes with. A mark is taken
+    off by the release that carries it, and a test fails once VERSION has reached a mark's version.
+    """
+    found = []
+    for _, pages in groups:
+        for page in pages:
+            with open(os.path.join(docs, page[0]), encoding="utf-8") as handle:
+                for number, line in enumerate(handle.read().splitlines(), 1):
+                    if UNRELEASED.search(line):
+                        versions = sorted(tuple(int(part) for part in found_version) for found_version in VERSION_WORD.findall(line))
+                        found.append((page[0], number, versions[-1] if versions else None, line))
+    return found
+
+
 def listed(groups, heading):
     """The groups as lists of links, each under `heading(group)`."""
     lines = []
@@ -270,7 +320,9 @@ def home(groups=GROUPS):
     lines = ["Support for custom UI apps in Assetto Corsa EVO. The loader and its downloads are on the [repository's front page](" + REPO_URL + "#readme).",
              "", "- **Playing with apps?** Start with [Installing the loader](Installing-the-loader).",
              "- **Writing an app or a mod?** Start with [Your first app](Your-first-app).", ""]
-    lines += listed(groups, lambda group: "## " + group)
+    lines += ["| Section | What is in it | Start at |", "| --- | --- | --- |"]
+    lines += ["| **" + group + "** | " + ABOUT[group] + " | [" + pages[0][-1] + "](" + page_name(pages[0][1]) + ") |" for group, pages in groups]
+    lines += ["", "Every page is listed in the sidebar, under these sections.", ""]
     lines += ["They are published from the `docs` folder of the repository, where the rest of the documentation is: [docs](" + REPO_URL + "/tree/" + BRANCH + "/docs).",
               "", MARK, ""]
     return "\n".join(lines)
@@ -330,6 +382,12 @@ def publish(wiki, files, check=False):
 
 
 def main(argv):
+    if "--unreleased" in argv:
+        marks = unreleased()
+        for source, number, version, _ in marks:
+            print("docs/" + source + ":" + str(number) + "  " + (".".join(str(part) for part in version) if version else "no version named"))
+        print(str(len(marks)) + " mark(s) on " + str(len({mark[0] for mark in marks})) + " page(s)")
+        return 0
     check = "--check" in argv
     rest = [arg for arg in argv if arg != "--check"]
     wiki = os.path.abspath(rest[0]) if rest else DEFAULT_WIKI

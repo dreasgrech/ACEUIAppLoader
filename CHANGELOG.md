@@ -10,6 +10,8 @@
 - UI APPS tab: the slider now runs OFF, RACING ONLY, FREE ROAM ONLY, ON, so a full slider means shown everywhere; saved choices are unchanged.
 - Dev Console 0.13.0: works on the game's menus, in front of everything; while you type there the menu keys are the console's.
 - Dev Console: the lines you typed are kept across pages and pauses; a Background option sets how solid the panel is (default 90%).
+- Wiki: a complete app step by step, two pages of recipes, "When your app misbehaves", "After an update", "Working with a controller", "Which part do I need"; Home is a short landing page.
+- Tests: a release is refused while a wiki page still calls that release unreleased (`python tools/publish_wiki.py --unreleased` lists the marks).
 - Wiki: a glossary of the words these pages use.
 - The release zip names, the package's path inside them and two log lines are now pinned by tests, for tools that install the loader.
 - Capabilities Probe: on the game's menu pages it logs what each page is made of and offers.

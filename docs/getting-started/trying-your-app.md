@@ -61,5 +61,6 @@ See [Testing your mod](../existing-mods/testing-your-mod.md).
 
 ## See also
 
+- [When your app misbehaves](when-your-app-misbehaves.md): it shows, and something is wrong
 - [Your first app](your-first-app.md)
 - [Shipping your app](shipping-your-app.md)

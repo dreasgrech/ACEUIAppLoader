@@ -4,6 +4,27 @@ The game serves every UI page (menu, in-game, HUD) from `content.kspkg`, and loa
 
 The loader ships one package containing its own copy of that file: the game's untouched script with the library appended. That is the whole injection mechanism. Everything else is a consequence of it.
 
+## At a glance
+
+```
+the game opens a page (menu.html, hud.html, ...)
+        |
+        v
+it asks for uiresources/js/cohtml.js
+        |
+        +-- the loader's copy wins the lookup ----> the game's script + the library     (every page)
+        |
+        +-- the game's own file wins -------------> no library on this page, unless:
+                                                        |
+                                    the page is hud.html, and the loader's copy of it won
+                                                        |
+                                                        v
+                                    its one added <script> tag loads the library       (the HUD only)
+
+once the library is on a page:
+    it finds the installed apps  -->  loads each app's files  -->  starts each app
+```
+
 ## Two ways into the page
 
 The package holds two copies of the library, reached two different ways.
