@@ -20,7 +20,7 @@ In the menus the same switches are on **Settings > Gameplay > UI APPS**, under D
 
 ## Good to know
 
-- **They run in the car.** The Capabilities Probe also listens on the menu pages, where it draws nothing.
+- **They run in the car.** The Capabilities Probe also listens on the menu pages, where it draws nothing. From loader 0.31.0 (not released yet), the Dev Console is on the menus too.
 - **Each key can be changed** in the tool's options, from its row in the drawer.
 - **They cost nothing while switched off**, and the Profiler records nothing until asked.
 - **Other apps can use them from code** while they run: `ACEUIAppLoader.shared.get("profiler")`, `"devconsole"`, `"capabilities"`.

@@ -27,7 +27,7 @@ JS = os.path.join(ROOT, "devconsole", "devconsole.js")
 
 class Tests(AppTests):
     ROOT = ROOT
-    MIN_CASES = 21
+    MIN_CASES = 23
     HOT_PATH = ("// ---- rendering", "// ---- state changes")
 
 
@@ -45,6 +45,21 @@ class BundledAppContractTests(unittest.TestCase):
         """A console is a tool, not something a player installed for fun: the app drawer
         keeps it behind its developer switch, and that comes from this one key."""
         self.assertIs(self.info.get("developer"), True)
+
+    def test_it_runs_on_every_page_and_draws_above_them_all(self):
+        """On the menus the game's own content is stacked (the main menu's tiles at 100): a
+        panel with no level of its own is drawn under it (seen in the game, 2026-12-24)."""
+        self.assertEqual(self.info.get("pages"), ["*"])
+        with open(os.path.join(ROOT, "devconsole", "devconsole.css"), encoding="utf-8") as f:
+            css = f.read()
+        rule = css[css.index(".ace-devconsole {"):]
+        rule = rule[:rule.index("}")]
+        level = re.search(r"z-index:\s*(\d+);", rule)
+        self.assertIsNotNone(level, "the panel has a level")
+        self.assertGreater(int(level.group(1)), 9500, "above the game's menus and dialog (100) and the loader's drawer, windows and notice (9000 to 9500)")
+        self.assertIn("state.typing = onMenu(ACEUIAppLoader.page, me.version) ? watchTyping(state) : null;", self.source,
+                      "the menu actions are taken over on a menu page only: the car is left as it was")
+        self.assertIn("if (!runsOn(ACEUIAppLoader.page)) { return { idle: true }; }", self.source)
 
     def test_it_offers_itself_only_while_it_is_running(self):
         self.assertIn("ACEUIAppLoader.shared.register(me.name, surface(state));", self.source)

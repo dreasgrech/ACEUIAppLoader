@@ -56,6 +56,7 @@ const unhook = pages.after("ks-page-singleplayer", "onTemplateLoaded", function 
 
 - **An app switched off is not loaded at all on a menu page.**
 - **There is no drawer on the menus.** Apps are switched on the UI APPS tab.
+- **Give a panel a `z-index` above 100.** The game's menus are stacked, the main menu's tiles at 100, and a panel with no level of its own is drawn under them.
 - **A game update can rename any of this.** Find your spot by name and do nothing when it is gone.
 
 ## See also

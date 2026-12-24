@@ -101,6 +101,7 @@ const DevConsole = (function () {
     /** Row elements created once and recycled; the buffer itself is ACEUIAppLoader.console's. */
     const MAX_ROWS = 200;
     const HISTORY_MAX = 50;
+    const HISTORY_KEY = "history";
     const TIME_DIGITS = 2;
 
     const TITLE_TEXT = "ACE Dev Console";
@@ -128,6 +129,16 @@ const DevConsole = (function () {
      * under its own key before it was a setting, so the default is seeded from that key --
      * upgrading must not silently reset a panel someone had sized.
      */
+    /**
+     * How solid the panel's background is, in percent. Over the car a see-through panel is
+     * what one wants; over a menu of the game's, whose pictures and text show through, the
+     * lines could not be read (in game, 2026-12-24).
+     */
+    const BACKDROP_DEFAULT = 90;
+    const BACKDROP_MIN = 30;
+    const BACKDROP_MAX = 100;
+    const BACKDROP_STEP = 5;
+    const PERCENT = 100;
     const SCALE_DEFAULT = 1;
     const scaleWas = function () {
         const was = me.recall("scale", SCALE_DEFAULT);
@@ -154,7 +165,18 @@ const DevConsole = (function () {
             value: TOGGLE_CODE,
             hint: "Click, then press the key you want"
         },
-        me.scaleSpec({ value: scaleWas(), min: SCALE_MIN, max: SCALE_MAX, step: SCALE_STEP })
+        me.scaleSpec({ value: scaleWas(), min: SCALE_MIN, max: SCALE_MAX, step: SCALE_STEP }),
+        {
+            key: "backdrop",
+            type: "range",
+            label: "Background",
+            value: BACKDROP_DEFAULT,
+            min: BACKDROP_MIN,
+            max: BACKDROP_MAX,
+            step: BACKDROP_STEP,
+            unit: "%",
+            hint: "How solid the panel is: 100 hides what is behind it"
+        }
     ]);
 
     /** Class names shared with devconsole.css. */
@@ -187,6 +209,7 @@ const DevConsole = (function () {
         footer: "dc-footer",
         prompt: "dc-prompt",
         input: "dc-input",
+        typing: "dc-typing",
         suggest: "dc-suggest",
         suggestItem: "dc-suggest-item",
         suggestOn: "dc-suggest-on"
@@ -343,6 +366,24 @@ const DevConsole = (function () {
      * Build (or, on a root that already carries the markup, re-use) the DOM and
      * return the console's state. Everything the loop touches is looked up once.
      */
+    /** The lines typed before this page loaded: strings only, the newest HISTORY_MAX. */
+    const recalledHistory = function () {
+        const was = me.recall(HISTORY_KEY, null);
+
+        return Array.isArray(was) ? was.filter(function (line) { return typeof line === "string" && line; }).slice(-HISTORY_MAX) : [];
+    };
+
+    /** The panel's background at the strength the option asks for; written only when that changed. */
+    const paintBackdrop = function (state) {
+        const asked = Number(options.backdrop);
+        const percent = asked >= BACKDROP_MIN && asked <= BACKDROP_MAX ? asked : BACKDROP_DEFAULT;
+
+        if (percent === state.backdrop) { return; }
+
+        state.backdrop = percent;
+        state.root.style.backgroundColor = "rgba(0, 0, 0, " + (percent / PERCENT) + ")";
+    };
+
     const create = function (root) {
         const filters = {};
         const filterEls = {};
@@ -382,7 +423,7 @@ const DevConsole = (function () {
             // there is no "open" any more: an attached console is a console that is switched
             // on, and closing it switches it off through the drawer (see setOpen)
             dirty: true,                // something to render on the next frame
-            history: [],
+            history: recalledHistory(),
             historyIndex: 0,
             draft: "",
             suggest: root.querySelector("." + CLASS.suggest),
@@ -393,6 +434,8 @@ const DevConsole = (function () {
             completeSource: "",         // the prompt text we last produced, to spot edits
             unsubscribe: null,
             bag: null,                  // every listener this console added, for detach
+            backdrop: 0,                // the background strength last painted, in percent
+            typingTimers: [0, 0],       // the prompt's and the filter box's: the typing mark taken off a moment after the focus left
             ui: null                    // me.panel handle: the panel and its frame loop
         };
     };
@@ -485,6 +528,8 @@ const DevConsole = (function () {
 
     /** One animation frame: settle the position, then redraw if anything changed. */
     const tick = function (state, now) {
+        paintBackdrop(state);
+
         if (!state.dirty || ACEUIAppLoader.hudHidden()) { return; }
 
         state.dirty = false;
@@ -856,6 +901,9 @@ const DevConsole = (function () {
 
         if (state.history.length > HISTORY_MAX) { state.history.shift(); }
 
+        // kept: every page of the game's is a fresh load, the HUD after each pause included
+        me.remember(HISTORY_KEY, state.history);
+
         state.historyIndex = state.history.length;
         state.draft = "";
     };
@@ -1169,6 +1217,72 @@ const DevConsole = (function () {
         if (name === ACTION_LARGER) { state.scaler.nudge(1); }
     };
 
+    // ---- on the game's menus --------------------------------------------------------
+
+    /**
+     * A page of the game's that is not a screen (the name plates drawn over other cars):
+     * nothing of the console's could be seen or typed into there, so it stays out.
+     */
+    const NO_SCREEN_PAGES = ["driverlabels.html"];
+    const TYPING_GRACE_MS = 250;
+    /** The app's version on a page the loader did not load it on (a preview, a test page). */
+    const UNLOADED_VERSION = "dev";
+
+    /** Whether the console has anything to do on `page`. */
+    const runsOn = function (page) {
+        return NO_SCREEN_PAGES.indexOf(page) < 0;
+    };
+
+    /**
+     * Whether this is a menu of the game's: any page of its own but the HUD. In the car the
+     * keys already go where they should (the keyboard capture above), and nothing is changed
+     * there. On a menu the game's own menu handling hears them as well: Up moved the menu's
+     * highlight and took the focus off the prompt (in game, 2026-12-24).
+     */
+    const onMenu = function (page, version) {
+        return page !== ACEUIAppLoader.HUD_PAGE && version !== UNLOADED_VERSION;
+    };
+
+    /**
+     * While the prompt or the filter box has the focus, the console takes the menu actions
+     * over (`nav.section` with `takeOver`): the game then does nothing with the arrows, Enter
+     * or Escape, and the loader keeps the focus where it is. The section is the box that has
+     * the focus and nothing else, so it stands aside the moment the focus leaves. A loader
+     * without the call, or a page where it cannot be done, leaves the console as it was.
+     */
+    const watchTyping = function (state) {
+        const nav = ACEUIAppLoader.nav;
+        // The mark outlives the focus by a moment. Escape reaches the box as a key first, and the box gives the focus
+        // up; the game's Back for the same press comes after. Without the moment the section had already stood aside
+        // and the game took that Back: on the main menu it asked whether to quit (in game, 2026-12-24).
+        const mark = function (box, on) {
+            return function () {
+                window.clearTimeout(state.typingTimers[box === state.input ? 0 : 1]);
+
+                if (on) { box.classList.add(CLASS.typing); return; }
+
+                state.typingTimers[box === state.input ? 0 : 1] = window.setTimeout(function () { box.classList.remove(CLASS.typing); }, TYPING_GRACE_MS);
+            };
+        };
+
+        if (!nav || typeof nav.section !== "function") { return null; }
+
+        [state.input, state.search].forEach(function (box) {
+            state.bag.on(box, "focus", mark(box, true));
+            state.bag.on(box, "blur", mark(box, false));
+        });
+
+        return nav.section(me.name, {
+            selector: "." + CLASS.root + " ." + CLASS.typing,
+            takeOver: true,
+            // Enter is the prompt's own key: there is nothing to press
+            onConfirm: function () { return true; },
+            // the Back and the Menu of an Escape that has just left the box: the console's, not the game's
+            onCancel: function () { return true; },
+            onAction: function (word) { return word === "menu"; }
+        });
+    };
+
     // ---- lifecycle ---------------------------------------------------------------
 
     /**
@@ -1194,7 +1308,12 @@ const DevConsole = (function () {
      * the shared line buffer and start the frame loop. Returns the state `detach` needs.
      */
     const attach = function (root) {
+        if (!runsOn(ACEUIAppLoader.page)) { return { idle: true }; }
+
         const state = create(root);
+
+        // Up from an empty prompt is the newest line, of this page or of the one before
+        state.historyIndex = state.history.length;
 
         const grab = function () { captureKeyboard(true); };
         const release = function () { captureKeyboard(false); };
@@ -1221,6 +1340,7 @@ const DevConsole = (function () {
         state.bag.on(state.input, "blur", release);
         state.bag.on(state.search, "focus", grab);
         state.bag.on(state.search, "blur", release);
+        state.typing = onMenu(ACEUIAppLoader.page, me.version) ? watchTyping(state) : null;
         state.scaler = me.scale(root, {
             min: SCALE_MIN,
             max: SCALE_MAX,
@@ -1246,6 +1366,8 @@ const DevConsole = (function () {
 
     /** Stop the loop, stop following the buffer and release the listeners. The DOM is left in place. */
     const detach = function (state) {
+        if (state.idle) { return; }
+
         ACEUIAppLoader.shared.unregister(me.name);
         state.ui.stop();
 
@@ -1262,11 +1384,20 @@ const DevConsole = (function () {
         // kept, not nulled: anything still in flight finds a scroller that does nothing
         if (state.scroller) { state.scroller.detach(); }
 
+        if (state.typing) {
+            state.typing.leave();
+            state.typing = null;
+        }
+
+        state.typingTimers.forEach(function (timer) { window.clearTimeout(timer); });
+
         if (state.bag) {
             state.bag.off();
             captureKeyboard(false);          // never leave the game's controls captured
             state.bag = null;
         }
+
+        [state.input, state.search].forEach(function (box) { box.classList.remove(CLASS.typing); });
     };
 
     return {
@@ -1299,6 +1430,12 @@ const DevConsole = (function () {
         captureKeyboard: captureKeyboard,
         setOpen: setOpen,
         toggleKey: toggleKey,
+        TYPING_GRACE_MS: TYPING_GRACE_MS,
+        BACKDROP_DEFAULT: BACKDROP_DEFAULT,
+        paintBackdrop: paintBackdrop,
+        runsOn: runsOn,
+        onMenu: onMenu,
+        watchTyping: watchTyping,
         setFilter: setFilter,
         setFollow: setFollow,
         setQuery: setQuery,

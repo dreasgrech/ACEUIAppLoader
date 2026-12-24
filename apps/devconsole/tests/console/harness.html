@@ -515,6 +515,119 @@ console.warn("early warning");
         eq(DevConsole.captureKeyboard(true), false, "outside the game there is nothing to capture, and it says so");
     });
 
+    t("on a menu of the game's: the box being typed into takes the menu actions over, and only while it is typed into; the car is left as it was", function () {
+        const hadNav = ACEUIAppLoader.nav;
+        const hadPage = ACEUIAppLoader.page;
+        const made = [];
+        let left = 0;
+        // the page's own timers, held: the mark is taken off a moment after the focus left
+        const hadTimers = { set: window.setTimeout, clear: window.clearTimeout };
+        const timers = [];
+        const due = function () { return timers.filter(function (timer) { return timer && !timer.gone; }); };
+        const runTimers = function () { due().forEach(function (timer) { timer.gone = true; timer.fn(); }); };
+
+        // which pages: every page of the game's but the HUD takes the keys over; the name plates get no console at all
+        eq(DevConsole.onMenu("hud.html", "0.12.0"), false, "the car is left as it was");
+        eq(DevConsole.onMenu("menu.html", "0.12.0"), true);
+        eq(DevConsole.onMenu("ingame.html", "0.12.0"), true, "the pause menu is a menu");
+        eq(DevConsole.onMenu("menu.html", "dev"), false, "a preview page is not the game's");
+        eq(DevConsole.runsOn("driverlabels.html"), false);
+        eq(DevConsole.runsOn("menu.html"), true); eq(DevConsole.runsOn("hud.html"), true);
+
+        try {
+            ACEUIAppLoader.nav = { section: function (owner, options) { made.push({ owner: owner, options: options }); return { leave: function () { left += 1; return true; } }; } };
+            state = DevConsole.attach(root);
+            eq(made.length, 0, "this page is not a menu of the game's: no section");
+            eq(state.typing, null);
+            const search = root.querySelector(".dc-search");
+
+            state.typing = DevConsole.watchTyping(state);
+            eq(made.length, 1);
+            eq(made[0].owner, "devconsole");
+            eq(made[0].options.selector, ".ace-devconsole .dc-typing", "the box that is typed into, and nothing else");
+            eq(made[0].options.takeOver, true);
+            eq(made[0].options.onConfirm(), true, "Enter is the prompt's own");
+            eq(made[0].options.onCancel(), true, "the Back of an Escape that left the box is the console's: the game is not asked to go back (or to quit)");
+            eq(made[0].options.onAction("menu"), true, "and so is the Menu that comes with it");
+            eq(made[0].options.onAction("pageup"), false, "nothing else is claimed");
+            eq(root.querySelectorAll(".ace-devconsole .dc-typing").length, 0, "nothing typed into: the section has no element, so it takes nothing");
+
+            window.setTimeout = function (fn, ms) { timers.push({ fn: fn, ms: ms, gone: false }); return timers.length; };
+            window.clearTimeout = function (id) { if (timers[id - 1]) { timers[id - 1].gone = true; } };
+
+            input.dispatchEvent(new Event("focus"));
+            eq(root.querySelector(".ace-devconsole .dc-typing"), input, "the prompt, while it has the focus");
+            input.dispatchEvent(new Event("blur"));
+            eq(root.querySelector(".ace-devconsole .dc-typing"), input, "still marked when the focus has just left: the game's Back for that Escape is on its way");
+            eq(due().length, 1); eq(due()[0].ms, DevConsole.TYPING_GRACE_MS);
+            runTimers();
+            eq(root.querySelectorAll(".ace-devconsole .dc-typing").length, 0, "and no longer a moment later");
+            input.dispatchEvent(new Event("blur"));
+            input.dispatchEvent(new Event("focus"));
+            eq(due().length, 0, "focus again within the moment: the mark is not taken off under the typing");
+            runTimers();
+            eq(root.querySelector(".ace-devconsole .dc-typing"), input);
+            input.dispatchEvent(new Event("blur")); runTimers();
+            search.dispatchEvent(new Event("focus"));
+            eq(root.querySelector(".ace-devconsole .dc-typing"), search, "the filter box too");
+            search.dispatchEvent(new Event("blur"));
+
+            DevConsole.detach(state);
+            eq(left, 1, "the section is left with the app");
+            eq(due().length, 0, "no timer of the mark's is left running");
+            eq(root.querySelectorAll(".dc-typing").length, 0, "and no box stays marked");
+            window.setTimeout = hadTimers.set; window.clearTimeout = hadTimers.clear;
+
+            // a loader without the call: the console as it always was
+            ACEUIAppLoader.nav = undefined;
+            state = DevConsole.attach(root);
+            eq(DevConsole.watchTyping(state), null);
+            DevConsole.detach(state);
+
+            // the name plates: nothing built, nothing to stop
+            ACEUIAppLoader.page = "driverlabels.html";
+            const idle = DevConsole.attach(root);
+            eq(idle.idle, true);
+            DevConsole.detach(idle);
+        } finally {
+            window.setTimeout = hadTimers.set; window.clearTimeout = hadTimers.clear;
+            ACEUIAppLoader.nav = hadNav;
+            ACEUIAppLoader.page = hadPage;
+        }
+    });
+
+    t("what was typed is kept for the next page, and the background is as solid as its option says", function () {
+        state = DevConsole.attach(root);
+        input.value = "40 + 1"; key(input, { key: "Enter" });
+        input.value = "40 + 2"; key(input, { key: "Enter" }); nextFrame();
+        DevConsole.detach(state);
+
+        // a fresh page: what attach starts from is what was remembered, and nothing that is not a typed line
+        state = DevConsole.attach(root);
+        eq(state.history.slice(-2).join("|"), "40 + 1|40 + 2", "the lines typed before");
+        key(input, { key: "ArrowUp" });
+        eq(input.value, "40 + 2", "Up brings the last one back");
+        ACEUIAppLoader.app("devconsole").remember("history", ["a", 7, "", null, "b"]);
+        DevConsole.detach(state);
+        state = DevConsole.attach(root);
+        eq(state.history.join("|"), "a|b", "only typed lines are taken from the store");
+        ACEUIAppLoader.app("devconsole").remember("history", "not a list");
+        DevConsole.detach(state);
+        state = DevConsole.attach(root);
+        eq(state.history.length, 0, "and a store that is not a list is no history");
+
+        nextFrame();
+        eq(root.style.backgroundColor.replace(/\s/g, ""), "rgba(0,0,0,0.9)", "the default: " + DevConsole.BACKDROP_DEFAULT + " percent");
+        ACEUIAppLoader.settings.set("devconsole", "backdrop", 100);
+        nextFrame();
+        ok(["rgb(0,0,0)", "rgba(0,0,0,1)"].indexOf(root.style.backgroundColor.replace(/\s/g, "")) >= 0, "solid: " + root.style.backgroundColor);
+        ACEUIAppLoader.settings.set("devconsole", "backdrop", 50);
+        nextFrame();
+        eq(root.style.backgroundColor.replace(/\s/g, ""), "rgba(0,0,0,0.5)");
+        ACEUIAppLoader.settings.set("devconsole", "backdrop", DevConsole.BACKDROP_DEFAULT);
+        DevConsole.detach(state);
+    });
+
     t("prompt: .run refuses anything but a plain name, unknown commands print the list, a good name adds the script", function () {
         state = DevConsole.attach(root);
         input.value = ".run ../x"; key(input, { key: "Enter" }); nextFrame();

@@ -18,6 +18,9 @@
  */
 
 .ace-devconsole {
+    /* above everything, the game's menus (their tiles are at 100), its dialog and the loader's own
+       drawer and windows included: it is the tool for looking at all of those */
+    z-index: 9600;
     position: absolute;
     right: 2rem;
     top: 5rem;
@@ -345,6 +348,11 @@ body.hide-hud .ace-devconsole {
 }
 
 /* explicit box so Cohtml's default input padding/height cannot inflate it */
+/* the box that has the focus: on a menu of the game's it is the section that takes the menu actions over */
+.ace-devconsole .dc-typing {
+    color: rgba(255, 255, 255, 1);
+}
+
 .ace-devconsole .dc-input {
     flex: 1 1 auto;
     height: 2.35em;

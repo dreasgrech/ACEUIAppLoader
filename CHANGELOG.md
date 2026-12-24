@@ -7,6 +7,8 @@
 - UI APPS tab: a pack's apps stand together under the pack's title.
 - `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
 - Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
+- Dev Console 0.13.0: works on the game's menus, in front of everything; while you type there the menu keys are the console's.
+- Dev Console: the lines you typed are kept across pages and pauses; a Background option sets how solid the panel is (default 90%).
 - Wiki: a glossary of the words these pages use.
 - The release zip names, the package's path inside them and two log lines are now pinned by tests, for tools that install the loader.
 - Capabilities Probe: on the game's menu pages it logs what each page is made of and offers.
