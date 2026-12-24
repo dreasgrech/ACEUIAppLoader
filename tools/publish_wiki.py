@@ -88,6 +88,14 @@ GROUPS = (
         ("surfaces/laying-out-the-options-window.md", "Laying out the options window"),
         ("surfaces/right-click-and-the-options-window.md", "Right-click and the options window"),
     )),
+    ("The built-in tools", (
+        ("tools/the-built-in-tools.md", "The built-in tools"),
+        ("tools/the-dev-console.md", "The Dev Console"),
+        ("tools/running-javascript-in-the-dev-console.md", "Running JavaScript in the Dev Console"),
+        ("tools/dev-console-commands.md", "Dev Console commands"),
+        ("tools/the-ui-profiler.md", "The UI Profiler"),
+        ("tools/the-capabilities-probe.md", "The Capabilities Probe"),
+    )),
     ("Reference", (
         ("reference/the-library-at-a-glance.md", "The library at a glance"),
         ("reference/core-reference.md", "core reference", "core"),

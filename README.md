@@ -126,6 +126,8 @@ A delta bar with two layouts (compact and full) that shows whether you are gaini
 
 ## Inbuilt Apps
 
+Three tools for people who write apps, inside the loader itself. How to switch them on and use them is on the wiki: **[The built-in tools](https://github.com/dreasgrech/ACEUIAppLoader/wiki/The-built-in-tools)**.
+
 ### UI Profiler
 <table>
 <tr>

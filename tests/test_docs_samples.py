@@ -75,7 +75,7 @@ def samples_of(text):
 
 
 def fixtures():
-    return sorted(name[:-3] for name in os.listdir(FIXTURES) if name.endswith(".js") and name != KIT)
+    return sorted(name[:-3] for name in os.listdir(FIXTURES) if name.endswith("-reference.js"))
 
 
 class DocsSamples(unittest.TestCase):
@@ -105,6 +105,28 @@ class DocsSamples(unittest.TestCase):
                         handle.write(PAGE.format(name=name, lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
                                                  samples=json.dumps(found).replace("</", "<\\/")))
                     headless.check_harness(self, page, 2)
+
+
+class ConsoleRecipes(unittest.TestCase):
+    """Every line of JavaScript the Dev Console page tells a reader to type is typed for them here.
+
+    The lines are taken from the page's js blocks as they stand and evaluated one by one against the library,
+    with the game's globals stood in for (tests/docs_samples/console-recipes.js). A line that throws, or names
+    something the library does not have, fails.
+    """
+    RECIPES = os.path.join(ROOT, "docs", "tools", "running-javascript-in-the-dev-console.md")
+
+    def test_every_line_runs(self):
+        with open(self.RECIPES, encoding="utf-8") as handle:
+            blocks = re.findall(r"```js\n(.*?)```", handle.read(), re.S)
+        lines = [line for block in blocks for line in block.splitlines() if line.strip() and not line.strip().startswith("//")]
+        self.assertGreaterEqual(len(lines), 25, "the page's recipes were not found")
+        with tempfile.TemporaryDirectory(prefix="ace-docs-recipes-") as folder:
+            page = os.path.join(folder, "console-recipes.html")
+            with open(page, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(PAGE.format(name="console-recipes", lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
+                                         samples=json.dumps({"lines": lines}).replace("</", "<\\/")))
+            headless.check_harness(self, page, len(lines))
 
 
 if __name__ == "__main__":
