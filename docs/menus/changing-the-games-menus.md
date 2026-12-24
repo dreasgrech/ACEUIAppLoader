@@ -2,7 +2,7 @@
 
 An app can add to the game's own menus: a button in the pause menu, a section in Settings, extra information on each server in the list.
 
-The HUD is one page of nineteen. The loader runs on every one of them, and an app runs on the pages its `app.json` lists.
+The HUD is one page of nineteen. The loader runs on them, and an app runs on the pages its `app.json` lists. Every page is described on [The game's pages](the-games-pages.md).
 
 ## Add a button to the pause menu
 
