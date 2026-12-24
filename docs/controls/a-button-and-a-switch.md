@@ -4,6 +4,8 @@ Controls the player clicks, inside a panel they can also drag.
 
 The one thing to get right: a press on a control must not start a drag of the panel. `data-nodrag` on the element says so.
 
+![The switch and the button of this page in the car, as the app on Building controls uses them: a switch labelled Graph that says ON, and a button SHOW ALL](../images/control-button-switch.jpg)
+
 ## A simple example
 
 A button.

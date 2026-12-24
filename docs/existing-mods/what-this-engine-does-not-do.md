@@ -11,6 +11,8 @@ The game's UI is Coherent Gameface, not a browser. These work in Chrome and not 
 | tooltips (`title`) | do not show | |
 | `overflow: auto` scrolling | ignored | `ACEUIAppLoader.scroll` |
 | `element.click()` | elements have no `click()` | `ACEUIAppLoader.dom.press` |
+| a width that leaves the padding out | a box's width includes its padding | size a child with `width: 100%`, not the parent's own figure |
+| `height: 100%` on an unpositioned child | was not drawn | position it: `position: absolute; top: 0; height: 100%` |
 
 ## Your CSS is not scoped
 

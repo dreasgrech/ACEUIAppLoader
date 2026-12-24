@@ -4,6 +4,8 @@ The two controls most apps start with: a number the player reads, and a bar that
 
 Both follow the same rule: build the elements once, and afterwards change only text and `transform`. See [Keeping an app fast](../practice/keeping-an-app-fast.md).
 
+![The two examples of this page in the car: the readout says SPEED 141 km/h, and under it the bar is full and red at full throttle](../images/control-readout-bar.jpg)
+
 ## A simple example
 
 A labelled number that is written only when it changes.
@@ -94,7 +96,7 @@ const makeBar = function (parent, label, options) {
 
 ```css
 .myapp-bar { position: relative; height: 0.5rem; margin: 0.25rem 0; background-color: rgba(255, 255, 255, 0.15); overflow: hidden; }
-.myapp-bar-fill { width: 100%; height: 100%; background-color: #44ea78; transform-origin: 0 50%; transform: scaleX(0); }
+.myapp-bar-fill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: #44ea78; transform-origin: 0 50%; transform: scaleX(0); }
 .myapp-bar-peak { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-left: 2px solid #ffffff; }
 .myapp-bar.myapp-warn .myapp-bar-fill { background-color: #bd0000; }
 ```
@@ -106,6 +108,7 @@ Use it: `const throttle = makeBar(root, "THR", { warnAt: 0.95 });` once, then `t
 - **The fill is as wide as the bar and scaled down,** not given a width. Scaling does not make the engine lay the page out again.
 - **The marker is as wide as the bar too,** with only its left edge drawn. Sliding it by a percentage of its own width puts that edge at the level.
 - **The colour is a class.** What "warning" looks like stays in the stylesheet.
+- **The fill is positioned.** In the game, a child that is only given `height: 100%` was not drawn at all (seen 2026-12-24).
 
 ## See also
 

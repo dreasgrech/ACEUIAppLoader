@@ -4,6 +4,8 @@ A graph of a value over the last few seconds, like Pedal Graph's. This is the co
 
 The way that works is plain elements, built once, and moved with `transform`.
 
+![The advanced example of this page in the car: a green graph of the throttle over the last four seconds](../images/control-graph.jpg)
+
 ## A simple example
 
 A sweep graph: a row of bars, and a cursor that writes one bar a frame and wraps round, like a heart monitor.
@@ -40,7 +42,7 @@ const makeSweepGraph = function (parent, count) {
 ```
 
 ```css
-.myapp-graph { position: relative; width: 12rem; height: 4rem; overflow: hidden; background-color: rgba(0, 0, 0, 0.6); }
+.myapp-graph { position: relative; width: 100%; height: 4rem; overflow: hidden; background-color: rgba(0, 0, 0, 0.6); }
 .myapp-graph-bar { position: absolute; bottom: 0; height: 100%; background-color: #44ea78; transform-origin: 50% 100%; transform: scaleY(0); }
 ```
 
@@ -123,6 +125,7 @@ Use it: `const graph = makeScrollingGraph(root, { samples: 120, hz: 30 });` once
 - **No SVG or canvas redrawn every frame.**
 - **No `left` or `width` changed every frame.** They are set once, when the bars are built.
 - **No bars added or removed while it runs.** The count is fixed at the start.
+- **No fixed width that repeats its container's.** In the game a box's width includes its padding, so a graph as wide as a padded panel sticks out of it. `width: 100%` fits.
 
 Pedal Graph is this, with four traces, sloped bar tops and options. Its source is the full version.
 

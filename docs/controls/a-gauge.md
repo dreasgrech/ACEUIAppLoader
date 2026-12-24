@@ -33,7 +33,7 @@ const makeNeedle = function (parent, minAngle, maxAngle) {
 
 ```css
 .myapp-dial { position: relative; width: 6rem; height: 6rem; border-radius: 50%; background-color: rgba(0, 0, 0, 0.6); }
-.myapp-needle { position: absolute; left: 50%; bottom: 50%; width: 2px; height: 45%; background-color: #bd0000; transform-origin: 50% 100%; }
+.myapp-needle { position: absolute; left: 50%; bottom: 50%; width: 2px; height: 45%; background-color: #ffffff; transform-origin: 50% 100%; }
 ```
 
 Use it: `const revs = makeNeedle(root, -120, 120);` once, then `revs.set(car.rpm_percent);` every frame.
