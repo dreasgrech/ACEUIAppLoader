@@ -90,6 +90,7 @@ GROUPS = (
         ("reference/scroll-reference.md", "scroll reference", "scroll"),
         ("reference/persist-reference.md", "persist reference", "persist"),
         ("reference/panel-reference.md", "panel reference", "panel"),
+        ("reference/how-a-panel-behaves.md", "How a panel behaves", "panel: how it behaves"),
         ("reference/loop-reference.md", "loop reference", "loop"),
         ("reference/shared-reference.md", "shared reference", "shared"),
         ("reference/game-reference.md", "game reference", "game"),

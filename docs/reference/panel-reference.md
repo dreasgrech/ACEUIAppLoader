@@ -4,66 +4,121 @@
 
 Most apps do not call it directly: `me.panel(root, onFrame)` does it for you.
 
-```js
-const panel = ACEUIAppLoader.panel.attach(root, { hudId: me.hudId, storageKey: me.storageKey, log: me.log });
+## Calls
 
-// every frame, from your own loop: without this the stored position is never restored
-ACEUIAppLoader.panel.update(panel, now);
+| Call | What it does |
+| --- | --- |
+| `attach(root, options)` | makes `root` a draggable panel; returns the panel |
+| `update(panel, now)` | call it every frame: it puts the panel back where the player left it |
+| `detach(panel)` | takes the listeners off and shows the root |
+| `moveTo(panel, x, y)` | places it at a point of the screen, in pixels, kept fully on screen; returns the `{ x, y }` it wrote |
+| `savePosition(panel, dragged)` | stores where it is and returns it; `dragged` true marks a spot the player chose |
+| `currentPosition(panel)` | where it is: `{ fx, fy }` as fractions of the screen, with `x` and `y` as written |
+| `isPosition(value)` | whether a stored value is a position |
+| `attached()` | every panel attached now: `[{ root, hudId, owner, window }]` |
+| `leftHeld()` | whether the left button is held anywhere on the page |
+| `guardClicks(root)` | gives another element the rule that a right-click never also presses a control |
 
-// in detach
-ACEUIAppLoader.panel.detach(panel);
-```
+| Value | What it is |
+| --- | --- |
+| `NO_DRAG_ATTR` | `data-nodrag`: on an element that must not start a drag, such as a button |
+| `NO_RIGHT_ATTR` | `data-noright`: on a part that uses the right button itself |
+| `DRAGGING_CLASS` | `dragging`: the class on the root while it is dragged |
+| `DRAG_SLOP_PX` | how far a window may move and still count as a click |
+| `RESTORE_WAIT_MS` | how long a panel waits for the game's HUD store before using what it has |
 
 ## Options of `attach`
 
-`{hudId, storageKey, log, onSaved, onRightClick, settle, placed}`.
-
 | Option | What it is for |
 | --- | --- |
+| `hudId` | the panel's id in the game's HUD layout. Start it with `me.hudId` |
+| `storageKey` | its key in `localStorage`. Start it with `me.storageKey` |
+| `log` | a logger for its lines, such as `me.log` |
+| `owner` | your app's name, so the drawer can outline the panel as yours |
+| `onSaved(position)` | called when a position has been stored |
+| `onRightClick(e)` | called on a right-button press; return `true` when you acted on it |
 | `settle` | for windows: shows the root once laid out, and keeps it on screen as it grows |
 | `placed` | for a spot the owner chose: restores only a position the player dragged to |
 
 - With `settle`, a window is also kept at its share of the screen when the screen is resized.
 - With `placed`, anything but a dragged position is placed afresh.
 
-## Dragging
+## How it behaves
 
-- **Left button, inside the HUD container, clamped.**
-- **A small move is a click.** A window moved within `DRAG_SLOP_PX` goes back.
-- **`data-nodrag`** on a descendant keeps it from starting a drag.
+Dragging, where the position is kept, and what the right button does are on their own page: [How a panel behaves](how-a-panel-behaves.md).
 
-## Where the position is kept
+## A simple example
 
-- **As fractions of the screen.**
-- **In `localStorage` at once, and in the HUD store.** The HUD store has the last word, in `update(panel, now)`.
-- **The panel is hidden until its stored position is applied.**
-- **A window prefers a position the player dragged it to**, from either store.
+A panel attached by hand, with a loop of its own.
 
-`savePosition(panel, dragged)` marks a position as `dragged`. While the container has no size (the UI is hidden) it stores nothing and returns null.
+```js
+const panel = ACEUIAppLoader.panel;
 
-`moveTo` returns the `{ x, y }` it wrote.
+const attach = function (root) {
+    const state = { panel: null, loop: null };
 
-## The right mouse button
+    state.panel = panel.attach(root, { hudId: me.hudId, storageKey: me.storageKey, log: me.log, owner: me.name });
+    state.loop = ACEUIAppLoader.loop.start(function (now) {
+        panel.update(state.panel, now);         // every frame: without it the stored position is never restored
+    }, me.name);
 
-A right-button press calls `onRightClick(e)`, except:
+    return state;
+};
 
-- inside `data-noright` (`NO_RIGHT_ATTR`), the root included;
-- after a `preventDefault` inside the panel;
-- while the left button is held (`leftHeld()`).
+const detach = function (state) {
+    ACEUIAppLoader.loop.stop(state.loop);
+    panel.detach(state.panel);
+};
+```
 
-A browser's own menu is kept off only when `onRightClick` returned true, or the left button is held.
+`me.panel(root, onFrame)` is these lines, written for you.
 
-## The click after a right or middle press
+## An advanced example
 
-The click that follows the release of a middle or right press made on the panel presses nothing inside it, outside `data-noright`.
+Two panels in one app, a right-click that opens the options window, and a button that puts the panel back.
 
-`guardClicks(root)` gives another element that rule, as the app drawer uses. It returns a release that works once.
+```js
+const panel = ACEUIAppLoader.panel;
 
-## Stopping
+const main = panel.attach(root, {
+    hudId: me.hudId,
+    storageKey: me.storageKey,
+    log: me.log,
+    owner: me.name,
+    onSaved: function (position) { me.log("now " + Math.round(position.fx * 100) + "% across the screen"); },
+    onRightClick: function () { return ACEUIAppLoader.settings.rightClick(me.name, root); }
+});
 
-`detach` releases the panel's listeners.
+// a second panel of the same app, under ids of its own
+const second = panel.attach(gauges, {
+    hudId: me.hudId + "_gauges",
+    storageKey: me.storageKey + ".gauges",
+    owner: me.name
+});
+
+// a button inside the panel must press, not start a drag
+resetButton.setAttribute(panel.NO_DRAG_ATTR, "");
+resetButton.addEventListener("click", function () {
+    panel.moveTo(main, 100, 100);               // a point of the screen, in pixels
+    panel.savePosition(main, false);            // keep it; true would mark it as the player's own choice
+});
+
+const tick = function (now) {
+    panel.update(main, now);
+    panel.update(second, now);
+};
+
+const where = function () { return panel.currentPosition(main); };
+
+const cleanUp = function () {
+    panel.detach(main);
+    panel.detach(second);
+};
+```
 
 ## See also
 
-- [The app handle](../getting-started/the-app-handle.md)
-- [What the library already does](../getting-started/what-the-library-already-does.md#the-right-mouse-button)
+- [How a panel behaves](how-a-panel-behaves.md)
+- [Highlighting your app from the drawer](../surfaces/highlighting-your-app-from-the-drawer.md)
+- [Right-click and the options window](../surfaces/right-click-and-the-options-window.md)
+- [The library at a glance](the-library-at-a-glance.md)

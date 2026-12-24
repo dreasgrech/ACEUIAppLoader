@@ -29,7 +29,8 @@ PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <title>docs samples: {name}</title>
-<style>body {{ margin: 0; background: #222; color: #ddd; font: 12px monospace; }} #results {{ white-space: pre; }}</style>
+<style>body {{ margin: 0; background: #222; color: #ddd; font: 12px monospace; }} #results {{ white-space: pre; }}
+.absolutecenter {{ position: relative; width: 1600px; height: 900px; overflow: hidden; }}</style>
 <script src="{lib}/doubles.js"></script>
 <script src="{lib}/lib.js"></script>
 </head>
