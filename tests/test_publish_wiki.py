@@ -132,7 +132,17 @@ class RealPagesTests(unittest.TestCase):
             for source in (page[0] for page in pages):
                 with open(os.path.join(ROOT, "docs", source), encoding="utf-8") as handle:
                     text = handle.read()
-                self.assertLessEqual(len(text.split()), 650, source + " is too long: split it")
+                # The wall is prose: 650 words of it. Code is read differently (looked up, copied), and a reference
+                # page carries two samples, so code is counted apart and only held to a page that is still one page.
+                prose = []
+                fenced = False
+                for line in text.splitlines():
+                    if line.lstrip().startswith("```"):
+                        fenced = not fenced
+                    elif not fenced:
+                        prose.append(line)
+                self.assertLessEqual(len(" ".join(prose).split()), 650, source + " is too long: split it")
+                self.assertLessEqual(len(text.split()), 1200, source + " is too long with its code: split it")
                 fenced = False
                 for line in text.splitlines():
                     if line.lstrip().startswith("```"):

@@ -29,9 +29,19 @@ Reading a key in this engine takes more than `e.key === "x"`: the engine reports
 
 ## Key names
 
-`Backquote`, `Backspace`, `Tab`, `Enter`, `Escape`, `Space`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, the four `Arrow` keys, `Comma`, `Period`, `Slash`, `Minus`, `Equal`, `F1` to `F12`, and `Shift`, `Control` and `Alt` with their `Left` and `Right` forms.
+A key is named by a word. That word is what you pass to `bind` and `is`, what `nameOf` answers, and what a `key` option in the options window holds: `keys.bind("Insert", ...)`.
 
-A letter or a digit is matched by what the event itself says: `is(e, "k")`.
+| Keys | Their names |
+| --- | --- |
+| the key left of 1 | `Backquote` |
+| editing | `Backspace`, `Tab`, `Enter`, `Escape`, `Space`, `Insert`, `Delete` |
+| moving | `Home`, `End`, `PageUp`, `PageDown`, `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown` |
+| punctuation | `Comma`, `Period`, `Slash`, `Minus`, `Equal` |
+| function keys | `F1` to `F12` |
+| modifiers | `Shift`, `Control`, `Alt`, and each with `Left` or `Right` after it: `ShiftLeft` |
+| letters and digits | the character itself: `"k"`, `"5"` (and `"K"` while Shift is held) |
+
+The words are the standard names browsers give those keys. You rarely type one: a `key` option stores the right name when the player presses the key.
 
 ## A simple example
 
