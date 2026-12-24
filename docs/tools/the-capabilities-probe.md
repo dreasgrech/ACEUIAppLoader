@@ -47,6 +47,8 @@ From loader 0.31.0 (not released yet):
 | --- | --- |
 | Ctrl+Shift+K | switches the game's menu handling off for 12 seconds, and logs what it heard |
 | Ctrl+Shift+J | opens a small test screen that takes the menu controls over |
+| Ctrl+Shift+1 to 5 | on the main menu only: opens one of the game's pages that nothing else opens |
+| Ctrl+Shift+B | on one of those pages: back to the main menu |
 
 ## See also
 

@@ -4143,10 +4143,99 @@ const CapabilitiesProbe = (function () {
         return true;
     };
 
-    /** SILENCE_KEY starts the silence, TAKE_KEY opens and closes the screen; the listener goes in the bag with the rest. */
+    // ---- a page of the game's that nothing opens, opened by hand -------------------------
+
+    /**
+     * Some of the game's pages cannot be reached by a player (an entry switched off, a page
+     * nothing opens). VISIT_KEY, on the main menu only, asks the game's own page change
+     * (`ksUI.goTo`, what its buttons call) for one of them; VISIT_BACK_KEY, on one of those
+     * pages only, asks for the main menu again. One page for a press, nothing stored, nothing
+     * pressed on the page: the listening above says what the page is made of.
+     */
+    const VISIT_TAG = "visit: ";
+    const VISIT_KEY = "Ctrl+Shift+1 to 5";
+    const VISIT_BACK_KEY = "Ctrl+Shift+B";
+    const VISIT_FIRST_CODE = 49;
+    const VISIT_BACK_CODE = 66;
+    const VISIT_CODE_PREFIX = "Digit";
+    const VISIT_FROM = "menu.html";
+    const VISIT_PART = "main/main";
+    const VISIT_PAGES = ["drivingacademy.html", "empty.html", "simgrid.html", "paintshop_legacy.html", "partshop.html"];
+    const VISIT_BUSY = ["ks-modaldialog-active", "loading-summary"];
+    const visiting = { replace: function (page) { window.location.replace(page); } };
+
+    const visit = function (index) {
+        const ui = window.ksUI;
+        const menu = window.ModelMenuState;
+        const page = VISIT_PAGES[index];
+        const busy = VISIT_BUSY.filter(function (name) { return Boolean(document.body) && document.body.classList.contains(name); });
+        let why = "";
+
+        if (!page) { return false; }
+
+        if (ACEUIAppLoader.page !== VISIT_FROM || !menu || menu.path !== VISIT_PART) {
+            why = "only from the main menu (here: " + ACEUIAppLoader.page + ", part \"" + String(menu && menu.path) + "\")";
+        } else if (busy.length) {
+            why = "the page is busy (" + busy.join(", ") + ")";
+        } else if (!ui || typeof ui.goTo !== "function") {
+            why = "the game's page change is not there";
+        }
+
+        if (why) {
+            log(VISIT_TAG + page + " not opened: " + why);
+
+            return false;
+        }
+
+        log(VISIT_TAG + "opening " + page + " by hand, with the game's own page change; " + VISIT_BACK_KEY + " there comes back to the main menu");
+        ui.goTo(page, VISIT_PART);
+
+        return true;
+    };
+
+    const visitBack = function () {
+        const ui = window.ksUI;
+
+        if (VISIT_PAGES.indexOf(ACEUIAppLoader.page) < 0) { return false; }
+
+        log(VISIT_TAG + "back to the main menu from " + ACEUIAppLoader.page);
+
+        try {
+            if (!ui || typeof ui.goTo !== "function") { throw new Error("the game's page change is not there"); }
+
+            ui.goTo(VISIT_FROM, VISIT_PART);
+        } catch (e) {
+            log(VISIT_TAG + "the game's page change failed (" + (e && e.message || e) + "): the main menu asked for directly");
+            visiting.replace(VISIT_FROM);
+        }
+
+        return true;
+    };
+
+    /** Which of the visit keys a key press is: an index into VISIT_PAGES, -1 for the way back, or null. */
+    const visitKey = function (e) {
+        const named = String(e.code || "").indexOf(VISIT_CODE_PREFIX) === 0 ? VISIT_FIRST_CODE - 1 + Number(String(e.code).slice(VISIT_CODE_PREFIX.length)) : 0;
+        const code = e.keyCode || named;
+
+        if (code === VISIT_BACK_CODE || String(e.key).toLowerCase() === "b") { return -1; }
+
+        if (code >= VISIT_FIRST_CODE && code < VISIT_FIRST_CODE + VISIT_PAGES.length) { return code - VISIT_FIRST_CODE; }
+
+        return null;
+    };
+
+    /** SILENCE_KEY starts the silence, TAKE_KEY opens and closes the screen, the visit keys open a page; the listener goes in the bag with the rest. */
     const watchSilence = function (bag) {
         bag.on(window, "keydown", function (e) {
             if (!e || !e.ctrlKey || !e.shiftKey) { return; }
+
+            const visited = visitKey(e);
+
+            if (visited !== null) {
+                if (visited < 0) { visitBack(); } else { visit(visited); }
+
+                return;
+            }
 
             if (String(e.key).toLowerCase() === "k" || e.keyCode === SILENCE_KEY_CODE) { startSilence(); return; }
 
@@ -4285,6 +4374,13 @@ const CapabilitiesProbe = (function () {
         openTake: openTake,
         closeTake: closeTake,
         TAKE_KEY: TAKE_KEY,
+        visit: visit,
+        visitBack: visitBack,
+        visitKey: visitKey,
+        visiting: visiting,
+        VISIT_PAGES: VISIT_PAGES,
+        VISIT_KEY: VISIT_KEY,
+        VISIT_BACK_KEY: VISIT_BACK_KEY,
         logSummary: logSummary,
         FINISHED_MARK: FINISHED_MARK,
         timing: timing,

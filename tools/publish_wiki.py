@@ -75,6 +75,7 @@ GROUPS = (
         ("menus/the-games-pages.md", "The game's pages"),
         ("menus/the-pages-of-a-session.md", "The pages of a session"),
         ("menus/the-menu-pages.md", "The menu pages"),
+        ("menus/pages-no-player-can-reach.md", "Pages no player can reach"),
         ("menus/the-games-own-controls.md", "The game's own controls"),
         ("menus/a-section-on-the-ui-apps-tab.md", "A section on the UI APPS tab"),
         ("menus/how-the-games-menus-are-built.md", "How the game's menus are built"),

@@ -1252,6 +1252,78 @@
         }
     });
 
+    t("a page nothing opens, opened by hand: only from the main menu when it is idle, with the game's own page change, and back from those pages only", function () {
+        const C = CapabilitiesProbe;
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] visit: ") === 0; }); };
+        const had = { ui: window.ksUI, menu: window.ModelMenuState, page: ACEUIAppLoader.page, replace: C.visiting.replace };
+        const went = [];
+        const replaced = [];
+        const from = lines().length;
+
+        try {
+            C.visiting.replace = function (page) { replaced.push(page); };
+            window.ksUI = { goTo: function (page, part) { went.push(page + "|" + part); } };
+            window.ModelMenuState = { path: "main/main" };
+
+            ACEUIAppLoader.page = "multiplayer.html";
+            eq(C.visit(0), false, "not from another page");
+            ACEUIAppLoader.page = "menu.html";
+            window.ModelMenuState.path = "main/other";
+            eq(C.visit(0), false, "nor from another part of the menu");
+            window.ModelMenuState.path = "main/main";
+            document.body.classList.add("ks-modaldialog-active");
+            eq(C.visit(0), false, "nor under a dialog");
+            document.body.classList.remove("ks-modaldialog-active");
+            document.body.classList.add("loading-summary");
+            eq(C.visit(0), false, "nor while the game loads");
+            document.body.classList.remove("loading-summary");
+            eq(went.length, 0, "nothing asked of the game so far");
+            ok(lines()[from].indexOf("drivingacademy.html not opened: only from the main menu (here: multiplayer.html") > 0, lines()[from]);
+            ok(lines()[from + 2].indexOf("the page is busy (ks-modaldialog-active)") > 0, lines()[from + 2]);
+
+            eq(C.visit(C.VISIT_PAGES.length), false, "no such page");
+            eq(C.visit(0), true);
+            eq(C.visit(4), true);
+            eq(went.join(" "), "drivingacademy.html|main/main partshop.html|main/main", "the game's own page change, one page a press");
+            eq(C.visitBack(), false, "the way back does nothing on the main menu");
+
+            window.ksUI = {};
+            eq(C.visit(0), false, "no page change to ask");
+
+            // on one of those pages: back with the game's page change, or directly when that fails
+            ACEUIAppLoader.page = "partshop.html";
+            window.ksUI = { goTo: function (page, part) { went.push(page + "|" + part); } };
+            eq(C.visit(0), false, "no visit from a visited page");
+            eq(C.visitBack(), true);
+            eq(went[2], "menu.html|main/main");
+            eq(replaced.length, 0);
+            window.ksUI = { goTo: function () { throw new Error("gone"); } };
+            eq(C.visitBack(), true);
+            eq(replaced.join(), "menu.html", "the page asked for directly");
+            window.ksUI = undefined;
+            eq(C.visitBack(), true);
+            eq(replaced.length, 2);
+            ACEUIAppLoader.page = "gallery.html";
+            eq(C.visitBack(), false, "and not from a page of the game's own");
+
+            // the keys: the digits by their code, whatever Shift makes of the character
+            eq(C.visitKey({ keyCode: 49, key: "!" }), 0);
+            eq(C.visitKey({ keyCode: 53, key: "%" }), 4);
+            eq(C.visitKey({ keyCode: 54, key: "^" }), null, "five pages, five keys");
+            eq(C.visitKey({ keyCode: 0, code: "Digit3", key: "#" }), 2);
+            eq(C.visitKey({ keyCode: 66, key: "B" }), -1);
+            eq(C.visitKey({ key: "b" }), -1);
+            eq(C.visitKey({ keyCode: 75, key: "K" }), null);
+        } finally {
+            document.body.classList.remove("ks-modaldialog-active");
+            document.body.classList.remove("loading-summary");
+            C.visiting.replace = had.replace;
+            window.ksUI = had.ui;
+            window.ModelMenuState = had.menu;
+            ACEUIAppLoader.page = had.page;
+        }
+    });
+
     t("the screen that takes the menu actions over: made as a section of the loader's that asks for it, its rows pressed, and taken away whole", function () {
         const C = CapabilitiesProbe;
         const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] take-over: ") === 0; }); };

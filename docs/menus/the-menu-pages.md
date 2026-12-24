@@ -26,16 +26,9 @@ Every page seen has the game's dialog, its notifications, its hint bar with the 
 - **The paint shop opens with the game's own loading dialog up.** Wait for it before you open one of yours.
 - **`settings.html` serves Settings everywhere**, and in a session it has the pause menu's component too. The UI APPS tab is on it: see [A section on the UI APPS tab](a-section-on-the-ui-apps-tab.md).
 
-## Not reached
+## Pages no player can reach
 
-| Page | Built from | Why |
-| --- | --- | --- |
-| `drivingacademy.html` | `ks-page-academy` | its entry on the main menu, Licences, is disabled in this version |
-| `simgrid.html` | `ks-page-vehiclepresetselection` | opens from a SimGrid event |
-| `paintshop_legacy.html` | `ks-page-paintshoplegacy` | an older paint shop; no way to it was found |
-| `partshop.html` | `ks-page-partshop` | nothing in the game's script opens it |
-
-These are known from the game's files alone. If the game opens one of them for you, try your app there and read the log before you tell players it works.
+Five of the game's pages cannot be opened by a player in this version: see [Pages no player can reach](pages-no-player-can-reach.md).
 
 ## Running on a menu page
 
@@ -68,5 +61,6 @@ const unhook = pages.after("ks-page-singleplayer", "onTemplateLoaded", function 
 ## See also
 
 - [The game's pages](the-games-pages.md)
+- [Pages no player can reach](pages-no-player-can-reach.md)
 - [Changing the game's menus](changing-the-games-menus.md)
 - [How the game's menus are built](how-the-games-menus-are-built.md)

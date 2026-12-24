@@ -2,7 +2,7 @@
 
 The game's whole interface is nineteen web pages. The loader runs on all but one, and an app runs on the pages its `app.json` lists.
 
-This is the list for game 0.10.2, taken from the game's own files. "Seen" means the loader has been watched running there in the game (last on 2026-12-24); the rest are known from the files alone.
+This is the list for game 0.10.2, taken from the game's own files. "Seen" means the loader has been watched running there in the game (last on 2026-12-24). "By hand" means no player can reach the page, and it was opened with the Capabilities Probe.
 
 ## In a session
 
@@ -28,19 +28,19 @@ Details: [The pages of a session](the-pages-of-a-session.md).
 | `paintshop.html` | the paint shop | yes |
 | `drivercenter.html` | the driver's profile | yes |
 | `gallery.html` | the gallery of replays | yes |
-| `drivingacademy.html` | licences; its entry on the main menu is disabled in this version | |
-| `simgrid.html` | choosing a car before joining a SimGrid event | |
-| `paintshop_legacy.html` | an older paint shop | |
-| `partshop.html` | a part shop; nothing in the game opens it | |
+| `drivingacademy.html` | licences; its entry on the main menu is disabled in this version | by hand |
+| `simgrid.html` | choosing a livery before joining a SimGrid event | by hand |
+| `paintshop_legacy.html` | an older paint shop; an empty shell now | by hand |
+| `partshop.html` | a part shop; an empty shell that nothing opens | by hand |
 
-Details: [The menu pages](the-menu-pages.md).
+Details: [The menu pages](the-menu-pages.md) and [Pages no player can reach](pages-no-player-can-reach.md).
 
 ## Not screens
 
-| Page | What it is |
-| --- | --- |
-| `empty.html` | an empty page the game shows between others |
-| `blank.html` | a file with nothing in it; the one page the loader is not on |
+| Page | What it is | Seen |
+| --- | --- | --- |
+| `empty.html` | an empty page the game shows between others | by hand |
+| `blank.html` | a file with nothing in it; the one page the loader is not on | |
 
 ## Choosing your pages
 
