@@ -32,7 +32,7 @@ PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
 PAGES_MIN_CASES = 38
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
-CONTRACT_MIN_CASES = 37
+CONTRACT_MIN_CASES = 38
 # ACEUIAppLoader.game (asking the game and waiting for its answer) and dom.press: the request answers with a
 # promise, so its cases need a page that can wait between steps, with time in the page's own hands
 GAME = os.path.join(ROOT, "tests", "lib", "game.html")

@@ -1861,11 +1861,19 @@ ACEUIAppLoader.loader = (function () {
         if (others.length) { log("other scripts on this page: " + others.join(", ")); }
     };
 
+    /**
+     * The loader's first line on a page. The build stamps how many table records each override
+     * carries: the primary and the alternate release differ in nothing else a log could show.
+     * Tools outside the game read this line and the "built for game" one (a SimHub plugin
+     * that installs the loader does, 2026-12-24): their wording is pinned in the contract tests.
+     */
+    const bootLine = function () {
+        return "loader " + ACEUIAppLoader.VERSION + " on /" + ACEUIAppLoader.page
+            + (ACEUIAppLoader.records ? " (" + ACEUIAppLoader.records + " records)" : "");
+    };
+
     const start = function () {
-        // the build stamps how many table records each override carries: the primary and
-        // the alternate release differ in nothing else a log could show
-        log("loader " + ACEUIAppLoader.VERSION + " on /" + ACEUIAppLoader.page
-            + (ACEUIAppLoader.records ? " (" + ACEUIAppLoader.records + " records)" : ""));
+        log(bootLine());
         ACEUIAppLoader.safely("ways in", logWays);
         watchGameVersion(Date.now() + GAME_VERSION_WAIT_MS);
         state.filtering = hideMarkersFromStock();
@@ -1976,6 +1984,7 @@ ACEUIAppLoader.loader = (function () {
         discover: discover,
         idTaken: idTaken,
         warnIfGameMoved: warnIfGameMoved,
+        bootLine: bootLine,
         gameMove: gameMove,
         seriesOf: seriesOf,
         updateBarOn: updateBarOn,

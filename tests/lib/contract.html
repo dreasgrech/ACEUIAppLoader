@@ -795,6 +795,41 @@ document.addEventListener("DOMContentLoaded", function () {
         eq(window.ACEUIAppLoader, A, "and it is what window.ACEUIAppLoader holds");
     });
 
+    t("contract: the two log lines that tools outside the game read keep their wording", function () {
+        // The patterns are another project's, word for word: a SimHub plugin that installs the loader for its
+        // players reads the game's log with them to say which loader ran and whether the game has moved on.
+        const BOOT = /\[ACEUIAppLoader\][^\r\n]*?\bloader (\S+) on \/\S+(?: \((\d+) records\))?/;
+        const MOVED = /\[ACEUIAppLoader\][^\r\n]*?built for game (\S+) but running on (\S+)/;
+        const L = A.loader;
+        const had = { records: A.records, builtFor: A.builtFor, state: window.ModelUIState };
+        const logged = function (line) { return "[2026-12-24 13:32:12.363] [gameface] [info] [ACEUIAppLoader] " + line + " "; };
+        let found = null;
+
+        try {
+            ok(window.__log.some(function (l) { return l === "[ACEUIAppLoader] " + L.bootLine(); }), "the line the loader logged when it started is this one");
+            A.records = undefined;
+            found = BOOT.exec(logged(L.bootLine()));
+            eq(found && found[1], A.VERSION, "the version, as the first thing after the word loader");
+            eq(found && found[2], undefined, "a build that stamps no records says none");
+            A.records = 64;
+            found = BOOT.exec(logged(L.bootLine()));
+            eq(found && found[1], A.VERSION);
+            eq(found && found[2], "64", "the records in brackets, as a whole number");
+            eq(L.bootLine(), "loader " + A.VERSION + " on /" + A.page + " (64 records)", "and nothing else on the line");
+
+            A.builtFor = "0.10.2+release.122";
+            window.ModelUIState = { game_version: "0.11.0" };
+            eq(L.warnIfGameMoved(), true);
+            found = MOVED.exec(logged(window.__log[window.__log.length - 1].replace("[ACEUIAppLoader] ", "")));
+            eq(found && found[1], "0.10.2+release.122", "the game the package was built for");
+            eq(found && found[2], "0.11.0:", "the game that is running, then a colon (the pattern takes it with the version, as it always has)");
+        } finally {
+            A.records = had.records;
+            A.builtFor = had.builtFor;
+            window.ModelUIState = had.state;
+        }
+    });
+
     t("contract: ready() calls back with the app list, also for a late subscriber", function () {
         let got = null;
         A.ready(function (apps) { got = apps; });

@@ -7,6 +7,7 @@
 - UI APPS tab: a pack's apps stand together under the pack's title.
 - `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
 - Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
+- The release zip names, the package's path inside them and two log lines are now pinned by tests, for tools that install the loader.
 - Capabilities Probe: on the game's menu pages it logs what each page is made of and offers.
 - Capabilities Probe: Ctrl+Shift+1 to 5 on the main menu open the game's pages nothing else opens; Ctrl+Shift+B comes back.
 - Capabilities Probe 0.8.0: Ctrl+Shift+K switches the game's menu handling off for 12 seconds and logs what it heard.

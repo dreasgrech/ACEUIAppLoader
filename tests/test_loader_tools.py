@@ -943,6 +943,21 @@ class ReleaseZipTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_the_names_a_tool_outside_the_game_picks_a_release_by_stay_as_they_are(self):
+        # A SimHub plugin installs the loader for its players (seen 2026-12-24): it lists the GitHub
+        # releases, takes the zip for the player's game build or the one ending -alternate, and
+        # expects mods/ACEUIAppLoader.kspkg inside. These names are part of what we promise.
+        import re
+        import release
+        shape = re.compile(r"^ACEUIAppLoader-(\d+\.\d+\.\d+)-(.+?)(-alternate)?\.zip$")
+        normal = shape.match(release.release_name("0.31.0", "0.10.2+release.122"))
+        other = shape.match(release.release_name("0.31.0", "0.10.2+release.122", alternate=True))
+        self.assertEqual(normal.groups(), ("0.31.0", "0.10.2+release.122", None), "loader version, then the game build")
+        self.assertEqual(other.groups(), ("0.31.0", "0.10.2+release.122", "-alternate"), "the alternate differs by its ending alone")
+        self.assertNotIn("alternate", release.release_name("0.31.0", "0.10.2+release.122"), "and the normal zip never carries the word")
+        self.assertEqual(release.ZIP_PACKAGE, "mods/ACEUIAppLoader.kspkg", "the package inside, under this exact path")
+        self.assertEqual(os.path.basename(build_loader.OUT), "ACEUIAppLoader.kspkg")
+
     def test_every_loader_release_zip_has_a_file_time_of_its_own(self):
         """The package is the same size in every release for one game build. With one fixed
         timestamp it also had the same file time once extracted, so a mod that watches the mods
