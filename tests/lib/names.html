@@ -49,12 +49,12 @@
 
         persist.readStore = function (key) { io.reads += 1; return key === N.STORE_KEY ? io.stored : null; };
         persist.writeStore = function (key, value) { io.writes.push(JSON.parse(JSON.stringify(value))); io.stored = JSON.parse(JSON.stringify(value)); return true; };
-        notify.show = function (text, options) { if (io.shows) { io.shown.push((options && options.label) + ": " + text); } return io.shows; };
+        notify.show = function (text, options) { io.ms = options && options.ms; if (io.shows) { io.shown.push((options && options.label) + ": " + text); } return io.shows; };
         try { body(io); } finally { persist.readStore = had.read; persist.writeStore = had.write; notify.show = had.show; notify.available = had.available; window.setTimeout = had.timeout; }
     };
 
     t("names: what the part offers", function () {
-        eq(Object.keys(N).sort().join(","), "FORM,MAX_AUTHOR,MAX_KEPT,STORE_KEY,TELL_TRIES,TELL_TRY_MS,TOLD_AFTER_MS,check,hintOf,identity,recordOf,replaced,run");
+        eq(Object.keys(N).sort().join(","), "FORM,MAX_AUTHOR,MAX_KEPT,NOTICE_MS,STORE_KEY,TELL_TRIES,TELL_TRY_MS,TOLD_AFTER_MS,check,hintOf,identity,recordOf,replaced,run");
         eq(N.STORE_KEY, "aceuiapploader.names"); eq(N.FORM, 1); eq(N.MAX_KEPT, 300); eq(N.MAX_AUTHOR, 60);
         eq(N.replaced("nobody"), null); eq(N.hintOf("nobody"), ""); eq(N.replaced(), null); eq(N.hintOf(null), "");
     });
@@ -219,6 +219,7 @@
             N.run(list);
             eq(io.shown.join("|"), "UI APPS: \"Lap Timer\" by Bob has replaced \"Lap Timer\" by Alice. Saved options may not fit.");
             eq(io.timers.length, 1); eq(io.timers[0].ms, N.TOLD_AFTER_MS); ok(N.TOLD_AFTER_MS > ACEUIAppLoader.notify.WAIT_MS, "longer than a notification is held for a panel");
+            eq(io.ms, 15000, "it stays three times as long as the game's own"); eq(N.NOTICE_MS, 15000); ok(N.NOTICE_MS <= ACEUIAppLoader.notify.MAX_MS);
             eq(io.writes.length, 1); eq(io.stored.apps.timer.told, false);
             io.timers.length = 0;
 
@@ -255,7 +256,8 @@
             N.run([app("tel", "Race Telemetry")]);
             eq(io.shown.length, 0); eq(io.writes.length, 1);
             eq(JSON.stringify(N.replaced("tel")), "{\"title\":\"ACE UI Telemetry\",\"author\":\"\",\"certain\":false}");
-            eq(N.hintOf("tel"), "was \"ACE UI Telemetry\"");
+            eq(N.hintOf("tel"), "", "nothing on the tab: an app renamed by its own author looks the same");
+            eq(ACEUIAppLoader.uiapps.hintOf(app("tel", "Race Telemetry"), "on").indexOf("\u2014"), -1);
         });
     });
 
@@ -364,6 +366,7 @@
         withIo(stored, function (io) {
             N.run(list);
             eq(io.shown.join("|"), "UI APPS: 3 apps have replaced others of the same name. See Settings > Gameplay > UI APPS.");
+            eq(io.ms, N.NOTICE_MS);
             io.later();
             eq(["a", "b", "c"].map(function (name) { return io.stored.apps[name].told; }).join(","), "true,true,true");
         });

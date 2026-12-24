@@ -24,7 +24,7 @@
  *     author A              no author, the same title     nothing, and A stays remembered
  *     author A              no author, another title      the player is told, once
  *     no author             author B                      remembered, silently
- *     no author             no author, another title      the log and the UI APPS tab only
+ *     no author             no author, another title      a line in the log, and no more
  *
  * Why the rows are what they are (the app.json of all 22 apps installed on the author's
  * machine was read, 2026-12-23: none named an author, every title was its own):
@@ -34,7 +34,10 @@
  *     itself, from before the line). The author it had is kept, so that somebody else's app
  *     arriving later is still seen.
  *   - A TITLE ALONE IS NOT PROOF: an author renames an app. So two apps that name no author
- *     are never the subject of a notification, only of a line in the log and on the tab.
+ *     are never the subject of a notification, nor of a word on the UI APPS tab: only of a
+ *     line in the log. (The first update of somebody else's app seen after this was written
+ *     renamed one of its seven apps, and "was ..." on its line of the tab only puzzled:
+ *     2026-12-24.) `replaced` still answers for it, with `certain` false.
  *   - AUTHORS ARE COMPARED WITHOUT REGARD TO CASE AND SPACES. An author who changes how the
  *     name is written is, to this, somebody else, once.
  *
@@ -85,6 +88,8 @@ ACEUIAppLoader.names = (function () {
     const QUOTED_AUTHOR = 18;
     const MAX_NOTICE = 120;
     const OPTIONS_NOTE = " Saved options may not fit.";
+    /** How long the notification stays: three times the game's own five seconds, which a player looking at a menu that has just loaded does not notice (tried, 2026-12-24). */
+    const NOTICE_MS = 15000;
     /** More replaced apps than this on one page are told of in one notification. */
     const MAX_SINGLE = 2;
     const MANY_TEXT = " apps have replaced others of the same name. See Settings > Gameplay > UI APPS.";
@@ -301,11 +306,11 @@ ACEUIAppLoader.names = (function () {
         if (!keys.length || !notify || typeof notify.show !== "function" || typeof notify.available !== "function" || !notify.available()) { return []; }
 
         if (keys.length > MAX_SINGLE) {
-            return notify.show(keys.length + MANY_TEXT, { label: LABEL }) === true ? keys : [];
+            return notify.show(keys.length + MANY_TEXT, { label: LABEL, ms: NOTICE_MS }) === true ? keys : [];
         }
 
         return keys.filter(function (key) {
-            return notify.show(sentence(apps[key], true), { label: LABEL }) === true;
+            return notify.show(sentence(apps[key], true), { label: LABEL, ms: NOTICE_MS }) === true;
         });
     };
 
@@ -384,13 +389,11 @@ ACEUIAppLoader.names = (function () {
         return entry && entry.was ? { title: entry.was.t, author: entry.was.a, certain: entry.soft !== true } : null;
     };
 
-    /** For the UI APPS tab: what to add to an app's hint, "" for an app that replaced nothing. */
+    /** For the UI APPS tab: what to add to an app's hint. "" for an app that replaced nothing, and for one that may only have been renamed. */
     const hintOf = function (name) {
         const was = replaced(name);
 
-        if (!was) { return ""; }
-
-        return (was.certain ? "replaced " : "was ") + called(was.title, was.author, false);
+        return was && was.certain ? "replaced " + called(was.title, was.author, false) : "";
     };
 
     const start = function () {
@@ -413,6 +416,7 @@ ACEUIAppLoader.names = (function () {
         MAX_KEPT: MAX_KEPT,
         MAX_AUTHOR: MAX_AUTHOR,
         TOLD_AFTER_MS: TOLD_AFTER_MS,
+        NOTICE_MS: NOTICE_MS,
         TELL_TRY_MS: TELL_TRY_MS,
         TELL_TRIES: TELL_TRIES,
         identity: identity,

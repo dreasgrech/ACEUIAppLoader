@@ -25,7 +25,7 @@ Older loaders ignore the line, so it is safe to add today.
 
 ![A notification headed UI APPS: "Lap Timer" by Alice has replaced "Lap Timer Pro" by Bob. Saved options may not fit.](../images/name-notice.jpg)
 
-One notification, the first time a different author's app loads under a name. From then on the app's row on the UI APPS tab says what it replaced, in the hint bar.
+One notification, the first time a different author's app loads under a name. It stays for fifteen seconds. From then on the app's row on the UI APPS tab says what it replaced, in the hint bar.
 
 Nothing is blocked. The new app runs, and it reads what the old one saved: its switch, its position, its options.
 
@@ -41,7 +41,7 @@ The loader remembers the title and author it last saw under each name.
 | author A | no author, same title | no |
 | author A | no author, another title | yes |
 | no author | author B | no |
-| no author | no author, another title | no: the log and the UI APPS tab only |
+| no author | no author, another title | no: a line in the log only |
 
 ## Why you should add the line
 
