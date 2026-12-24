@@ -42,6 +42,8 @@ GROUPS = (
     )),
     ("Getting started", (
         ("getting-started/your-first-app.md", "Your first app"),
+        ("getting-started/trying-your-app.md", "Trying your app"),
+        ("getting-started/shipping-your-app.md", "Shipping your app"),
         ("getting-started/app-json.md", "The app.json file"),
         ("getting-started/naming-your-app.md", "Naming your app"),
         ("getting-started/when-an-app-takes-over-a-name.md", "When an app takes over a name"),
@@ -52,6 +54,7 @@ GROUPS = (
         ("getting-started/naming-work-for-the-profiler.md", "Naming work for the profiler"),
     )),
     ("Guides", (
+        ("guides/reading-the-games-data.md", "Reading the game's data"),
         ("guides/keeping-state.md", "Keeping state"),
         ("guides/how-the-games-storage-behaves.md", "How the game's storage behaves"),
         ("guides/asking-the-game.md", "Asking the game"),
@@ -90,6 +93,18 @@ GROUPS = (
         ("surfaces/setting-types.md", "Setting types"),
         ("surfaces/laying-out-the-options-window.md", "Laying out the options window"),
         ("surfaces/right-click-and-the-options-window.md", "Right-click and the options window"),
+    )),
+    ("Building controls", (
+        ("controls/building-controls.md", "Building controls"),
+        ("controls/a-readout-and-a-bar.md", "A readout and a bar"),
+        ("controls/a-button-and-a-switch.md", "A button and a switch"),
+        ("controls/a-gauge.md", "A gauge"),
+        ("controls/a-scrolling-graph.md", "A scrolling graph"),
+    )),
+    ("Good practice", (
+        ("practice/keeping-an-app-fast.md", "Keeping an app fast"),
+        ("practice/being-a-good-neighbour.md", "Being a good neighbour"),
+        ("practice/how-we-write-our-code.md", "How we write our code"),
     )),
     ("The built-in tools", (
         ("tools/the-built-in-tools.md", "The built-in tools"),

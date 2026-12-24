@@ -22,7 +22,9 @@ FIXTURES = os.path.join(ROOT, "tests", "docs_samples")
 KIT = "kit.js"
 HEADINGS = {"simple": "## A simple example", "advanced": "## An advanced example"}
 # where the pages with samples are; a fixture's name is the page's, without ".md"
-FOLDERS = ["reference", "surfaces"]
+FOLDERS = ["reference", "surfaces", "controls"]
+# fixtures that are not a page's two samples: the kit, and the two that have a test of their own below
+OTHER = ["kit.js", "console-recipes.js", "controls-app.js"]
 
 PAGE = """<!DOCTYPE html>
 <html>
@@ -75,7 +77,7 @@ def samples_of(text):
 
 
 def fixtures():
-    return sorted(name[:-3] for name in os.listdir(FIXTURES) if name.endswith("-reference.js"))
+    return sorted(name[:-3] for name in os.listdir(FIXTURES) if name.endswith(".js") and name not in OTHER)
 
 
 class DocsSamples(unittest.TestCase):
@@ -91,6 +93,7 @@ class DocsSamples(unittest.TestCase):
     def test_every_reference_page_has_a_fixture(self):
         """A reference page with no fixture has samples nobody runs: every page named *-reference.md is held to having one."""
         pages = sorted(name[:-3] for folder in FOLDERS for name in os.listdir(os.path.join(ROOT, "docs", folder)) if name.endswith("-reference.md"))
+        pages += CONTROL_PAGES
         self.assertGreaterEqual(len(pages), 21)
         self.assertEqual([name for name in pages if name not in fixtures()], [], "reference pages with no fixture in tests/docs_samples/")
 
@@ -105,6 +108,44 @@ class DocsSamples(unittest.TestCase):
                         handle.write(PAGE.format(name=name, lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
                                                  samples=json.dumps(found).replace("</", "<\\/")))
                     headless.check_harness(self, page, 2)
+
+
+CONTROL_PAGES = ["a-readout-and-a-bar", "a-button-and-a-switch", "a-gauge", "a-scrolling-graph"]
+CONTROLS_HOME = os.path.join(ROOT, "docs", "controls", "building-controls.md")
+
+
+def controls_app():
+    """The app the "Building controls" page describes, put together from the pages themselves: (script, stylesheet).
+
+    The script is every js sample of the four control pages, then the page's own; the stylesheet every css
+    block of the four, then the page's own. What the page shows is therefore what runs.
+    """
+    script, sheet = [], []
+    for name in CONTROL_PAGES:
+        with open(os.path.join(ROOT, "docs", "controls", name + ".md"), encoding="utf-8") as handle:
+            text = handle.read()
+        found = samples_of(text)
+        script += [found["simple"], found["advanced"]]
+        sheet += re.findall(r"```css\n(.*?)```", text, re.S)
+    with open(CONTROLS_HOME, encoding="utf-8") as handle:
+        home = handle.read()
+    together = home[home.index("\n## Putting them together\n"):]
+    script.append(re.search(r"```js\n(.*?)```", together, re.S).group(1))
+    sheet.append(re.search(r"```css\n(.*?)```", together, re.S).group(1))
+    return "\n".join(script), "\n".join(sheet)
+
+
+class ControlsApp(unittest.TestCase):
+    """The app that puts the four controls together runs, as the pages give it."""
+
+    def test_it_runs(self):
+        script, sheet = controls_app()
+        with tempfile.TemporaryDirectory(prefix="ace-docs-controls-") as folder:
+            page = os.path.join(folder, "controls-app.html")
+            with open(page, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(PAGE.format(name="controls-app", lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
+                                         samples=json.dumps({"script": script, "sheet": sheet}).replace("</", "<\\/")))
+            headless.check_harness(self, page, 2)
 
 
 class ConsoleRecipes(unittest.TestCase):
