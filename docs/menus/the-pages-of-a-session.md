@@ -28,7 +28,7 @@ Everything that opens over the session.
 | `event` | the event screen |
 
 - **Built from** `ks-ingame`, `ks-pausemenu` and `ks-freeroam-tabs`.
-- **It has** the dialog, notifications and the hint bar.
+- **It has** the dialog, notifications, the hint bar and the navigation, all usable (seen on the pause menu).
 - **The HUD page is gone while this one is up.** An app that should show on the pause menu must list this page.
 
 A button of your own in the pause menu:
@@ -43,17 +43,18 @@ The full example is on [Changing the game's menus](changing-the-games-menus.md).
 
 ## `replay.html`: the replay
 
-- **Built from** `ks-page-replay`.
-- **It has** the dialog and the hint bar.
-- **Two parts:** `main/inpitlane` and `main/insession`.
+Opened from the gallery, or from a session.
 
-Not yet watched in the game with the loader. Try your app there before you tell players it works.
+- **Built from** `ks-page-replay`.
+- **It has** the dialog, notifications, the hint bar and the navigation, all usable (seen in the game, opened from the gallery).
+- **The part seen** is `main/main`. The game's script also names `main/inpitlane` and `main/insession`.
+- **Its controls hide themselves** after a moment without the mouse. The body then has the class `ks-replay-invisible`: hide your own controls with it, or they stay on a clean replay.
 
 ## `driverlabels.html`: the name plates
 
 Not a screen. It is a tall sheet of name plates, 768 by 4096 pixels, which the game draws over the other cars.
 
-- **It has none of the game's components:** no dialog, no navigation, no hint bar.
+- **It has none of the game's components:** no dialog, no notifications, no navigation, no hint bar (seen in the game).
 - **The loader runs there**, because the page loads the same script as every other.
 - **An app has no business on it**, unless changing the plates is what it is for. `"pages": ["*"]` puts your app there too.
 

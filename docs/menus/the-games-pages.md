@@ -2,7 +2,7 @@
 
 The game's whole interface is nineteen web pages. The loader runs on all but one, and an app runs on the pages its `app.json` lists.
 
-This is the list for game 0.10.2, taken from the game's own files. "Seen" means the loader has been watched running there in the game; the rest are known from the files alone.
+This is the list for game 0.10.2, taken from the game's own files. "Seen" means the loader has been watched running there in the game (last on 2026-12-24); the rest are known from the files alone.
 
 ## In a session
 
@@ -10,7 +10,7 @@ This is the list for game 0.10.2, taken from the game's own files. "Seen" means 
 | --- | --- | --- |
 | `hud.html` | the HUD, in the car and in the pits | yes |
 | `ingame.html` | the pause menu, the pit menu, view settings, the free roam map | yes |
-| `replay.html` | the replay | |
+| `replay.html` | the replay | yes |
 | `driverlabels.html` | not a screen: the name plates drawn over other cars | yes |
 
 Details: [The pages of a session](the-pages-of-a-session.md).
@@ -22,15 +22,16 @@ Details: [The pages of a session](the-pages-of-a-session.md).
 | `intro.html` | the splash screen at start-up | yes |
 | `menu.html` | the main menu | yes |
 | `singleplayer.html` | single player: the event, assists, garage rental | yes |
-| `multiplayer.html` | multiplayer: the server list | |
+| `multiplayer.html` | multiplayer: the server lists | yes |
 | `settings.html` | Settings, in the menus and in a session alike | yes |
-| `vehicles.html` | the dealership and your cars | |
-| `paintshop.html`, `paintshop_legacy.html` | the paint shop, new and old | |
-| `partshop.html` | the part shop | |
-| `drivercenter.html` | the driver's profile | |
-| `drivingacademy.html` | the driving academy | |
-| `gallery.html` | the gallery | |
-| `simgrid.html` | choosing a car preset for a SimGrid event | |
+| `vehicles.html` | your cars and the dealership | yes |
+| `paintshop.html` | the paint shop | yes |
+| `drivercenter.html` | the driver's profile | yes |
+| `gallery.html` | the gallery of replays | yes |
+| `drivingacademy.html` | licences; its entry on the main menu is disabled in this version | |
+| `simgrid.html` | choosing a car before joining a SimGrid event | |
+| `paintshop_legacy.html` | an older paint shop | |
+| `partshop.html` | a part shop; nothing in the game opens it | |
 
 Details: [The menu pages](the-menu-pages.md).
 

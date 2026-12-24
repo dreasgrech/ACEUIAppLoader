@@ -2,36 +2,40 @@
 
 The pages of the game outside a session. Each entry says what the page is built from, which is the name to hook, and what is known of it.
 
-Every one of them has the game's hint bar, with its "hide UI" button, and all but the part shop have the game's dialog.
+Every page seen has the game's dialog, its notifications, its hint bar with the "hide UI" button, and its navigation, all usable. Each also has a `ks-pageheader`.
 
 ## Seen with the loader running
 
-| Page | Built from | Parts (`ModelMenuState.path`) |
+| Page | Built from | Parts seen (`ModelMenuState.path`) |
 | --- | --- | --- |
-| `intro.html` | `ks-page-intro` | `main/main`; `firststart/tutorial` on a first start |
-| `menu.html` | `ks-page-main`, `ks-page-playermodeselection`, `ks-page-freeroam-help` | `main/main`, `main/playermodeselection` |
-| `singleplayer.html` | `ks-page-singleplayer` | `singleplayer/main`, `singleplayer/assists`, `singleplayer/garagerental` |
-| `settings.html` | `ks-page-settings`, and `ks-pausemenu` in a session | `settings/main`, `settings/gameplay-hud` |
+| `intro.html` | `ks-page-intro` | `main/main` |
+| `menu.html` | `ks-page-main` | `main/main` |
+| `singleplayer.html` | `ks-page-singleplayer` | `singleplayer/main` |
+| `multiplayer.html` | `ks-page-multiplayer`, with `ks-page-serverlist` or `ks-page-specialevents` | `multiplayer/serverlist`, `multiplayer/serverlist/freeroam`, `multiplayer/specialevents` |
+| `vehicles.html` | `ks-page-vehicles`, `ks-page-vehicleselection` | `garage/vehicleselection`, `dealership/vehicleselection`, `main/main` |
+| `paintshop.html` | `ks-page-paintshop` | `main/main` |
+| `drivercenter.html` | `ks-page-playerinfo` | `drivercenter/main` |
+| `gallery.html` | `ks-page-gallery`, `ks-page-replaygallery` | `gallery/replays` |
+| `settings.html` | `ks-page-settings`, `ks-page-settings-gameplay-hud` | `settings/main`, `settings/gameplay-hud` |
 
+- **A page is built from an outer component and often an inner one.** The inner one is the screen itself: hook `ks-page-serverlist` for the server list, not `ks-page-multiplayer`.
 - **`intro.html` lasts about a second** on a normal start. It has no notifications: one shown there is never seen.
 - **`menu.html` is the main menu.** A notification on start-up belongs here, not on the intro.
-- **`settings.html` serves Settings everywhere**, from the main menu and from a session. The UI APPS tab is on it: see [A section on the UI APPS tab](a-section-on-the-ui-apps-tab.md).
+- **`multiplayer.html` is several screens.** The server lists and the special events are different inner components on the same page.
+- **`vehicles.html` is two screens.** `garage/...` is your cars and `dealership/...` is the dealership, with the same components.
+- **The paint shop opens with the game's own loading dialog up.** Wait for it before you open one of yours.
+- **`settings.html` serves Settings everywhere**, and in a session it has the pause menu's component too. The UI APPS tab is on it: see [A section on the UI APPS tab](a-section-on-the-ui-apps-tab.md).
 
-## Known from the game's files
+## Not reached
 
-| Page | Built from | Parts |
+| Page | Built from | Why |
 | --- | --- | --- |
-| `multiplayer.html` | `ks-page-multiplayer` | `main/serverlist` |
-| `vehicles.html` | `ks-page-vehicles` | `dealership/brandselection` |
-| `paintshop.html` | `ks-page-paintshop` | |
-| `paintshop_legacy.html` | `ks-page-paintshoplegacy` | |
-| `partshop.html` | `ks-page-partshop` | |
-| `drivercenter.html` | `ks-page-playerinfo` | |
-| `drivingacademy.html` | `ks-page-academy` | |
-| `gallery.html` | `ks-page-gallery` | |
-| `simgrid.html` | `ks-page-vehiclepresetselection` | |
+| `drivingacademy.html` | `ks-page-academy` | its entry on the main menu, Licences, is disabled in this version |
+| `simgrid.html` | `ks-page-vehiclepresetselection` | opens from a SimGrid event |
+| `paintshop_legacy.html` | `ks-page-paintshoplegacy` | an older paint shop; no way to it was found |
+| `partshop.html` | `ks-page-partshop` | nothing in the game's script opens it |
 
-The loader's script is on these pages like on the others, but nobody has yet watched an app on them. Try yours there, and read the log, before you tell players it works.
+These are known from the game's files alone. If the game opens one of them for you, try your app there and read the log before you tell players it works.
 
 ## Running on a menu page
 

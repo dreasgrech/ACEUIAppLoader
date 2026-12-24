@@ -3791,9 +3791,50 @@ const CapabilitiesProbe = (function () {
         return LISTEN_TAG + parts.join("; ");
     };
 
+    /**
+     * What a page of the game's is made of and offers, in one line: the part of it that is
+     * showing (`ModelMenuState.path`), the game's page components on it, and whether its
+     * dialog, its notifications, its hint bar and its navigation are there. Read only.
+     */
+    const PAGE_TAG = "page: ";
+    const PAGE_LOOK_MS = 1500;
+    const PAGE_LINES_MAX = 30;
+    const PAGE_PARTS = ["ks-modaldialog", "ks-notificationpanel", "ks-controlhints", "ks-pausemenu"];
+
+    const pageFacts = function () {
+        const menu = window.ModelMenuState;
+        const lib = ACEUIAppLoader;
+        const yes = function (part) { return part && typeof part.available === "function" && part.available() ? "yes" : "no"; };
+        const tags = {};
+
+        lib.toArray(document.querySelectorAll("*")).forEach(function (node) {
+            const tag = String(node.tagName).toLowerCase();
+
+            if (tag.indexOf("ks-page") === 0 || tag === "ks-hud" || tag === "ks-hud-freeroam" || tag === "ks-ingame") { tags[tag] = true; }
+        });
+
+        return "part \"" + String(menu && menu.path) + "\"; components " + (Object.keys(tags).sort().join(", ") || "none")
+            + "; " + PAGE_PARTS.map(function (tag) { return tag + " " + (document.querySelector(tag) ? "there" : "absent"); }).join(", ")
+            + "; dialog usable " + yes(lib.dialog) + ", notifications " + yes(lib.notify) + ", navigation " + yes(lib.nav)
+            + "; body class \"" + (document.body ? document.body.className : "") + "\"";
+    };
+
     const listen = function (root) {
         const heard = { nav: {}, keys: {}, moreKeys: false, events: 0, reported: 0 };
-        const state = { listening: true, root: root, bag: ACEUIAppLoader.dom.listeners(), actionsHandle: null, heard: heard, timer: 0 };
+        const state = { listening: true, root: root, bag: ACEUIAppLoader.dom.listeners(), actionsHandle: null, heard: heard, timer: 0, pageTimer: 0, pageSaid: "", pageLines: 0 };
+        // the page's make-up, a moment after it loaded and again whenever it changes (another part of the page showing)
+        const look = function () {
+            ACEUIAppLoader.safely("[capabilities] page facts", function () {
+                const facts = pageFacts();
+
+                if (facts !== state.pageSaid && state.pageLines < PAGE_LINES_MAX) {
+                    state.pageSaid = facts;
+                    state.pageLines += 1;
+                    log(LISTEN_TAG + PAGE_TAG + ACEUIAppLoader.page + ": " + facts);
+                }
+            });
+            state.pageTimer = window.setTimeout(look, PAGE_LOOK_MS);
+        };
         const report = function () {
             const events = actions.total + actions.uiTotal + heard.events;
 
@@ -3832,12 +3873,14 @@ const CapabilitiesProbe = (function () {
             + (actions.listening ? "heard" : "NOT heard") + "; " + stockNavigationCheck().detail
             + "; " + SILENCE_KEY + " switches the game's menu handling off for " + (SILENCE_MS / 1000) + " s");
         state.timer = window.setTimeout(report, LISTEN_REPORT_MS);
+        state.pageTimer = window.setTimeout(look, PAGE_LOOK_MS);
 
         return state;
     };
 
     const stopListening = function (state) {
         window.clearTimeout(state.timer);
+        window.clearTimeout(state.pageTimer);
         log(listenReport(state.heard) + " (stopped)");
         endSilence("the probe stopped");
         closeTake("the probe stopped");
@@ -4231,6 +4274,7 @@ const CapabilitiesProbe = (function () {
         navigationProbe: navigationProbe,
         PROBE_ACTION: PROBE_ACTION,
         listen: listen,
+        pageFacts: pageFacts,
         LISTEN_REPORT_MS: LISTEN_REPORT_MS,
         silence: silence,
         startSilence: startSilence,

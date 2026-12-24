@@ -1334,7 +1334,18 @@
             eq(game.sent.length, 0, "nothing is asked of the game");
             eq(said.length, 1);
             ok(said[0].indexOf("listen: listening on ") === 0 && said[0].indexOf("(no panel, nothing pressed or asked): engine heard; ") > 0, said[0]);
-            eq(captured.length, 1); eq(captured[0].ms, 2000);
+            eq(captured.map(function (timer) { return timer.ms; }).join(","), "2000,1500", "the report, and the look at what the page is made of");
+
+            // the look at the page: one line of what it is made of, and no second line while nothing changes
+            from = lines().length;
+            capturing(function () { captured.pop().fn(); });
+            said = lines().slice(from);
+            eq(said.length, 1);
+            ok(said[0].indexOf("listen: page: ") === 0 && said[0].indexOf("part \"") > 0 && said[0].indexOf("ks-modaldialog absent") > 0 && said[0].indexOf("dialog usable no, notifications no, navigation ") > 0, said[0]);
+            from = lines().length;
+            capturing(function () { captured.pop().fn(); });
+            eq(lines().length, from, "the same again: not said twice");
+            eq(captured.pop().ms, 1500, "and it looks again");
             eq(ACEUIAppLoader.shared.get("capabilities"), null, "and it does not answer other apps from here");
 
             // the player uses the menu controls
@@ -1371,7 +1382,7 @@
             said = lines().slice(from);
             eq(said.length, 1); ok(/^listen: 3 action\(s\).* \(stopped\)$/.test(said[0]), said[0]);
             eq(game.listeners.length, 0, "the engine's listener is off");
-            eq(clearedTimers.length, 1, "its timer is called off");
+            eq(clearedTimers.length, 2, "its two timers are called off");
             eq(rootL.classList.contains("cp-listening"), false);
             from = lines().length;
             window.dispatchEvent(new CustomEvent("ui.action", { detail: "up" }));
