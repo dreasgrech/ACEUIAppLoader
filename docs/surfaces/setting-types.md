@@ -55,11 +55,11 @@ A plain text box. It takes the keyboard while focused, so typing a value cannot 
 
 ## `action` and `info`
 
-These two carry no value.
+These two carry no value. They still need a `key`, like every row.
 
 ```js
-{ type: "action", label: "Demo", button: "Run", press: function () { ... } }
-{ type: "info", label: "Status", text: function () { return "recording"; } }
+{ key: "demo", type: "action", label: "Demo", button: "Run", press: function () { ... } }
+{ key: "status", type: "info", label: "Status", text: function () { return "recording"; } }
 ```
 
 `info` is computed again on every repaint, so it can show live state.

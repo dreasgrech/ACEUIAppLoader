@@ -88,6 +88,12 @@ class DocsSamples(unittest.TestCase):
                 found = samples_of(handle.read())
             self.assertEqual(sorted(found), ["advanced", "simple"], name + ".md needs a js sample under each of: " + ", ".join(HEADINGS.values()))
 
+    def test_every_reference_page_has_a_fixture(self):
+        """A reference page with no fixture has samples nobody runs: every page named *-reference.md is held to having one."""
+        pages = sorted(name[:-3] for folder in FOLDERS for name in os.listdir(os.path.join(ROOT, "docs", folder)) if name.endswith("-reference.md"))
+        self.assertGreaterEqual(len(pages), 21)
+        self.assertEqual([name for name in pages if name not in fixtures()], [], "reference pages with no fixture in tests/docs_samples/")
+
     def test_the_samples_run_as_they_stand_in_the_docs(self):
         with tempfile.TemporaryDirectory(prefix="ace-docs-samples-") as folder:
             for name in fixtures():
