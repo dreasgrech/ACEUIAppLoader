@@ -2,6 +2,8 @@
 
 Three tools in the loader's repository check a mod without guessing.
 
+All three are **optional**. They need Python and a copy of the loader's repository, and they save time; a mod works without ever running them.
+
 ## The test kit
 
 `tools/appkit.py` checks an app folder for the engine's limits and for `app.json` mistakes, without the game.

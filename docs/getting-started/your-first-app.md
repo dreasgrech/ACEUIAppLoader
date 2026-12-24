@@ -2,6 +2,8 @@
 
 An app is one folder and an empty marker file. There is no registration step and nothing to rebuild.
 
+All you need is a text editor. The loader's repository has Python tools that save some typing; each is marked **Optional** below, and nothing here depends on them.
+
 ## 1. Make the folder
 
 ```
@@ -11,7 +13,9 @@ myapp/
   myapp.css
 ```
 
-`python tools/new_app.py myapp --title "My App"` writes this for you, with a preview page and a test file.
+Three empty text files to begin with.
+
+> **Optional:** `python tools/new_app.py myapp --title "My App"` writes a starting app for you, with a preview page and a test file.
 
 ## 2. Describe it in app.json
 
@@ -72,17 +76,24 @@ The loader creates `<div id="myapp">` on the HUD before your script runs and han
 
 ## 4. Install it
 
+Close the game, then:
+
+1. Copy the `myapp` folder into `Saved Games\ACE\mods\uiresources\ACEUIAppLoader\`.
+2. Make an empty file named `ACEUIAppLoader-myapp.settingspreset` in `Saved Games\ACE\Video`. That is the marker.
+
 ```
-python tools/install_app.py <repo>/myapp
+Saved Games\ACE\
+    mods\uiresources\ACEUIAppLoader\myapp\    app.json  myapp.js  myapp.css
+    Video\ACEUIAppLoader-myapp.settingspreset
 ```
 
-This copies the folder into `Saved Games\ACE\mods\uiresources\ACEUIAppLoader\` and writes the empty marker file.
-
-Or do the same by hand: copy the `myapp` folder there, and make an empty file named `ACEUIAppLoader-myapp.settingspreset` in `Saved Games\ACE\Video`.
+> **Optional:** `python tools/install_app.py <path to>/myapp` does both steps.
 
 ## 5. See it in the game
 
-Load into a car. To pick up a change, install again, then press Escape and resume: that reloads the HUD.
+Load into a car. A small dark box near the top left shows the throttle, and you can drag it anywhere.
+
+To pick up a change, copy the changed files over again, then press Escape and resume: that reloads the HUD.
 
 ![The Pedal Graph app's panel at the foot of the HUD, in the car](https://github.com/user-attachments/assets/a36fa2b8-d63a-4fb0-a7e1-3d80d447fe4d)
 

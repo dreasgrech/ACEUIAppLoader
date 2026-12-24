@@ -1,0 +1,104 @@
+"""The code samples of the reference pages run, word for word.
+
+A reference page under docs/ has two samples, under the headings "A simple example" and "An
+advanced example". For every page that has a fixture in tests/docs_samples/ (<page>.js), the
+two are taken out of the page as they stand, put on a test page with the library, and the
+fixture says what each needs around it and what it must then do. So a sample cannot be
+changed in the docs without being run, and a fixture cannot test code the docs do not show.
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import headless  # noqa: E402
+
+FIXTURES = os.path.join(ROOT, "tests", "docs_samples")
+KIT = "kit.js"
+HEADINGS = {"simple": "## A simple example", "advanced": "## An advanced example"}
+# where the pages with samples are; a fixture's name is the page's, without ".md"
+FOLDERS = ["reference", "surfaces"]
+
+PAGE = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>docs samples: {name}</title>
+<style>body {{ margin: 0; background: #222; color: #ddd; font: 12px monospace; }} #results {{ white-space: pre; }}</style>
+<script src="{lib}/doubles.js"></script>
+<script src="{lib}/lib.js"></script>
+</head>
+<body>
+<div class="absolutecenter" id="center"></div>
+<pre id="results"></pre>
+<div id="done" hidden></div>
+<script>window.__samples = {samples};</script>
+<script src="{fixtures}/kit.js"></script>
+<script src="{fixtures}/{name}.js"></script>
+</body>
+</html>
+"""
+
+
+def url(path):
+    return "file:///" + path.replace("\\", "/").lstrip("/")
+
+
+def doc_of(name):
+    for folder in FOLDERS:
+        path = os.path.join(ROOT, "docs", folder, name + ".md")
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def samples_of(text):
+    """{'simple': code, 'advanced': code}: the first js block under each of the two headings; a missing one is absent."""
+    out = {}
+    for key, heading in HEADINGS.items():
+        at = text.find("\n" + heading + "\n")
+        if at < 0:
+            continue
+        rest = text[at + len(heading) + 2:]
+        end = re.search(r"^## ", rest, re.M)
+        section = rest[:end.start()] if end else rest
+        block = re.search(r"```js\n(.*?)```", section, re.S)
+        if block:
+            out[key] = block.group(1)
+    return out
+
+
+def fixtures():
+    return sorted(name[:-3] for name in os.listdir(FIXTURES) if name.endswith(".js") and name != KIT)
+
+
+class DocsSamples(unittest.TestCase):
+    def test_every_fixture_has_its_page_and_the_page_both_samples(self):
+        self.assertTrue(fixtures(), "no fixtures found")
+        for name in fixtures():
+            path = doc_of(name)
+            self.assertIsNotNone(path, name + ".js is a fixture for no page of docs/")
+            with open(path, encoding="utf-8") as handle:
+                found = samples_of(handle.read())
+            self.assertEqual(sorted(found), ["advanced", "simple"], name + ".md needs a js sample under each of: " + ", ".join(HEADINGS.values()))
+
+    def test_the_samples_run_as_they_stand_in_the_docs(self):
+        with tempfile.TemporaryDirectory(prefix="ace-docs-samples-") as folder:
+            for name in fixtures():
+                with self.subTest(page=name):
+                    with open(doc_of(name), encoding="utf-8") as handle:
+                        found = samples_of(handle.read())
+                    page = os.path.join(folder, name + ".html")
+                    with open(page, "w", encoding="utf-8", newline="\n") as handle:
+                        handle.write(PAGE.format(name=name, lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
+                                                 samples=json.dumps(found).replace("</", "<\\/")))
+                    headless.check_harness(self, page, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
