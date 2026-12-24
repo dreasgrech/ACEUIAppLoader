@@ -40,6 +40,12 @@ GROUPS = (
         ("players/when-something-is-not-right.md", "When something is not right"),
         ("players/updating-and-removing.md", "Updating and removing"),
     )),
+    ("Glossary", (
+        ("glossary/glossary.md", "Glossary"),
+        ("glossary/words-for-what-you-install.md", "Words for what you install"),
+        ("glossary/words-for-what-is-on-the-screen.md", "Words for what is on the screen"),
+        ("glossary/words-in-code.md", "Words in code"),
+    )),
     ("Getting started", (
         ("getting-started/your-first-app.md", "Your first app"),
         ("getting-started/trying-your-app.md", "Trying your app"),
