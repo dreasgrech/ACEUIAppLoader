@@ -8,6 +8,7 @@
 - `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
 - Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
 - UI APPS tab: the slider now runs OFF, RACING ONLY, FREE ROAM ONLY, ON, so a full slider means shown everywhere; saved choices are unchanged.
+- Dev Console: listed as "ACE UI Dev Console", as the other built-in tools are named; its name in code, `devconsole`, is unchanged.
 - Dev Console 0.13.0: works on the game's menus, in front of everything; while you type there the menu keys are the console's.
 - Dev Console: the lines you typed are kept across pages and pauses; a Background option sets how solid the panel is (default 90%).
 - Wiki: a complete app step by step, two pages of recipes, "When your app misbehaves", "After an update", "Working with a controller", "Which part do I need"; Home is a short landing page.
@@ -15,6 +16,7 @@
 - Wiki: a glossary of the words these pages use.
 - The release zip names, the package's path inside them and two log lines are now pinned by tests, for tools that install the loader.
 - Capabilities Probe: on the game's menu pages it logs what each page is made of and offers.
+- Capabilities Probe: a row for what the page is told when a script is refused or throws.
 - Capabilities Probe: Ctrl+Shift+1 to 5 on the main menu open the game's pages nothing else opens; Ctrl+Shift+B comes back.
 - Capabilities Probe 0.8.0: Ctrl+Shift+K switches the game's menu handling off for 12 seconds and logs what it heard.
 

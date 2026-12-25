@@ -33,6 +33,11 @@
  * Identity (name, version, title, root, logger, storage keys) comes from
  * ACEUIAppLoader.app("capabilities"); styling lives in capabilities.css.
  */
+// Counted before anything else in the file, and outside the module below: how often this script has RUN on
+// the page. The probe adds this file a second time to see what the engine does with a script that declares a
+// name the page already has (scriptErrorProbe): a script that is refused never gets as far as this line.
+window.__capabilitiesProbeRuns = (window.__capabilitiesProbeRuns || 0) + 1;
+
 const CapabilitiesProbe = (function () {
 
     const me = ACEUIAppLoader.app("capabilities");
@@ -1847,6 +1852,118 @@ const CapabilitiesProbe = (function () {
         look();
     };
 
+    // ---- a script that stops with an error ----------------------------------------------
+
+    /**
+     * What the page is told when a script added to it stops with an error, which is what a
+     * loader would have to go on to say "this app did not start, and why".
+     *
+     * Every app's script runs in the same page, so two that declare the same name at the top
+     * of their files meet: the second is refused whole, and nothing of it runs. A loader only
+     * hears that its file arrived. Two things are tried, each on files and code of the probe's
+     * own and nothing else:
+     *   1. this file is added to the page a second time. It declares `CapabilitiesProbe` at
+     *      its top, which the page already has: does it run again (RUNS_KEY counts), does its
+     *      load event come, and is the page told of an error, with what message, file and line?
+     *   2. a script written into the page that throws as it runs: the same questions, for an
+     *      ordinary error.
+     * Nothing is left behind but the count.
+     */
+    const RUNS_KEY = "__capabilitiesProbeRuns";
+    const SELF_FILE = "capabilities.js";
+    const SCRIPT_ERROR_SETTLE_MS = 300;
+    const SCRIPT_ERROR_NO_LOAD_MS = 3000;
+    const SCRIPT_ERROR_THROWN = "capabilities probe: thrown by a script as it runs";
+    const SCRIPT_ERROR_FLAG = "__capabilitiesProbeThrowRan";
+    const SCRIPT_ERROR_TAG = "script errors: ";
+    const scriptErrors = { busy: false };
+
+    /** What the page was told, as text: how many times, and the first in full. */
+    const toldText = function (told) {
+        if (!told.length) { return "the page was told nothing"; }
+
+        const first = told[0];
+
+        return "the page was told " + (told.length === 1 ? "once" : told.length + " times") + ": \"" + first.message + "\""
+            + (first.kind ? " (" + first.kind + ")" : "")
+            + (first.file ? " at " + first.file + ":" + first.line : ", with no file");
+    };
+
+    const scriptErrorProbe = function (setResult, loadScript, writeScript) {
+        const load = loadScript || function (url, done) { ACEUIAppLoader.addScript(url, done); };
+        const write = writeScript || function (code) {
+            const script = document.createElement("script");
+
+            script.textContent = code;
+            document.body.appendChild(script);
+            script.remove();
+        };
+        const heard = [];
+        const listener = function (e) {
+            heard.push({
+                message: String(e && e.message),
+                file: String((e && e.filename) || ""),
+                line: e ? e.lineno : undefined,
+                kind: e && e.error && e.error.name ? String(e.error.name) : ""
+            });
+        };
+
+        if (scriptErrors.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        scriptErrors.busy = true;
+        window.addEventListener("error", listener);
+
+        const runsBefore = Number(window[RUNS_KEY]) || 0;
+        const twice = { loaded: null, ran: false, told: [] };
+        const thrown = { ran: false, told: [] };
+        const finish = function () {
+            thrown.ran = window[SCRIPT_ERROR_FLAG] === true;
+            thrown.told = heard.splice(0);
+            window.removeEventListener("error", listener);
+            scriptErrors.busy = false;
+
+            try { delete window[SCRIPT_ERROR_FLAG]; } catch (e) { window[SCRIPT_ERROR_FLAG] = undefined; }
+
+            const named = twice.told.filter(function (one) { return one.file.indexOf(SELF_FILE) >= 0; }).length > 0;
+            const status = twice.told.length && thrown.told.length ? (named ? YES : PARTIAL) : (twice.told.length || thrown.told.length ? PARTIAL : NO);
+            const detail = "a name declared twice: the second script " + (twice.ran ? "RAN AGAIN" : "did not run")
+                + ", its load event " + (twice.loaded === true ? "came" : twice.loaded === false ? "was an error event" : "never came")
+                + ", " + toldText(twice.told)
+                + " | a script that throws: " + (thrown.ran ? "ran up to the throw" : "did not run") + ", " + toldText(thrown.told);
+
+            log(SCRIPT_ERROR_TAG + detail + " (on " + ACEUIAppLoader.page + ")");
+            setResult(status, detail);
+        };
+        let moved = false;
+        const second = function () {
+            // once: by the load event, or by the wait for one that never came
+            if (moved) { return; }
+
+            moved = true;
+            twice.ran = (Number(window[RUNS_KEY]) || 0) > runsBefore;
+            twice.told = heard.splice(0);
+
+            try {
+                write("window." + SCRIPT_ERROR_FLAG + " = true; throw new Error(" + JSON.stringify(SCRIPT_ERROR_THROWN) + ");");
+            } catch (e) {
+                // an engine that runs such a script inside the call that added it, and lets its error out to the caller
+                heard.push({ message: String(e && e.message), file: "", line: undefined, kind: "thrown to the script that added it" });
+            }
+
+            window.setTimeout(finish, SCRIPT_ERROR_SETTLE_MS);
+        };
+
+        load(me.base + SELF_FILE, function (ok) {
+            if (moved) { return; }
+
+            twice.loaded = ok;
+            // a moment more: whether the page is told before or after the load event is not known
+            window.setTimeout(second, SCRIPT_ERROR_SETTLE_MS);
+        });
+        // a load event that never comes still ends the row
+        window.setTimeout(second, SCRIPT_ERROR_NO_LOAD_MS);
+    };
+
     const requestProbe = function (setResult) {
         const bridge = window.engine;
 
@@ -2590,7 +2707,8 @@ const CapabilitiesProbe = (function () {
             f("engine.on handle", listenerHandleCheck),
             active("request and answer", "asking the game for its video preset list, twice...", requestProbe),
             active("taking a listener off", "four listeners, one taken off beforehand and one during the answer...", listenerClearProbe),
-            active("game.request", "asking twice at once through the loader...", loaderRequestProbe)
+            active("game.request", "asking twice at once through the loader...", loaderRequestProbe),
+            active("a script that stops with an error", "adding this file a second time, and a script that throws...", function (setResult) { scriptErrorProbe(setResult); })
         ] },
         { cat: "Pointer & screen", checks: [
             f("viewport", viewportCheck),
@@ -4355,6 +4473,10 @@ const CapabilitiesProbe = (function () {
         stockPressProbe: stockPressProbe,
         requestProbe: requestProbe,
         listenerClearProbe: listenerClearProbe,
+        scriptErrorProbe: scriptErrorProbe,
+        scriptErrors: scriptErrors,
+        SCRIPT_ERROR_SETTLE_MS: SCRIPT_ERROR_SETTLE_MS,
+        RUNS_KEY: RUNS_KEY,
         loaderRequestProbe: loaderRequestProbe,
         loaderRequestVerdict: loaderRequestVerdict,
         storageReadProbe: storageReadProbe,

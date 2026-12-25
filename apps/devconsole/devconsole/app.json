@@ -1,6 +1,6 @@
 {
   "version": "0.13.0",
-  "title": "DevConsole",
+  "title": "ACE UI Dev Console",
   "developer": true,
   "pages": ["*"],
   "styles": [

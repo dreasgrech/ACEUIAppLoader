@@ -4,7 +4,7 @@ A panel that shows everything the game's UI logs, and runs JavaScript against th
 
 ![The Dev Console on the HUD, with log lines and a prompt](https://github.com/user-attachments/assets/7b74e3bd-d816-45e8-bae2-c8802d1a6394)
 
-Switch on DEVELOPER APPS in the drawer, switch on DevConsole, and press the key left of 1 (the backquote). See [The built-in tools](the-built-in-tools.md).
+Switch on DEVELOPER APPS in the drawer, switch on the Dev Console (listed as DevConsole up to loader 0.30.0), and press the key left of 1 (the backquote). See [The built-in tools](the-built-in-tools.md).
 
 ## What it shows
 

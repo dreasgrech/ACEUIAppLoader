@@ -24,7 +24,7 @@ from appkit import AppTests  # noqa: E402
 
 class Tests(AppTests):
     ROOT = ROOT
-    MIN_CASES = 46
+    MIN_CASES = 47
     HOT_PATH = ("// ---- rendering", "// ---- lifecycle")
     # the storage rows write each value out as the game's own script would, to say whether it could be saved:
     # that is a measurement of the game's storage, not this app keeping something of its own

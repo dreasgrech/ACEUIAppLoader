@@ -955,6 +955,101 @@
         return made;
     };
 
+    t("a script that stops with an error: what the page is told of a script that is refused and of one that throws, with an engine that says and one that does not", function () {
+        const C = CapabilitiesProbe;
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] script errors: ") === 0; }); };
+        const told = function (message, file, line, kind) {
+            const e = new Event("error");
+
+            e.message = message; e.filename = file; e.lineno = line; e.error = kind ? { name: kind } : null;
+            window.dispatchEvent(e);
+        };
+        // a page as an engine might be: what it does with the second copy of the file, and with a script that throws
+        const play = function (engine) {
+            const loads = [];
+            let said = null;
+            const real = { add: window.addEventListener, remove: window.removeEventListener };
+            let listening = 0;
+            const step = function () { capturing(function () { const due = captured.splice(0); due.forEach(function (timer) { timer.fn(); }); }); };
+
+            window.addEventListener = function (type) { if (type === "error") { listening += 1; } return real.add.apply(window, arguments); };
+            window.removeEventListener = function (type) { if (type === "error") { listening -= 1; } return real.remove.apply(window, arguments); };
+            said = settle(function (set) {
+                C.scriptErrorProbe(set, function (url, done) {
+                    loads.push(url);
+                    if (engine.runsAgain) { window[C.RUNS_KEY] += 1; }
+                    if (engine.tellsOfTwice) { told("Identifier 'CapabilitiesProbe' has already been declared", engine.noFile ? "" : url, 36, "SyntaxError"); }
+                    if (engine.load !== null) { done(engine.load); }
+                }, function (code) {
+                    if (engine.runsThrow !== false) { window.__capabilitiesProbeThrowRan = true; }
+                    if (engine.tellsOfThrow) { told("Uncaught Error: capabilities probe: thrown by a script as it runs", "coui://uiresources/hud.html", 1, "Error"); }
+                    if (engine.throwsToCaller) { throw new Error("out to the caller"); }
+                    engine.code = code;
+                });
+            });
+            eq(said.length, 0, "nothing said before the waits");
+            eq(C.scriptErrors.busy, true);
+            eq(listening, 1, "listening for the page's errors while it runs");
+            step(); step(); step();
+            window.addEventListener = real.add; window.removeEventListener = real.remove;
+            eq(listening, 0, "and no longer once it has said");
+            eq(C.scriptErrors.busy, false);
+            eq(said.length, 1, "said once");
+            ok(/\/capabilities\.js$|^capabilities\.js$/.test(loads[0]) && loads.length === 1, "this file, added once: " + loads.join());
+            eq(window.__capabilitiesProbeThrowRan, undefined, "the flag is taken away again");
+
+            return said[0];
+        };
+        const from = lines().length;
+        const hadRuns = window[C.RUNS_KEY];
+        let said = null;
+
+        ok(hadRuns >= 1, "the file counted its own run on this page");
+        // a whole run of the battery earlier on this page may have left the real row waiting for its own timers
+        C.scriptErrors.busy = false;
+
+        try {
+            // an engine that says everything: refused, the load event still comes, the page is told with the file
+            said = play({ load: true, tellsOfTwice: true, tellsOfThrow: true });
+            eq(said.status, "yes");
+            ok(said.detail.indexOf("a name declared twice: the second script did not run, its load event came, the page was told once: \"Identifier 'CapabilitiesProbe' has already been declared\" (SyntaxError) at ") === 0, said.detail);
+            ok(said.detail.indexOf("capabilities.js:36 | a script that throws: ran up to the throw, the page was told once: \"Uncaught Error: capabilities probe: thrown by a script as it runs\" (Error) at coui://uiresources/hud.html:1") > 0, said.detail);
+            ok(lines()[from].indexOf(said.detail) > 0, "and the log has the same");
+
+            // told, but not which file: a loader could not say which app
+            said = play({ load: true, tellsOfTwice: true, tellsOfThrow: true, noFile: true });
+            eq(said.status, "partial"); ok(said.detail.indexOf("already been declared\" (SyntaxError), with no file") > 0, said.detail);
+
+            // an engine that tells the page nothing at all
+            said = play({ load: true });
+            eq(said.status, "no"); ok(said.detail.indexOf("its load event came, the page was told nothing | a script that throws: ran up to the throw, the page was told nothing") > 0, said.detail);
+
+            // told of the one and not of the other
+            said = play({ load: true, tellsOfThrow: true });
+            eq(said.status, "partial");
+
+            // an engine that runs the second copy all the same, and whose load answer is an error event
+            said = play({ load: false, runsAgain: true, tellsOfTwice: true, tellsOfThrow: true });
+            ok(said.detail.indexOf("the second script RAN AGAIN, its load event was an error event") > 0, said.detail);
+
+            // no load event at all: the wait ends the row, and a late event does not start the second half twice
+            said = play({ load: null, tellsOfTwice: true, tellsOfThrow: true });
+            ok(said.detail.indexOf("its load event never came") > 0, said.detail);
+
+            // an error let out to the script that added it is told as that
+            said = play({ load: true, throwsToCaller: true });
+            ok(said.detail.indexOf("\"out to the caller\" (thrown to the script that added it), with no file") > 0, said.detail);
+
+            // one at a time
+            C.scriptErrors.busy = true;
+            said = settle(function (set) { C.scriptErrorProbe(set, function () { throw new Error("must not load"); }, function () {}); });
+            eq(said[0].status, "warn");
+        } finally {
+            C.scriptErrors.busy = false;
+            window[C.RUNS_KEY] = hadRuns;
+        }
+    });
+
     t("taking a listener off: what the counts say, with an engine that is disturbed by it and one that is not", function () {
         const A = CapabilitiesProbe.asking;
         const play = function (game) {
