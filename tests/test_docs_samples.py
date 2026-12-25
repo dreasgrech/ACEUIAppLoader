@@ -24,7 +24,7 @@ HEADINGS = {"simple": "## A simple example", "advanced": "## An advanced example
 # where the pages with samples are; a fixture's name is the page's, without ".md"
 FOLDERS = ["reference", "surfaces", "controls"]
 # fixtures that are not a page's two samples: the kit, and the two that have a test of their own below
-OTHER = ["kit.js", "console-recipes.js", "controls-app.js", "complete-app.js", "app-recipes.js"]
+OTHER = ["kit.js", "console-recipes.js", "controls-app.js", "complete-app.js", "app-recipes.js", "scope-and-names.js", "patterns-we-use.js"]
 
 PAGE = """<!DOCTYPE html>
 <html>
@@ -246,6 +246,35 @@ class AppRecipes(unittest.TestCase):
                 handle.write(PAGE.format(name="app-recipes", lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
                                          samples=json.dumps(found).replace("</", "<\\/")))
             headless.check_harness(self, page, 4)
+
+
+class PracticePages(unittest.TestCase):
+    """The scripts of "Scope and names" do to a page what the page says, and every pattern of "Patterns we use" runs."""
+    SCOPE = os.path.join(ROOT, "docs", "practice", "scope-and-names.md")
+    PATTERNS = os.path.join(ROOT, "docs", "practice", "patterns-we-use.md")
+
+    def run_page(self, name, samples, cases):
+        with tempfile.TemporaryDirectory(prefix="ace-docs-practice-") as folder:
+            page = os.path.join(folder, name + ".html")
+            with open(page, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(PAGE.format(name=name, lib=url(os.path.join(ROOT, "tests", "lib")), fixtures=url(FIXTURES),
+                                         samples=json.dumps(samples).replace("</", "<\\/")))
+            headless.check_harness(self, page, cases)
+
+    def test_names_that_meet_do_what_the_page_says(self):
+        with open(self.SCOPE, encoding="utf-8") as handle:
+            blocks = re.findall(r"```js\n(.*?)```", handle.read(), re.S)
+        self.assertEqual(len(blocks), 5, "the page's five scripts")
+        self.run_page("scope-and-names", {"blocks": blocks}, 2)
+
+    def test_every_pattern_runs(self):
+        found = recipes_of(self.PATTERNS)
+        self.assertEqual(len(found), 6)
+        with open(os.path.join(FIXTURES, "patterns-we-use.js"), encoding="utf-8") as handle:
+            fixture = handle.read()
+        for heading in found:
+            self.assertIn('pattern("' + heading + '")', fixture, "a pattern the fixture does not run: " + heading)
+        self.run_page("patterns-we-use", found, 5)
 
 
 class ConsoleRecipes(unittest.TestCase):

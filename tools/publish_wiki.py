@@ -121,6 +121,8 @@ GROUPS = (
         ("practice/keeping-an-app-fast.md", "Keeping an app fast"),
         ("practice/being-a-good-neighbour.md", "Being a good neighbour"),
         ("practice/after-an-update.md", "After an update"),
+        ("practice/scope-and-names.md", "Scope and names"),
+        ("practice/patterns-we-use.md", "Patterns we use"),
         ("practice/how-we-write-our-code.md", "How we write our code"),
     )),
     ("The built-in tools", (
@@ -196,7 +198,7 @@ ABOUT = {
     "Changing the game's menus": "the game's nineteen pages, and adding to its menus with its own controls",
     "The app drawer, windows and options": "the drawer, windows, and an options window drawn for your app",
     "Building controls": "a readout, a bar, a button, a switch, a gauge and a graph, built for this engine",
-    "Good practice": "keeping an app fast, living beside other apps, and surviving updates",
+    "Good practice": "keeping an app fast, living beside other apps, scope and names, patterns, and surviving updates",
     "The built-in tools": "the Dev Console, the UI Profiler and the Capabilities Probe",
     "Reference": "every part of the library, call by call, with two tested examples each",
     "For authors of existing mods": "making a mod that replaces the game's files work beside the loader",
