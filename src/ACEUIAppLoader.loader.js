@@ -139,6 +139,7 @@ ACEUIAppLoader.loader = (function () {
         source: "",         // "presets" (the game answered) | "none" (no engine or no answer)
         filtering: false,   // engine.on wrapped, stock handlers never see markers
         done: false,        // every app for this page has been processed
+        watchingErrors: false,  // listening for the page's script errors (see onScriptError)
         readyCallbacks: []
     };
 
@@ -479,7 +480,96 @@ ACEUIAppLoader.loader = (function () {
 
         if (silent && typeof entry.attach !== "function") { return "failed"; }
 
+        // a script of its own was refused whole by the engine, and nothing of the app ever spoke to the loader: it did not start
+        if (entry.error && refused(entry.error) && !started(entry)) { return "failed"; }
+
         return "loaded";
+    };
+
+    // ---- a script that stopped with an error ---------------------------------------------
+
+    /**
+     * Every app's script runs in the same page. One that declares a name at the top of its
+     * file that the page already has (two apps with `const me`) is refused whole by the
+     * engine: nothing of it runs, and its load event comes all the same, so the app counted
+     * as loaded and showed nothing, with nothing said (wiki review, 2026-12-25).
+     *
+     * The engine does tell the page: an `error` event on the window with the message, the
+     * script's own address and the line, for a script that is refused and for one that throws
+     * as it runs (in game, 2026-12-25, Capabilities Probe "a script that stops with an error").
+     * The address says whose script it was.
+     *
+     * Only while an app's scripts are being added, and only the first for each app: an error an
+     * app throws later, while it is running, is the app's own business as it always was.
+     *
+     * What it changes is narrow. The error is always said in the log. The app counts as failed
+     * only when the engine refused the script whole (a name declared twice, or any other
+     * SyntaxError: nothing of such a script runs) AND nothing of the app had spoken to the
+     * loader (asked for its handle, or registered its start: another of its scripts ran). A
+     * script that throws as it runs has run in part, and its app may be working: it stays
+     * loaded, as it always did, whatever it had or had not asked the loader (review, 2026-12-25:
+     * a plain script that builds its UI and then throws once was a working app before).
+     */
+    const DECLARED_TWICE = new RegExp("Identifier '([^']+)' has already been declared");
+    const PROBLEM_TWICE_START = "did not start: another script on the page already uses the name \"";
+    const PROBLEM_TWICE_END = "\"";
+    const PROBLEM_STOPPED = "did not start: its script has an error the game could not run";
+    const SYNTAX_ERROR = "SyntaxError";
+    const WRAP_HINT = ": wrap the app's script in (function () { ... }()); so that its names are its own";
+
+    /** Whether the engine refused the script whole, so that nothing of it ran: a name declared twice, or any other error of syntax. */
+    const refused = function (error) {
+        return Boolean(error.declared) || error.message.indexOf(SYNTAX_ERROR) >= 0;
+    };
+
+    /** Whether anything of an app spoke to the loader while its scripts were added. */
+    const started = function (entry) {
+        return typeof entry.attach === "function" || entry.asked === true;
+    };
+
+    /** The app whose folder a script's address lies in, or null: `ACEUIAppLoader/<name>/` after a slash, or at the very start. */
+    const entryOfScript = function (file) {
+        const address = String(file || "");
+
+        if (!address) { return null; }
+
+        return state.apps.filter(function (entry) {
+            // (the list is the apps' to read, and so to spoil: an entry that is not one is passed over)
+            if (!entry || typeof entry.base !== "string" || !entry.base) { return false; }
+
+            const at = address.indexOf(entry.base);
+
+            return at === 0 || (at > 0 && address.charAt(at - 1) === "/");
+        })[0] || null;
+    };
+
+    /** What a player is told on the app's row, for the error that stopped it. */
+    const problemOf = function (error) {
+        return error.declared ? PROBLEM_TWICE_START + error.declared + PROBLEM_TWICE_END : PROBLEM_STOPPED;
+    };
+
+    const onScriptError = function (e) {
+        const entry = e ? entryOfScript(e.filename) : null;
+
+        // not an app's script, or an app that is past loading: nothing of the loader's
+        if (!entry || entry.status !== "pending" || entry.error) { return; }
+
+        // one line of it: the text is the app's own, and the log is read by line
+        const message = String(e.message || (e.error && e.error.message) || "an error").replace(/\s+/g, " ");
+        const twice = DECLARED_TWICE.exec(message);
+        const file = String(e.filename);
+
+        entry.error = { message: message, file: file, line: typeof e.lineno === "number" ? e.lineno : 0, declared: twice ? twice[1] : "" };
+        log("app " + entry.name + ": " + file.slice(file.lastIndexOf("/") + 1) + (entry.error.line ? ":" + entry.error.line : "") + " stopped with an error: " + message
+            + (twice ? ". Another script on this page already declares \"" + twice[1] + "\"" + WRAP_HINT : ""));
+    };
+
+    /** Listen for the page's script errors, once. Safe to call again. */
+    const watchScriptErrors = function () {
+        if (state.watchingErrors) { return; }
+
+        state.watchingErrors = true;
+        window.addEventListener("error", function (e) { ACEUIAppLoader.safely("a script's error", function () { onScriptError(e); }); });
     };
 
     const wantsPage = function (info) {
@@ -1240,8 +1330,12 @@ ACEUIAppLoader.loader = (function () {
 
     const app = function (name) {
         const wanted = name || (state.current ? state.current.name : "");
+        const entry = findEntry(wanted);
 
-        return describe(wanted, findEntry(wanted));
+        // asked for while its scripts are being added: its script is running (see statusAfter)
+        if (entry && entry.status === "pending") { entry.asked = true; }
+
+        return describe(wanted, entry);
     };
 
     /**
@@ -1491,11 +1585,15 @@ ACEUIAppLoader.loader = (function () {
             log("app " + name + " " + (info.version || DEV_VERSION) + ": loading " + scripts.length + " script(s), "
                 + styles.length + " stylesheet(s)");
             styles.forEach(function (file) { addStylesheet(base + file); });
+            watchScriptErrors();
             mountRoot(name, info);
             state.current = entry;
             loadScripts(base, scripts, 0, function (ok, silent) {
                 state.current = null;
                 entry.status = statusAfter(entry, ok, silent);
+
+                // what its row says, where that error is why it failed (a file that did not arrive is said as it always was)
+                if (ok && entry.status === "failed" && entry.error && refused(entry.error)) { entry.problem = problemOf(entry.error); }
 
                 if (silent) {
                     log("app " + name + ": a script gave no answer in time; " + (entry.status === "loaded"
@@ -1984,6 +2082,9 @@ ACEUIAppLoader.loader = (function () {
         discover: discover,
         idTaken: idTaken,
         warnIfGameMoved: warnIfGameMoved,
+        onScriptError: onScriptError,
+        watchScriptErrors: watchScriptErrors,
+        entryOfScript: entryOfScript,
         bootLine: bootLine,
         gameMove: gameMove,
         seriesOf: seriesOf,

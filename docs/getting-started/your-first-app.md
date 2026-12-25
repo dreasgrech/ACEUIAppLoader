@@ -76,7 +76,7 @@ The app's name is the folder's name: give it a prefix of your own, as [Naming yo
 
 The loader creates `<div id="myapp">` on the HUD before your script runs and hands it to `attach`. What `attach` returns is what `detach` gets.
 
-The script is wrapped in `(function () { ... }());` so that its names are its own. Every app's script runs in the same page, and two that both declared `me` at the top would stop each other.
+The script is wrapped in `(function () { ... }());` so that its names are its own. Every app's script runs in the same page, and of two that both declared `me` at the top, the second would not start.
 
 ## 4. Install it
 

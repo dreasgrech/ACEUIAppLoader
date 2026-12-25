@@ -266,6 +266,8 @@ component("ks-page-settings-gameplay-hud",
         { name: "alpha", status: "loaded", info: { title: "Alpha Menus", version: "0.2.0", pages: ["menu.html", "settings.html"] } },
         { name: "broken", status: "invalid", info: { title: "Broken App" } },
         { name: "gone", status: "missing", info: null },
+        { name: "stopped", status: "failed", info: { title: "Stopped App" }, problem: "did not start: its script stopped with an error" },
+        { name: "nofile", status: "failed", info: { title: "No File App" } },
         { name: "tool", status: "not-for-this-page", info: { title: "A Tool", version: "0.1.0", developer: true } }
     ];
 
@@ -314,6 +316,8 @@ component("ks-page-settings-gameplay-hud",
         eq(labels.join(","), "Alpha Menus,Zeta Graph,Show developer apps,A Tool,Game update warning", "players by title, the developer switch and its apps, then the loader's own option");
         ok(listBody.textContent.indexOf("Broken App \u2014 " + U.PROBLEMS.invalid) >= 0, "a broken app says why");
         ok(listBody.textContent.indexOf("gone \u2014 " + U.PROBLEMS.missing) >= 0, "one with no app.json by its name");
+        ok(listBody.textContent.indexOf("Stopped App \u2014 did not start: its script stopped with an error") >= 0, "one whose script stopped, in the loader's own words");
+        ok(listBody.textContent.indexOf("No File App \u2014 " + U.PROBLEMS.failed) >= 0, "and one whose file did not arrive, as before");
         // 0.10.1 stacks the stock rows flush: a second line under a name ran into the next row in game (2026-12-13)
         eq(listBody.querySelectorAll("ks-slider [slot=name] span").length, 0, "one line per row: the version and where it runs go to the hint bar");
         const headings = ACEUIAppLoader.toArray(listBody.querySelectorAll(".header-label")).map(function (n) { return n.textContent; });

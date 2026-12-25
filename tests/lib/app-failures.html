@@ -31,7 +31,10 @@ window.engine = {
         window.setTimeout(function () {
             const response = { __Type: "SettingsResponseVideoPresetList", response: "OK",
                 filenames: ["ACEUIAppLoader-ghost", "ACEUIAppLoader-alpha", "ACEUIAppLoader-a-noscript", "ACEUIAppLoader-a-badjson",
-                            "ACEUIAppLoader-a-badfile", "ACEUIAppLoader-a-othername", "ACEUIAppLoader-a-twoscripts"] };
+                            "ACEUIAppLoader-a-badfile", "ACEUIAppLoader-a-othername", "ACEUIAppLoader-a-twoscripts",
+                            "ACEUIAppLoader-a-twice-one", "ACEUIAppLoader-a-twice-two", "ACEUIAppLoader-a-throws",
+                            "ACEUIAppLoader-a-throws-late", "ACEUIAppLoader-a-throws-asked", "ACEUIAppLoader-a-syntax",
+                            "ACEUIAppLoader-a-two-ok", "ACEUIAppLoader-a-syntax-nofile"] };
 
             (window.__engine.handlers["SettingsResponseVideoPresetList"] || []).slice().forEach(function (e) { e.cb.call(e.ctx || window.engine, response); });
         }, 0);
@@ -114,6 +117,122 @@ window.engine = {
             eq(L.thrownAt({ stack: "Error: x\n    at one (a.js:1:1)\n    at two (b.js:2:2)\n    at three (c.js:3:3)" }), " (at one (a.js:1:1) < at two (b.js:2:2))", "the first two frames");
             eq(L.thrownAt({ stack: "Error: x\nno frames in this engine's format" }), "", "a stack in another format is left out, not garbled");
             eq(L.thrownAt({ get stack() { throw new Error("no"); } }), "", "a stack that cannot be read");
+        });
+
+        const entryOf = function (name) { return L.apps.filter(function (a) { return a.name === name; })[0]; };
+        const linesOf = function (name) { return window.__log.filter(function (l) { return l.indexOf("[ACEUIAppLoader] app " + name + ":") === 0 || l.indexOf("[ACEUIAppLoader] app " + name + " ") === 0; }); };
+
+        t("two apps that declare the same name at the top of their files: the second is refused by the engine, and the loader says which app and why", function () {
+            eq((window.__twice || []).join(","), "one", "the first ran; nothing of the second did, not even the line above its declaration");
+            eq(statusOf("a-twice-one"), "loaded");
+            eq(entryOf("a-twice-one").error, undefined);
+            eq(statusOf("a-twice-two"), "failed", "it counted as loaded before: its file arrived, and nothing was said");
+            eq(entryOf("a-twice-two").error.declared, "sharedTutorialName", "the name both declare");
+            ok(/a-twice-two\/a-twice-two\.js$/.test(entryOf("a-twice-two").error.file), "whose script: " + entryOf("a-twice-two").error.file);
+            ok(entryOf("a-twice-two").error.line > 0, "and the line");
+            eq(entryOf("a-twice-two").problem, "did not start: another script on the page already uses the name \"sharedTutorialName\"", "what its row says");
+            ok(linesOf("a-twice-two").some(function (l) {
+                return /^\[ACEUIAppLoader\] app a-twice-two: a-twice-two\.js:\d+ stopped with an error: .*Identifier 'sharedTutorialName' has already been declared\. Another script on this page already declares "sharedTutorialName": wrap the app's script in \(function \(\) \{ \.\.\. \}\(\)\); so that its names are its own$/.test(l);
+            }), "one line that names the app, the file, the error and the way out: " + linesOf("a-twice-two").join(" | "));
+            ok(logged("app a-twice-two FAILED"), "and the line the log checker reads");
+            eq(linesOf("a-twice-two").filter(function (l) { return l.indexOf("stopped with an error") > 0; }).length, 1, "said once");
+        });
+
+        t("a script the engine refuses whole for another reason, a mistake of syntax: its app did not start either", function () {
+            eq(window.__syntax, undefined, "nothing of it ran");
+            eq(statusOf("a-syntax"), "failed");
+            eq(entryOf("a-syntax").problem, "did not start: its script has an error the game could not run");
+            eq(entryOf("a-syntax").error.declared, "");
+            ok(/SyntaxError/.test(entryOf("a-syntax").error.message), entryOf("a-syntax").error.message);
+            ok(linesOf("a-syntax").some(function (l) { return /^\[ACEUIAppLoader\] app a-syntax: a-syntax\.js:\d+ stopped with an error: .*SyntaxError/.test(l) && l.indexOf("wrap the app's script") < 0; }), linesOf("a-syntax").join(" | "));
+        });
+
+        t("a script that throws as it runs has run in part: its app stays loaded, as it always did, even one that never spoke to the loader", function () {
+            eq((window.__throws || []).join(","), "began", "it ran up to the throw: whatever it built is on the page");
+            eq(statusOf("a-throws"), "loaded", "a plain script that works and throws once was a working app before, and is one now");
+            eq(Object.prototype.hasOwnProperty.call(entryOf("a-throws"), "problem"), false, "nothing for its row: not even an empty field");
+            ok(logged("app a-throws loaded") && !logged("app a-throws FAILED"));
+            const said = linesOf("a-throws").filter(function (l) { return l.indexOf(" stopped with an error: ") > 0; });
+
+            eq(said.length, 1, "the error is said in the log, once");
+            ok(/^\[ACEUIAppLoader\] app a-throws: a-throws\.js:\d+ stopped with an error: .*a-throws failed to load its config: app a-throws loaded$/.test(said[0]), "on one line, whatever the error's own text is: " + said[0]);
+            eq(said[0].indexOf("\n"), -1);
+        });
+
+        t("an app of several scripts: one refused and a later one that speaks to the loader is a started app; one refused and a file missing says the missing file", function () {
+            eq(statusOf("a-two-ok"), "loaded", "its second script asked for its handle, as the script whose turn it was");
+            eq(window.__twoOk, "a-two-ok");
+            eq(window.__twoOkFirst, undefined, "nothing of the refused helper ran");
+            ok(/SyntaxError/.test(entryOf("a-two-ok").error.message), "the refused helper is on the entry and in the log");
+            eq(Object.prototype.hasOwnProperty.call(entryOf("a-two-ok"), "problem"), false);
+
+            eq(statusOf("a-syntax-nofile"), "failed");
+            ok(logged("failed to load ACEUIAppLoader/a-syntax-nofile/missing.js"));
+            eq(entryOf("a-syntax-nofile").problem, undefined, "the file that did not arrive is why it failed: its row says that, as it always did");
+        });
+
+        t("an app that had spoken to the loader before its script threw stays loaded, as it always did: only the log has the error", function () {
+            eq(statusOf("a-throws-late"), "loaded", "it registered its start");
+            eq(window.__throwsLate, "attached", "and was started");
+            eq(Object.prototype.hasOwnProperty.call(entryOf("a-throws-late"), "problem"), false, "nothing on its row");
+            ok(/a-throws-late threw after it had started/.test(entryOf("a-throws-late").error.message), "the error is kept on the entry");
+            ok(linesOf("a-throws-late").some(function (l) { return l.indexOf("stopped with an error") > 0; }), "and said in the log");
+            ok(logged("app a-throws-late loaded"));
+
+            eq(statusOf("a-throws-asked"), "loaded", "an app of the older shape, with no mount: it asked for its handle, so its script ran");
+            eq(window.__throwsAsked, "a-throws-asked");
+            eq(Object.prototype.hasOwnProperty.call(entryOf("a-throws-asked"), "problem"), false);
+            eq(statusOf("alpha"), "loaded", "and the apps after all of these loaded");
+        });
+
+        t("an error is the loader's only while that app's scripts are being added, and only for a script in an app's folder", function () {
+            const before = window.__log.length;
+            const say = function (file, message) { L.onScriptError({ filename: file, message: message, lineno: 3 }); };
+
+            say("coui://uiresources/ACEUIAppLoader/alpha/alpha.js", "later, while it runs");
+            eq(entryOf("alpha").error, undefined, "an app that has loaded: its errors are its own");
+            say("coui://uiresources/js/components.js", "the game's own");
+            say("", "no file"); L.onScriptError(null); L.onScriptError({});
+            eq(window.__log.length, before, "nothing said for any of them");
+            eq(L.entryOfScript("coui://uiresources/ACEUIAppLoader/alpha/alpha.js").name, "alpha");
+            eq(L.entryOfScript("ACEUIAppLoader/alpha/alpha.js").name, "alpha", "an address that starts at the folder");
+            eq(L.entryOfScript("coui://uiresources/NotACEUIAppLoader/alpha/alpha.js"), null, "a folder that only ends the same is not it");
+            eq(L.entryOfScript("coui://uiresources/ACEUIAppLoader/alpha-two/x.js"), null, "nor an app whose name only begins the same");
+            eq(L.entryOfScript("coui://uiresources/ACEUIAppLoader/a-throws-late/a-throws-late.js").name, "a-throws-late", "of three apps whose names begin alike, the one it is");
+            eq(L.entryOfScript("coui://uiresources/ACEUIAppLoaderBuiltIn/alpha/alpha.js"), null, "an app of the same name in the other folder is another app");
+            L.apps.push(null, { name: "odd" });
+            try { eq(L.entryOfScript("coui://uiresources/ACEUIAppLoader/alpha/alpha.js").name, "alpha", "a list somebody spoiled is read past"); } finally { L.apps.length -= 2; }
+
+            // the listener is added once, however many apps load
+            const realAdd = window.addEventListener;
+            let added = 0;
+
+            window.addEventListener = function (type) { if (type === "error") { added += 1; } return realAdd.apply(window, arguments); };
+            try { L.watchScriptErrors(); L.watchScriptErrors(); } finally { window.addEventListener = realAdd; }
+            eq(added, 0, "it was listening already, from the first app on");
+
+            // while an app is loading: the first error is taken, with what is known of it, and a second is not
+            const pending = { name: "pending-app", status: "pending", base: "ACEUIAppLoader/pending-app/", info: {} };
+
+            L.apps.push(pending);
+            try {
+                L.onScriptError({ filename: "coui://uiresources/ACEUIAppLoader/pending-app/main.js", error: { message: "from the error object" } });
+                eq(pending.error.message, "from the error object", "an event with no message of its own");
+                eq(pending.error.line, 0, "and no line");
+                ok(/app pending-app: main\.js stopped with an error: from the error object$/.test(window.__log[window.__log.length - 1]), window.__log[window.__log.length - 1]);
+                say("coui://uiresources/ACEUIAppLoader/pending-app/main.js", "a second");
+                eq(pending.error.message, "from the error object", "the first is kept");
+                eq(L.statusAfter(pending, true, false), "loaded", "a throw as it ran: it ran in part, and stays loaded");
+                pending.error.message = "SyntaxError: Unexpected token";
+                eq(L.statusAfter(pending, true, false), "failed", "refused whole, and it never spoke to the loader");
+                pending.asked = true;
+                eq(L.statusAfter(pending, true, false), "loaded", "it had asked for its handle");
+                pending.asked = false; pending.attach = function () {};
+                eq(L.statusAfter(pending, true, false), "loaded", "it had registered its start");
+                eq(L.statusAfter(pending, false, false), "failed", "a file that did not arrive is a failure whatever else");
+            } finally {
+                L.apps.splice(L.apps.indexOf(pending), 1);
+            }
         });
 
         t("when a script has taken the loader's name by then, the loader says so once the apps are in", function () {

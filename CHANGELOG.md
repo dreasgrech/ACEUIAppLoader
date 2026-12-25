@@ -7,6 +7,8 @@
 - UI APPS tab: a pack's apps stand together under the pack's title.
 - `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
 - Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
+- An app whose script the game refuses whole, such as one declaring a name another app already declared, now says so: "did not start" on its row, with the cause. Before, it counted as loaded and showed nothing.
+- Any script error while an app loads is written to the log with the app, the file and the line; an app that ran in part stays loaded as before.
 - UI APPS tab: the slider now runs OFF, RACING ONLY, FREE ROAM ONLY, ON, so a full slider means shown everywhere; saved choices are unchanged.
 - Dev Console: listed as "ACE UI Dev Console", as the other built-in tools are named; its name in code, `devconsole`, is unchanged.
 - Dev Console 0.13.0: works on the game's menus, in front of everything; while you type there the menu keys are the console's.

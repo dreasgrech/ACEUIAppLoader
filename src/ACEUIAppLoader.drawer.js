@@ -2199,7 +2199,7 @@ ACEUIAppLoader.drawer = (function () {
 
     /** An app that did not load gets a row that says why, rather than vanishing silently. */
     const buildStatus = function (app) {
-        return css(text(document.createElement("div"), app.status), {
+        return css(text(document.createElement("div"), app.problem || app.status), {
             padding: "0 0.6em 0.3em 1.7em",
             color: THEME.inkDim,
             fontSize: "0.6em"
@@ -2212,6 +2212,8 @@ ACEUIAppLoader.drawer = (function () {
             name: entry.name,
             title: info.title || entry.name,
             status: entry.status,
+            // what the loader has to say of an app that did not start (a script of its own stopped)
+            problem: typeof entry.problem === "string" ? entry.problem : "",
             developer: Boolean(info.developer)
         };
         const holder = div({ borderBottom: THEME.border });

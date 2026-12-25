@@ -17,7 +17,7 @@ A change to `app.json`, or a new file, is picked up the same way.
 Work down this list.
 
 1. **Is it in the drawer?** If not, the loader did not find it: check the marker file in `Video` is there and is empty.
-2. **Does its row give a reason?** An app that could not load says why, in the drawer and on the UI APPS tab.
+2. **Does its row give a reason?** An app that could not load says why, in the drawer and on the UI APPS tab. From loader 0.31.0 (not released yet) that includes a script that stopped with an error.
 3. **Is there an error?** Open [the Dev Console](../tools/the-dev-console.md). An error in your script is there in red, with the line.
 4. **Is it on the page but invisible?** In the console, type `document.getElementById("myapp").getBoundingClientRect()`. A size of zero means your stylesheet gave it none.
 

@@ -40,6 +40,22 @@ From 0.30.0 the player is told as well:
 - When the copy that runs is the older one, it says to run the other mod's setup again, or delete the older package.
 - It goes after 30 seconds or with a click, and is not shown again in that game session.
 
+## An app whose script stopped
+
+From loader 0.31.0 (not released yet), when a script of an app stops with an error while the app is loading:
+
+```
+[ACEUIAppLoader] app myapp: myapp.js:12 stopped with an error: SyntaxError: Identifier 'me' has already been declared. Another script on this page already declares "me": wrap the app's script in (function () { ... }()); so that its names are its own
+[ACEUIAppLoader] app myapp FAILED
+```
+
+- **The app is marked as failed only when the game refused the script whole:** a name another script already declared, or any other mistake of syntax. Nothing of such a script runs.
+- **Its row then says why** in the drawer and on the UI APPS tab: "did not start", with the name when a name is the cause.
+- **A script that throws while it runs** has run in part, so its app stays loaded. Only the first line is written.
+- **An app that had spoken to the loader before the error** stays loaded too.
+- **An error thrown later,** once the app has loaded, is not the loader's to report. The Dev Console shows it.
+- **In code,** the app's entry in `ACEUIAppLoader.loader.apps` has `error`, as `{ message, file, line, declared }`, and `problem`, the words on its row.
+
 ## See also
 
 - [If your mod installs or carries the loader](if-your-mod-installs-or-carries-the-loader.md)

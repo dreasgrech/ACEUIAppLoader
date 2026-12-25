@@ -186,6 +186,19 @@ class CheckIngameLogTests(unittest.TestCase):
             self.assertEqual(code, 2, line + "\n" + out)
             self.assertIn(line[:60], out)
 
+    def test_a_script_that_stopped_is_a_problem_and_its_own_words_are_read_as_nothing_else(self):
+        """The rest of that line is the error's own text. An app that stays loaded may throw anything: words the checker
+        looks for elsewhere must not make a second app out of it, or hide that the app did load."""
+        code, out = run(log(HUD, "discovery: presets: 1 app(s)", "app good 1.0.0: loading 1 script(s), 0 stylesheet(s)",
+                            "app good: good.js:3 stopped with an error: Error: app ghost loaded, skipped, failed to load config",
+                            "app good loaded", "all apps processed"))
+        self.assertEqual(code, 2, "a script that stopped is worth looking at")
+        self.assertIn("stopped with an error", out)
+        self.assertNotIn("ghost", out.replace("app ghost loaded, skipped, failed to load config", ""), "no app is made of the error's words")
+        # the same session without the error passes: the line is the only thing held against it
+        code, out = run(log(HUD, "discovery: presets: 1 app(s)", "app good 1.0.0: loading 1 script(s), 0 stylesheet(s)", "app good loaded", "all apps processed"))
+        self.assertEqual(code, 0, out)
+
     def test_an_ignored_assignment_to_the_loaders_name_is_shown_and_not_failed_over(self):
         line = "a script assigned something else to window.ACEUIAppLoader; the loader keeps the name, so the assignment did nothing"
         # wherever it stands: among a page's lines, or before the loader's first line has named the page at all

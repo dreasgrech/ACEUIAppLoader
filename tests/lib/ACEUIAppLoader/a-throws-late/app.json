@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "title": "Throws Late",
+  "pages": ["*"],
+  "scripts": ["a-throws-late.js"]
+}

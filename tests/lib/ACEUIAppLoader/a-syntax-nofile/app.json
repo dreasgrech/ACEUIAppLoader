@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "title": "Syntax No File",
+  "pages": ["*"],
+  "scripts": ["first.js", "missing.js"]
+}

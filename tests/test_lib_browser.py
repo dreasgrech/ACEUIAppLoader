@@ -84,7 +84,7 @@ class LibraryBrowserTests(unittest.TestCase):
         headless.check_harness(self, PAGES, PAGES_MIN_CASES)
 
     def test_apps_that_do_not_load_end_with_a_status_and_a_log_line_and_stop_nothing(self):
-        headless.check_harness(self, APP_FAILURES, 7)
+        headless.check_harness(self, APP_FAILURES, 13)
 
     def test_the_library_tells_a_stand_in_under_its_name_from_itself(self):
         headless.check_harness(self, STANDIN_CORE, 8)

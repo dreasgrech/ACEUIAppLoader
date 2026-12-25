@@ -46,13 +46,17 @@ With an installer, tell players to run it again if they install the loader later
 Wherever your script started itself from your own copy of the HUD page, start from the loader:
 
 ```js
-const me = ACEUIAppLoader.app("mymod");
+(function () {
+    const me = ACEUIAppLoader.app("mymod");
 
-const start = function (root) { /* build your UI */ return state; };
-const stop = function (state) { /* remove listeners, timers, elements */ };
+    const start = function (root) { /* build your UI */ return state; };
+    const stop = function (state) { /* remove listeners, timers, elements */ };
 
-me.mount(start, stop);
+    me.mount(start, stop);
+}());
 ```
+
+Keep the wrapper. Every app's script runs in the same page, and a name declared at the top of two of them stops the second from starting.
 
 - `start` is called with the element the loader made for your app, `<div id="mymod">`. You are free not to use it.
 - Return your state from `start`. `stop` is handed exactly that.

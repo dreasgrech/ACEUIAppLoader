@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "title": "Throws Asked",
+  "pages": ["*"],
+  "scripts": ["a-throws-asked.js"]
+}

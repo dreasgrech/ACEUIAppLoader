@@ -246,7 +246,8 @@ ACEUIAppLoader.uiapps = (function () {
 
         const row = function (entry, parent) {
             if (PROBLEMS[entry.status]) {
-                parent.appendChild(line(titleOf(entry) + " \u2014 " + PROBLEMS[entry.status]));
+                // the loader's own words for an app whose script stopped, where it has them
+                parent.appendChild(line(titleOf(entry) + " \u2014 " + (typeof entry.problem === "string" && entry.problem ? entry.problem : PROBLEMS[entry.status])));
 
                 return;
             }

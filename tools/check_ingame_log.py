@@ -38,6 +38,7 @@ def first_match(pattern, lines):
     return None
 
 
+SCRIPT_STOPPED = " stopped with an error: "
 PROBLEM_KEYS = (" FAILED", "failed to load", "invalid JSON", "skipped", "could not wrap", "\" ignored: ", "asking again",
                 "(attempt ", "but running on", "; no installed apps",
                 # loader 0.29.1+: a file that never answered, a script that stayed silent, a ready callback that
@@ -126,6 +127,11 @@ def scan(loader_lines):
         if current is None:
             continue
         page = pages[current]
+        # a script of an app's that stopped with an error (loader 0.31.0+): the rest of the line is the error's own
+        # text, which may say anything ("failed to load my config", "app x loaded"), so it is read as nothing else
+        if SCRIPT_STOPPED in line:
+            page["problems"].append(line)
+            continue
         for pattern, key in ((r"presets: (\d+) app", "presets"), (r"bundled: (\d+) app", "bundled")):
             m = re.search(pattern, line)
             if m:

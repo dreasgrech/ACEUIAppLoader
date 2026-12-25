@@ -2664,8 +2664,9 @@ document.addEventListener("DOMContentLoaded", function () {
         t("drawer: builds a row per app, parked off its edge, with no element in the zone that opens it", function () {
             const d = ACEUIAppLoader.drawer;
             const panel = d.build([
-                { name: "alpha", info: { title: "Alpha App" }, status: "loaded" },
-                { name: "beta", info: { title: "Beta App" }, status: "failed" }
+                { name: "alpha", info: { title: "Alpha App" }, status: "loaded", problem: "never shown for an app that loaded" },
+                { name: "beta", info: { title: "Beta App" }, status: "failed" },
+                { name: "gamma", info: { title: "Gamma App" }, status: "failed", problem: "did not start: another script on the page already uses the name \"me\"" }
             ]);
             eq(panel.style.transform, "translateX(100%)", "starts closed, off the right edge");
             eq(panel.style.opacity, "0", "and transparent, so it fades in rather than only sliding");
@@ -2676,9 +2677,11 @@ document.addEventListener("DOMContentLoaded", function () {
             eq(d.state.hint.style.pointerEvents, "none", "and it takes no clicks");
             eq(d.state.hint.style.position, "fixed");
             ok(Number(d.state.hint.style.zIndex) < Number(panel.style.zIndex), "under the panel, so even a failed pointer-events blocks nothing that matters");
-            eq(d.state.apps.length, 2, "one app per app");
+            eq(d.state.apps.length, 3, "one app per app");
             ok(panel.textContent.indexOf("Alpha App") >= 0, "uses the app's title");
             ok(panel.textContent.indexOf("failed") >= 0, "an app that did not load says so");
+            ok(panel.textContent.indexOf("did not start: another script on the page already uses the name \"me\"") >= 0, "and in the loader's own words where it has them");
+            eq(panel.textContent.indexOf("never shown for an app that loaded"), -1, "an app that loaded has nothing under its row");
             ok(panel.textContent.indexOf("OPTIONS") >= 0 && panel.textContent.indexOf("PIN") >= 0, "the header offers the drawer's own options and a pin");
             ok(last(window.__log).indexOf("[drawer] built: right, zone 2rem (") >= 0, "the build line says where and how wide: " + last(window.__log));
             ok(last(window.__log).indexOf("1rem = ") >= 0 && last(window.__log).indexOf("viewport " + window.innerWidth + "x" + window.innerHeight) >= 0, "and what a rem is on this screen");

@@ -47,10 +47,12 @@ An app meets it through the app handle, `ACEUIAppLoader.app(name)`: see [The app
 
 Each entry of `apps` is `{ name, info, status, base, pack }`. `info` is its `app.json`, or `null`.
 
+From loader 0.31.0 (not released yet): `error` and `problem`, for a script that stopped. See [Reading the log](../existing-mods/reading-the-log.md).
+
 | Status | What it means |
 | --- | --- |
 | `loaded` | its scripts ran |
-| `failed` | one of its scripts failed |
+| `failed` | one of its scripts did not arrive, or was refused by the game before the app started |
 | `missing`, `invalid` | no `app.json`, or one that could not be used |
 | `switched-off` | switched off, on a menu page: not loaded at all |
 | `not-for-this-page` | its `pages` do not list this page |
