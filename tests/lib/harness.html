@@ -5703,6 +5703,186 @@ document.addEventListener("DOMContentLoaded", function () {
             d.build([list[0], list[2]]);
         });
 
+        t("drawer: every part has a name and says its state, and the look it draws itself is as it was", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
+            const list = [
+                { name: "alpha", info: { title: "Alpha App" }, status: "loaded" },
+                { name: "beta", info: { title: "Beta App" }, status: "failed" },
+                { name: "devtool", info: { title: "Dev Tool", developer: true }, status: "loaded" }
+            ];
+            const panel = d.build(list);
+            const one = function (selector) { const found = panel.querySelectorAll(selector); eq(found.length, 1, selector); return found[0]; };
+            const app = function (name) { return one(".ace-drawer-app[data-drawer-app=\"" + name + "\"]"); };
+
+            ok(panel.classList.contains("ace-drawer"), "the panel");
+            eq(panel.getAttribute("data-open"), "false"); eq(panel.getAttribute("data-pinned"), "false");
+            eq(panel.getAttribute("data-side"), d.metrics().side);
+            eq(one(".ace-drawer-header > .ace-drawer-title").textContent, "APPS");
+            eq(one(".ace-drawer-header > .ace-drawer-count").textContent, d.developerShown() ? "3 loaded" : "2 loaded");
+            eq(panel.querySelectorAll(".ace-drawer-header > .ace-drawer-button").length, 2, "OPTIONS and PIN");
+            one(".ace-drawer-body > .ace-drawer-list"); one(".ace-drawer-body > .ace-drawer-track > .ace-drawer-thumb");
+            eq(document.querySelectorAll(".ace-drawer-edge").length, 1); eq(document.querySelectorAll(".ace-drawer-zone").length, 1);
+            eq(panel.querySelectorAll(".ace-drawer-list > .ace-drawer-app").length, 3, "a part for each app, straight in the list");
+            eq(panel.querySelectorAll(".ace-drawer-group").length, 0, "no pack, no group");
+
+            // an app: which, whether it is on, what the loader made of it
+            eq(app("alpha").getAttribute("data-status"), "loaded"); eq(app("alpha").getAttribute("data-developer"), "false");
+            eq(app("alpha").getAttribute("data-on"), String(d.isVisible("alpha")));
+            eq(app("alpha").querySelectorAll(".ace-drawer-row > .ace-drawer-box").length, 1);
+            eq(app("alpha").querySelector(".ace-drawer-row > .ace-drawer-label").textContent, "Alpha App");
+            eq(app("alpha").querySelectorAll(".ace-drawer-row > .ace-drawer-gear").length, 1);
+            eq(app("alpha").querySelectorAll(".ace-drawer-status").length, 0);
+            eq(app("beta").getAttribute("data-status"), "failed");
+            eq(app("beta").querySelector(".ace-drawer-status").textContent, "failed");
+            eq(app("devtool").getAttribute("data-developer"), "true");
+
+            // the state follows
+            const was = d.isVisible("alpha");
+
+            d.setVisible("alpha", !was);
+            eq(app("alpha").getAttribute("data-on"), String(!was));
+            d.setVisible("alpha", was);
+            eq(app("alpha").getAttribute("data-on"), String(was));
+            d.open(); eq(panel.getAttribute("data-open"), "true");
+            d.close(); eq(panel.getAttribute("data-open"), "false");
+            d.setPinned(true); eq(panel.getAttribute("data-pinned"), "true");
+            d.setPinned(false); eq(panel.getAttribute("data-pinned"), "false"); d.close();
+
+            const foot = one(".ace-drawer-developer");
+            const dev = d.developerShown();
+
+            eq(foot.getAttribute("data-on"), String(dev));
+            eq(foot.querySelector(".ace-drawer-row > .ace-drawer-label").textContent, "DEVELOPER APPS");
+            eq(foot.hasAttribute("data-drawer-app"), false, "nobody's app");
+            eq(panel.querySelectorAll("[data-app]").length, 0, "the loader's own mark of an app's root is on no part of the drawer");
+            d.toggleDeveloper(); eq(foot.getAttribute("data-on"), String(!dev)); d.toggleDeveloper();
+
+            // nothing is styled by a name: what the drawer draws is its inline styles, as before
+            eq(app("alpha").querySelector(".ace-drawer-row").style.padding, "0.3em 0.6em");
+            eq(app("alpha").querySelector(".ace-drawer-label").style.fontSize, "0.75em");
+            eq(panel.style.position, "fixed");
+            Array.prototype.forEach.call(document.styleSheets, function (sheet) {
+                Array.prototype.forEach.call(sheet.cssRules || [], function (rule) { ok(String(rule.selectorText).indexOf("ace-drawer") < 0, "no rule of ours on a drawer name: " + rule.selectorText); });
+            });
+            eq(d.PART.panel, "ace-drawer"); eq(d.ATTR.on, "data-on");
+            Object.keys(d.PART).forEach(function (key) { ok(d.PART[key].indexOf("ace-drawer") === 0, "every name carries the prefix: " + d.PART[key]); });
+
+            d.build([list[0], list[1]]);
+        });
+
+        t("drawer: the apps of a pack are listed under the pack's title, which folds them away; the others stay where they were", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist, packs = ACEUIAppLoader.loader.packs;
+            const had = packs.slice();
+            const list = [
+                { name: "p1", info: { title: "Pack One" }, status: "loaded" },
+                { name: "alpha", info: { title: "Alpha App" }, status: "loaded" },
+                { name: "devtool", info: { title: "Dev Tool", developer: true }, status: "loaded" },
+                { name: "p2", info: { title: "Pack Two" }, status: "loaded" },
+                { name: "p3", info: { title: "Pack Three" }, status: "loaded" },
+                { name: "beta", info: { title: "Beta App" }, status: "failed" }
+            ];
+            const names = function (nodes) { return Array.prototype.map.call(nodes, function (node) { return node.getAttribute("data-drawer-app") || "group:" + node.getAttribute("data-group"); }).join(" "); };
+
+            P.writeLocal(d.FOLD_STORE_KEY, null);
+            packs.push({ name: "zpack", title: "Zed Pack", apps: [], listed: ["p1", "p2", "elsewhere"] });
+            // a developer tool is never listed under a pack, though a pack names it
+            packs.push({ name: "apack", title: "A Pack", apps: [], listed: ["p3", "devtool"] });
+            packs.push({ name: "nopack", title: "Nothing Here", apps: [], listed: ["elsewhere"] });
+
+            try {
+                let panel = d.build(list);
+                const listNode = panel.querySelector(".ace-drawer-list");
+
+                eq(names(listNode.children), "alpha devtool beta group:apack group:zpack", "no pack first, in the order given; then the packs by title; an empty pack not at all");
+                eq(d.state.apps.length, 6, "a row for every app as before");
+                eq(d.state.groups.length, 2, "and the two groups");
+                eq(d.state.count.textContent, d.developerShown() ? "6 loaded" : "5 loaded", "the header counts the apps, not the titles");
+
+                const group = function (name) { return panel.querySelector(".ace-drawer-group[data-group=\"" + name + "\"]"); };
+
+                eq(group("zpack").querySelector(".ace-drawer-group-head > .ace-drawer-group-title").textContent, "ZED PACK");
+                eq(group("zpack").querySelector(".ace-drawer-group-head > .ace-drawer-group-count").textContent, "2");
+                eq(group("zpack").querySelector(".ace-drawer-group-head > .ace-drawer-group-mark").textContent, "-");
+                eq(names(group("zpack").querySelectorAll(".ace-drawer-group-body > .ace-drawer-app")), "p1 p2");
+                eq(names(group("apack").querySelectorAll(".ace-drawer-group-body > .ace-drawer-app")), "p3");
+                eq(group("zpack").getAttribute("data-folded"), "false");
+                eq(group("zpack").querySelector(".ace-drawer-group-body").style.display, "");
+
+                // a row under a title is the row it always was: its switch works
+                const was = d.isVisible("p1");
+
+                group("zpack").querySelector("[data-drawer-app=\"p1\"] .ace-drawer-row").click();
+                eq(d.isVisible("p1"), !was, "a click on the row flips the app");
+                eq(group("zpack").querySelector("[data-drawer-app=\"p1\"]").getAttribute("data-on"), String(!was));
+                d.setVisible("p1", was);
+
+                // the title folds its rows away: only the list changes
+                group("zpack").querySelector(".ace-drawer-group-head").click();
+                eq(group("zpack").getAttribute("data-folded"), "true");
+                eq(group("zpack").querySelector(".ace-drawer-group-body").style.display, "none");
+                eq(group("zpack").querySelector(".ace-drawer-group-mark").textContent, "+");
+                eq(group("apack").getAttribute("data-folded"), "false", "the other pack is as it was");
+                eq(d.isVisible("p1"), was, "the apps are as they were");
+                eq(JSON.stringify(P.readLocal(d.FOLD_STORE_KEY)), "{\"zpack\":true}");
+
+                // and stays folded when the drawer is built again (the HUD coming back from a pause)
+                panel = d.build(list);
+                eq(d.state.groups.length, 2, "built again, not added to");
+                eq(group("zpack").getAttribute("data-folded"), "true");
+                eq(group("zpack").querySelector(".ace-drawer-group-body").style.display, "none");
+                group("zpack").querySelector(".ace-drawer-group-head").click();
+                eq(group("zpack").getAttribute("data-folded"), "false");
+                eq(group("zpack").querySelector(".ace-drawer-group-body").style.display, "");
+                eq(JSON.stringify(P.readLocal(d.FOLD_STORE_KEY)), "{}");
+                eq(d.setFolded("apack", true), true); eq(group("apack").getAttribute("data-folded"), "true");
+                eq(d.setFolded("apack", false), false);
+
+                // what is stored is not trusted: only names stored as true fold, and a name every object has folds nothing
+                P.writeLocal(d.FOLD_STORE_KEY, "zpack"); panel = d.build(list);
+                eq(group("zpack").getAttribute("data-folded"), "false");
+                group("zpack").querySelector(".ace-drawer-group-head").click();
+                eq(group("zpack").getAttribute("data-folded"), "true", "and folding works all the same");
+                eq(JSON.stringify(P.readLocal(d.FOLD_STORE_KEY)), "{\"zpack\":true}");
+                P.writeLocal(d.FOLD_STORE_KEY, ["zpack"]); panel = d.build(list);
+                eq(group("zpack").getAttribute("data-folded"), "false");
+                P.writeLocal(d.FOLD_STORE_KEY, { zpack: 1, apack: true }); panel = d.build(list);
+                eq(group("zpack").getAttribute("data-folded"), "false"); eq(group("apack").getAttribute("data-folded"), "true");
+                d.setFolded("apack", false);
+                eq(JSON.stringify(P.readLocal(d.FOLD_STORE_KEY)), "{}", "and what was not understood is not written back");
+                P.writeLocal(d.FOLD_STORE_KEY, null);
+
+                // a pack's title follows the player's Opacity, as the header does, also after the pointer leaves it
+                const head = group("zpack").querySelector(".ace-drawer-group-head");
+
+                eq(head.style.background, d.state.header.style.background);
+                ACEUIAppLoader.settings.set(d.DRAWER_APP, "opacity", 0.5);
+                eq(head.style.background, d.state.header.style.background, "repainted with the look");
+                ok(head.style.background.indexOf("0.5") > 0, head.style.background);
+                head.dispatchEvent(new MouseEvent("mouseenter")); head.dispatchEvent(new MouseEvent("mouseleave"));
+                eq(head.style.background, d.state.header.style.background);
+                d.resetSettings();
+
+                // an app or a pack named like something every object has
+                packs.push({ name: "constructor", title: "Odd Pack", apps: [], listed: ["valueOf"] });
+                panel = d.build(list.concat([{ name: "toString", info: { title: "To String" }, status: "loaded" }, { name: "valueOf", info: { title: "Value Of" }, status: "loaded" }]));
+                ok(panel.querySelector(".ace-drawer-list > [data-drawer-app=\"toString\"]"), "an app of no pack has its row");
+                eq(group("constructor").getAttribute("data-folded"), "false");
+                eq(d.setFolded("constructor", true), true); eq(d.setFolded("constructor", false), false);
+                packs.pop();
+                panel = d.build(list);
+
+                // the tab that lists them names each group too
+                const grouped = ACEUIAppLoader.uiapps.grouped([list[0], list[1]], packs);
+
+                eq(grouped.map(function (g) { return g.name + "/" + g.title; }).join(" "), "/ zpack/Zed Pack");
+            } finally {
+                packs.splice(0, packs.length);
+                had.forEach(function (pack) { packs.push(pack); });
+                P.writeLocal(d.FOLD_STORE_KEY, null);
+                d.build([list[1], list[5]]);
+            }
+        });
+
         t("drawer (second review 2026-09-24): the hotkey puts a pinned drawer away and unpins it, so the next pointer move does not bring it back", function () {
             const d = ACEUIAppLoader.drawer, S = ACEUIAppLoader.settings, A = d.DRAWER_APP;
             const m = d.metrics();

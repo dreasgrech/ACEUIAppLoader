@@ -325,3 +325,24 @@ body.hide-hud .ace-capabilities {
 #cp-takeover .cp-take-item.cp-take-focused {
     background-color: #7a0000;
 }
+
+/* The "stylesheet rule over an inline style" row: each part is 10px wide inline, and a rule here asks for another width. */
+.cp-rule-important {
+    width: 20px !important;
+}
+
+.cp-rule-attr[data-on="true"] {
+    width: 30px !important;
+}
+
+.cp-rule-attr[data-on="false"] {
+    width: 35px !important;
+}
+
+.cp-rule-probe > .cp-rule-child {
+    width: 40px !important;
+}
+
+.cp-rule-plain {
+    width: 50px;
+}

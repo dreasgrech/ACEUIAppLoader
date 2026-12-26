@@ -1557,6 +1557,282 @@ const CapabilitiesProbe = (function () {
     };
 
     /**
+     * The game's own HUD widgets, as something a script could switch (the app drawer listing them
+     * beside the apps, 2026-12-25). Read from the game's script (0.10.2): the ten widgets its
+     * Settings offers a switch for each have an element with a fixed id on the HUD, a `visible`
+     * property that puts the class `hidden` on it, `storeSettings()` that writes its record into
+     * the HUD's layout, and for the track map a `loadFromStorage()` that reads its three states.
+     * This says what of that is there on this HUD. A read only.
+     */
+    const GAME_WIDGETS = [
+        { id: "damage", label: "lblHudDamageWidget" }, { id: "delta", label: "lblHudDelta" }, { id: "laptime", label: "lblHudLaptime" },
+        { id: "radar", label: "lblHudRadar" }, { id: "sessionbanner", label: "lblHudSessionBanner" }, { id: "speedoradial", label: "lblHudSpeedometer" },
+        { id: "trackmap", label: "lblHudTrackMap" }, { id: "minimap", label: "lblHudMiniMap" }, { id: "tyres", label: "lblHudTyresWidget" },
+        { id: "chat", label: "lblHudChatWidget" }
+    ];
+    const GAME_WIDGET_STORE_PREFIX = "hud_";
+    const GAME_WIDGET_HIDDEN = "hidden";
+
+    /** The game's HUD element and its layout record, or nulls. */
+    const gameHud = function () {
+        const hud = window.HUD;
+        const data = hud && hud.StoredData;
+        const layout = data && data.layouts ? data.layouts[hud.currentLayout] : null;
+
+        return { hud: hud || null, elements: layout && layout.elements ? layout.elements : null };
+    };
+
+    const gameWidgetsCheck = function () {
+        const found = gameHud();
+
+        if (!found.hud) { return { status: NO, detail: "no HUD on " + ACEUIAppLoader.page + " (window.HUD is not there)" }; }
+
+        const bridge = window.engine;
+        const said = [];
+        let whole = 0;
+
+        GAME_WIDGETS.forEach(function (widget) {
+            const node = document.getElementById(widget.id);
+            const record = found.elements ? found.elements[GAME_WIDGET_STORE_PREFIX + widget.id] : null;
+
+            // not there now is not "never": the game makes some only at times (chat in multiplayer, the free roam
+            // timer during an activity), and the radar takes itself off the page when it starts switched off
+            if (!node) {
+                said.push(widget.id + ": not there now, record " + (record && record.settings ? "visible " + String(record.settings.visible) : "none"));
+
+                return;
+            }
+
+            const settings = node.settings;
+            let name = "";
+
+            try { name = bridge && typeof bridge.translate === "function" ? String(bridge.translate(widget.label)) : ""; } catch (e) { name = ""; }
+
+            if (typeof node.visible === "boolean" && typeof node.storeSettings === "function") { whole += 1; }
+
+            said.push(widget.id + ": <" + String(node.tagName).toLowerCase() + "> \"" + name + "\", visible " + String(node.visible)
+                + (settings && settings.mode ? ", mode " + String(settings.mode) : "")
+                + ", class hidden " + (node.classList.contains(GAME_WIDGET_HIDDEN) ? "on" : "off")
+                + ", storeSettings " + typeof node.storeSettings
+                + (typeof node.loadFromStorage === "function" ? ", loadFromStorage function" : "")
+                + ", record " + (record ? (record.settings ? "visible " + String(record.settings.visible) + (record.settings.mode ? " mode " + String(record.settings.mode) : "") : "without settings") : "none"));
+        });
+
+        return { status: whole > 0 ? (whole === said.filter(function (line) { return line.indexOf(": not there now") < 0; }).length ? YES : PARTIAL) : NO,
+            detail: "storage " + String(found.hud.storageKey) + ", layout " + String(found.hud.currentLayout) + ", elementModified " + typeof found.hud.elementModified
+                + "; " + said.join("; ") };
+    };
+
+    /**
+     * One of the game's widgets switched off and on again by its own `visible` property: whether
+     * the property takes, the class follows, and the engine then draws it hidden. What is drawn is
+     * read a moment after each switch, not at once: a read does not make this engine lay the page
+     * out again (in game, 2026-12-26: read in the same moment, a widget just hidden still read as
+     * drawn). So the widget is hidden, or shown, for GAME_WIDGET_SETTLE_MS. Nothing is stored:
+     * `storeSettings` is not called, and the widget is left as it was found.
+     */
+    const GAME_WIDGET_SETTLE_MS = 150;
+    const gameWidgetSwitch = { busy: false };
+
+    const gameWidgetSwitchProbe = function (setResult) {
+        let node = null;
+
+        // a widget whose own property throws when read is said, not left to stop the rows after this one
+        try {
+            node = GAME_WIDGETS.map(function (widget) { return document.getElementById(widget.id); })
+                .filter(function (found) { return found && typeof found.visible === "boolean" && typeof found.loadFromStorage !== "function"; })[0];
+        } catch (e) {
+            setResult(NO, "looking for a widget threw: " + (e && e.message || e));
+
+            return;
+        }
+
+        if (!node) { setResult(NO, "no game widget with a visible property on " + ACEUIAppLoader.page); return; }
+
+        if (gameWidgetSwitch.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        const was = node.visible;
+        const look = function () {
+            let drawn = "?";
+
+            try { drawn = window.getComputedStyle(node).visibility; } catch (e) { drawn = "unreadable"; }
+
+            return "visible " + String(node.visible) + ", class hidden " + (node.classList.contains(GAME_WIDGET_HIDDEN) ? "on" : "off") + ", drawn " + drawn;
+        };
+        const before = look();
+
+        // whatever happens on the way, the widget ends as it was found and the row is free again
+        const end = function (status, detail) {
+            try { node.visible = was; } catch (e) { detail += "; putting it back threw: " + (e && e.message || e); }
+
+            gameWidgetSwitch.busy = false;
+            setResult(status, detail + "; left with visible " + String(node.visible));
+        };
+        const step = function (what, fn) {
+            return function () {
+                try { fn(); } catch (e) { end(NO, String(node.id) + ": " + what + " threw: " + (e && e.message || e)); }
+            };
+        };
+
+        gameWidgetSwitch.busy = true;
+        step("switching it off", function () {
+            node.visible = false;
+            window.setTimeout(step("switching it on", function () {
+                const off = look();
+
+                node.visible = true;
+                window.setTimeout(step("reading it", function () {
+                    const on = look();
+                    const took = off.indexOf("visible false, class hidden on") === 0 && on.indexOf("visible true, class hidden off") === 0;
+                    const drawn = off.indexOf("drawn hidden") > 0 && on.indexOf("drawn visible") > 0;
+
+                    end(took ? (drawn ? YES : PARTIAL) : NO,
+                        String(node.id) + ": was " + before + "; off for " + GAME_WIDGET_SETTLE_MS + " ms: " + off + "; on for " + GAME_WIDGET_SETTLE_MS + " ms: " + on);
+                }), GAME_WIDGET_SETTLE_MS);
+            }), GAME_WIDGET_SETTLE_MS);
+        })();
+    };
+
+    /**
+     * Whether a stylesheet can restyle something drawn with inline styles, as the app drawer is
+     * (its parts have names for exactly that, 2026-12-26). Five parts, each 10px wide inline, and
+     * a rule of this app's stylesheet asking for another width: with `!important` on a class, on
+     * a class and an attribute, on a child of a parent, without `!important` (the inline value
+     * should hold), and the attribute changed afterwards (the rule for its new value should then
+     * apply). Read a moment after each step: a read does not make this engine lay out again.
+     */
+    const RULE_SETTLE_MS = 150;
+    const RULE_INLINE_PX = 10;
+    const RULE_PARTS = [
+        { key: "important", cls: "cp-rule-important", says: "!important on a class", want: 20 },
+        { key: "attr", cls: "cp-rule-attr", on: "true", says: "!important on a class and an attribute", want: 30 },
+        { key: "child", cls: "cp-rule-child", says: "!important on a child of its parent", want: 40 },
+        { key: "plain", cls: "cp-rule-plain", says: "no !important", want: RULE_INLINE_PX }
+    ];
+    const RULE_CHANGED_PX = 35;
+    const ruleProbe = { busy: false };
+
+    const ruleOverInlineProbe = function (setResult) {
+        if (ruleProbe.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        const box = document.createElement("div");
+        const nodes = {};
+        const width = function (node) {
+            let computed = NaN;
+
+            try { computed = parseFloat(window.getComputedStyle(node).width); } catch (e) { computed = NaN; }
+
+            return isFinite(computed) ? Math.round(computed) : node.offsetWidth;
+        };
+        const end = function (status, detail) {
+            if (box.parentNode) { box.parentNode.removeChild(box); }
+
+            ruleProbe.busy = false;
+            setResult(status, detail);
+        };
+        const step = function (fn) {
+            return function () {
+                try { fn(); } catch (e) { end(NO, "threw: " + (e && e.message || e)); }
+            };
+        };
+
+        // off the screen's flow and not seen: only its parts' widths are read
+        box.className = "cp-rule-probe";
+        box.style.position = "absolute";
+        box.style.visibility = "hidden";
+        box.style.width = "100px";
+        RULE_PARTS.forEach(function (part) {
+            const node = document.createElement("div");
+
+            node.className = part.cls;
+            node.style.width = RULE_INLINE_PX + "px";
+            node.style.height = "1px";
+
+            if (part.on) { node.setAttribute("data-on", part.on); }
+
+            nodes[part.key] = node;
+            box.appendChild(node);
+        });
+        document.body.appendChild(box);
+        ruleProbe.busy = true;
+        window.setTimeout(step(function () {
+            const said = [];
+            let right = 0;
+
+            RULE_PARTS.forEach(function (part) {
+                const got = width(nodes[part.key]);
+
+                if (got === part.want) { right += 1; }
+
+                said.push(part.says + ": " + got + "px (a browser gives " + part.want + ")");
+            });
+            nodes.attr.setAttribute("data-on", "false");
+            window.setTimeout(step(function () {
+                const got = width(nodes.attr);
+
+                if (got === RULE_CHANGED_PX) { right += 1; }
+
+                said.push("the attribute changed afterwards: " + got + "px (a browser gives " + RULE_CHANGED_PX + ")");
+                end(right === RULE_PARTS.length + 1 ? YES : (right > 0 ? PARTIAL : NO), "each part is " + RULE_INLINE_PX + "px wide inline; " + said.join("; "));
+            }), RULE_SETTLE_MS);
+        }), RULE_SETTLE_MS);
+    };
+
+    /**
+     * FLIP_KEY, in the car: the game's speedometer switched the other way AND stored, the way its
+     * own Settings stores a widget (`{ mode, visible }` in the widget's record of the HUD's layout).
+     * Asked for by hand only, because it changes what the player set: it is there to see, in one
+     * session, whether such a switch holds through a pause and whether the game's Settings then
+     * shows it. Pressing it again puts the widget back. Each HUD that starts logs what it found,
+     * so the log says what a pause did.
+     */
+    const FLIP_KEY = "Ctrl+Shift+G";
+    const FLIP_KEY_CODE = 71;
+    const FLIP_WIDGET = "speedoradial";
+    const FLIP_TAG = "[game widget] ";
+    const FLIP_ON = "optionOn";
+    const FLIP_OFF = "optionOff";
+
+    const flipSaid = function (node, record) {
+        return "visible " + String(node ? node.visible : "(no element)") + ", record "
+            + (record && record.settings ? "visible " + String(record.settings.visible) + ", mode " + String(record.settings.mode) : "none")
+            + (node && record ? ", the record's settings " + (record.settings === node.settings ? "are" : "are not") + " the widget's own object" : "");
+    };
+
+    const flipGameWidget = function () {
+        const found = gameHud();
+        const node = document.getElementById(FLIP_WIDGET);
+        const key = GAME_WIDGET_STORE_PREFIX + FLIP_WIDGET;
+
+        if (!found.hud || !found.elements || !node || !node.settings || typeof node.storeSettings !== "function") {
+            log(FLIP_TAG + FLIP_KEY + ": nothing to switch on " + ACEUIAppLoader.page + " (no HUD, or no " + FLIP_WIDGET + " there)");
+
+            return false;
+        }
+
+        const before = flipSaid(node, found.elements[key]);
+        const on = node.visible === false;
+
+        node.settings.mode = on ? FLIP_ON : FLIP_OFF;
+        node.visible = on;
+        node.storeSettings();
+        log(FLIP_TAG + FLIP_KEY + ": " + FLIP_WIDGET + " switched " + (on ? "on" : "off") + " and stored in " + String(found.hud.storageKey)
+            + "; before: " + before + "; after: " + flipSaid(node, gameHud().elements[key]) + ". " + FLIP_KEY + " again puts it back");
+
+        return true;
+    };
+
+    /** What this HUD started with for the widget FLIP_KEY switches: one line a HUD, so a pause can be read from the log. */
+    const logFlipWidget = function () {
+        const found = gameHud();
+
+        if (!found.hud) { return; }
+
+        log(FLIP_TAG + "this HUD (" + String(found.hud.storageKey) + ") has " + FLIP_WIDGET + ": "
+            + flipSaid(document.getElementById(FLIP_WIDGET), found.elements ? found.elements[GAME_WIDGET_STORE_PREFIX + FLIP_WIDGET] : null));
+    };
+
+    /**
      * What the game's dialog offers a script, and whether it is in use at this moment. There is
      * one per page, and the game uses it for its loading screens and its own messages, so an app
      * may only open it while it is free. A read only: nothing is opened.
@@ -1911,6 +2187,8 @@ const CapabilitiesProbe = (function () {
         if (scriptErrors.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
 
         scriptErrors.busy = true;
+        // said first: the engine writes both errors to the game's log and the Dev Console shows them in red
+        log(SCRIPT_ERROR_TAG + "the two errors that follow are this row's own, made on purpose: a script declaring a name twice, and a script that throws");
         window.addEventListener("error", listener);
 
         const runsBefore = Number(window[RUNS_KEY]) || 0;
@@ -2702,6 +2980,9 @@ const CapabilitiesProbe = (function () {
             f("stock notifications on this page", onThisPage("ks-notificationpanel", "the game's notification panel")),
             f("stock dialog: what it offers", dialogCheck),
             f("stock notifications: what the panel offers", notificationPanelCheck),
+            f("game HUD widgets", gameWidgetsCheck),
+            active("stylesheet rule over an inline style", "five parts with an inline width and a rule asking for another, read a moment apart...", ruleOverInlineProbe),
+            active("game HUD widget switched off and on", "one of the game's widgets hidden and shown again, for a moment each...", gameWidgetSwitchProbe),
             f("action listener order", listenerOrderCheck),
             active("navigation section of its own", "three hidden elements in a section of the probe's own, moved between from code...", navigationProbe),
             f("engine.on handle", listenerHandleCheck),
@@ -3711,7 +3992,10 @@ const CapabilitiesProbe = (function () {
             const check = CHECKS[i];
 
             if (check.probe) {
-                check.probe(function (status, detail) {
+                let answered = false;
+                const answer = function (status, detail) {
+                    answered = true;
+
                     if (state.run !== generation) { return; }
 
                     setRow(row, status, detail);
@@ -3723,7 +4007,14 @@ const CapabilitiesProbe = (function () {
                     state.pending -= 1;
 
                     if (state.pending === 0) { logSummary(state, true); }
-                });
+                };
+
+                // a row that throws as it starts is said as that row's answer: the rows after it still run
+                try {
+                    check.probe(answer);
+                } catch (e) {
+                    if (!answered) { answer(NO, "the row threw as it started: " + (e && e.message || e)); }
+                }
             }
         });
     };
@@ -4355,6 +4646,13 @@ const CapabilitiesProbe = (function () {
                 return;
             }
 
+            // once a press: held down, the key repeats, and this one writes the player's HUD layout
+            if (e.keyCode === FLIP_KEY_CODE || String(e.key).toLowerCase() === "g") {
+                if (!e.repeat) { ACEUIAppLoader.safely("[capabilities] game widget", flipGameWidget); }
+
+                return;
+            }
+
             if (String(e.key).toLowerCase() === "k" || e.keyCode === SILENCE_KEY_CODE) { startSilence(); return; }
 
             if (String(e.key).toLowerCase() === "j" || e.keyCode === TAKE_KEY_CODE) {
@@ -4391,6 +4689,11 @@ const CapabilitiesProbe = (function () {
         watchPointer(state.bag);
         watchActions(state);
         watchSilence(state.bag);
+        // what this HUD started with for the widget FLIP_KEY switches, once its widgets are there
+        state.flipTimer = window.setTimeout(function () {
+            state.flipTimer = 0;
+            ACEUIAppLoader.safely("[capabilities] game widget", logFlipWidget);
+        }, PAGE_LOOK_MS);
         buildPointerFixture();
         state.bag.on(root, "click", function (e) { onClick(state, e); });
         state.bag.on(state.search, "input", function () { onSearchChange(state); });
@@ -4428,6 +4731,8 @@ const CapabilitiesProbe = (function () {
 
         ACEUIAppLoader.shared.unregister(me.name);
         state.ui.stop();
+
+        if (state.flipTimer) { window.clearTimeout(state.flipTimer); state.flipTimer = 0; }
 
         if (state.unsubscribe) {
             state.unsubscribe();
@@ -4474,6 +4779,14 @@ const CapabilitiesProbe = (function () {
         requestProbe: requestProbe,
         listenerClearProbe: listenerClearProbe,
         scriptErrorProbe: scriptErrorProbe,
+        gameWidgetSwitchProbe: gameWidgetSwitchProbe,
+        flipGameWidget: flipGameWidget,
+        ruleOverInlineProbe: ruleOverInlineProbe,
+        ruleProbe: ruleProbe,
+        logFlipWidget: logFlipWidget,
+        FLIP_KEY: FLIP_KEY,
+        gameWidgetSwitch: gameWidgetSwitch,
+        GAME_WIDGET_SETTLE_MS: GAME_WIDGET_SETTLE_MS,
         scriptErrors: scriptErrors,
         SCRIPT_ERROR_SETTLE_MS: SCRIPT_ERROR_SETTLE_MS,
         RUNS_KEY: RUNS_KEY,

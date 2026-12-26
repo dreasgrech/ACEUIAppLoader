@@ -5,6 +5,9 @@
 - `nav.section`: `takeOver: true` keeps the game from acting on any menu control while the app's screen shows; Back and Menu still reach the game unless the app takes them. New `onAction`, `takenOver()`, `nav.takingOver()`.
 - `app.json`: optional `author` (also in a pack's file, for its apps). The loader remembers who each name belonged to and tells the player once, with a notification and on the UI APPS tab, when a different author's app arrives under it. New `ACEUIAppLoader.names`.
 - UI APPS tab: a pack's apps stand together under the pack's title.
+- App drawer: a pack's apps are listed under the pack's title, which folds them away; the apps of no pack stay where they were.
+- App drawer: every part has a class name and says its state in attributes (`drawer.PART`, `drawer.ATTR`); its look is unchanged.
+- Capabilities Probe: a row for whether a stylesheet rule wins over an inline style, and Ctrl+Shift+G to switch the game's speedometer off and on as its Settings does.
 - `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
 - Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
 - An app whose script the game refuses whole, such as one declaring a name another app already declared, now says so: "did not start" on its row, with the cause. Before, it counted as loaded and showed nothing.
@@ -20,6 +23,7 @@
 - The release zip names, the package's path inside them and two log lines are now pinned by tests, for tools that install the loader.
 - Capabilities Probe: on the game's menu pages it logs what each page is made of and offers.
 - Capabilities Probe: a row for what the page is told when a script is refused or throws.
+- Capabilities Probe: two rows for the game's own HUD widgets: what is there to switch, and one switched off and on.
 - Capabilities Probe: Ctrl+Shift+1 to 5 on the main menu open the game's pages nothing else opens; Ctrl+Shift+B comes back.
 - Capabilities Probe 0.8.0: Ctrl+Shift+K switches the game's menu handling off for 12 seconds and logs what it heard.
 

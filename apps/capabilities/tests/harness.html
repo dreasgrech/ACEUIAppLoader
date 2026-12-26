@@ -955,6 +955,191 @@
         return made;
     };
 
+    t("the game's own HUD widgets: what is there to switch, and one switched off and on with nothing stored", function () {
+        const C = CapabilitiesProbe;
+        const hadHud = window.HUD, hadEngine = window.engine;
+        const made = [];
+        let stored = 0;
+        // a widget as the game's script makes one (KsHTMLHudElement, 0.10.2): `visible` puts the class on, storeSettings writes the record
+        const widget = function (id, tag, extra) {
+            const node = document.createElement(tag);
+
+            node.id = id;
+            node.settings = { align: "top", visible: true, mode: null };
+            Object.defineProperty(node, "visible", {
+                configurable: true,
+                get: function () { return node.settings.visible; },
+                set: function (value) { node.settings.visible = value; node.classList.toggle("hidden", value === false); }
+            });
+            node.storeSettings = function () { stored += 1; };
+            Object.keys(extra || {}).forEach(function (key) { node[key] = extra[key]; });
+            document.body.appendChild(node);
+            made.push(node);
+
+            return node;
+        };
+        const style = document.createElement("style");
+
+        style.textContent = ".hidden { visibility: hidden !important; }";
+        document.head.appendChild(style);
+
+        try {
+            window.HUD = undefined;
+            eq(check("game HUD widgets").status, "no");
+            ok(check("game HUD widgets").detail.indexOf("window.HUD is not there") > 0);
+            eq(settle(C.gameWidgetSwitchProbe)[0].status, "no");
+
+            window.engine = { translate: function (id) { return id === "lblHudTyresWidget" ? "Tyres Widget" : id; } };
+            window.HUD = { storageKey: "hudlayout", currentLayout: "default", elementModified: function () {},
+                StoredData: { layouts: { default: { elements: { hud_tyres: { settings: { visible: false } }, hud_trackmap: { settings: { visible: true, mode: "optionZoomed" } }, hud_radar: {} } } } } };
+            const map = widget("trackmap", "ks-hudtrackmap", { loadFromStorage: function () {} });
+            const tyres = widget("tyres", "ks-hudtyres");
+
+            map.settings.mode = "optionZoomed";
+            tyres.visible = false;
+            widget("radar", "ks-hudradar");
+
+            let said = check("game HUD widgets");
+
+            eq(said.status, "yes", said.detail);
+            ok(said.detail.indexOf("storage hudlayout, layout default, elementModified function; ") === 0, said.detail);
+            ok(said.detail.indexOf("damage: not there now, record none") > 0, "a widget that is not there at this moment");
+            window.HUD.StoredData.layouts.default.elements.hud_chat = { settings: { visible: false } };
+            ok(check("game HUD widgets").detail.indexOf("chat: not there now, record visible false") > 0, "with what its record says");
+            delete window.HUD.StoredData.layouts.default.elements.hud_chat;
+            ok(said.detail.indexOf("tyres: <ks-hudtyres> \"Tyres Widget\", visible false, class hidden on, storeSettings function, record visible false") > 0, said.detail);
+            ok(said.detail.indexOf("trackmap: <ks-hudtrackmap> \"lblHudTrackMap\", visible true, mode optionZoomed, class hidden off, storeSettings function, loadFromStorage function, record visible true mode optionZoomed") > 0, said.detail);
+            ok(said.detail.indexOf("radar: <ks-hudradar> \"lblHudRadar\", visible true, class hidden off, storeSettings function, record without settings") > 0, said.detail);
+
+            // switched off and on, a moment each: the first widget in the game's order that is not the map; left as it was found, nothing stored
+            const play = function () {
+                const said = settle(C.gameWidgetSwitchProbe);
+
+                eq(said.length, 0, "nothing said before the waits"); eq(C.gameWidgetSwitch.busy, true);
+                eq(captured[0].ms, C.GAME_WIDGET_SETTLE_MS);
+                capturing(function () { captured.splice(0)[0].fn(); });
+                eq(said.length, 0);
+                capturing(function () { captured.splice(0)[0].fn(); });
+                eq(C.gameWidgetSwitch.busy, false);
+
+                return said[0];
+            };
+
+            said = play();
+            eq(said.status, "yes", said.detail);
+            eq(said.detail, "radar: was visible true, class hidden off, drawn visible; off for 150 ms: visible false, class hidden on, drawn hidden; on for 150 ms: visible true, class hidden off, drawn visible; left with visible true");
+            document.getElementById("radar").remove();
+            said = play();
+            eq(said.detail, "tyres: was visible false, class hidden on, drawn hidden; off for 150 ms: visible false, class hidden on, drawn hidden; on for 150 ms: visible true, class hidden off, drawn visible; left with visible false");
+            eq(tyres.visible, false, "one that was off is left off, as it was found"); eq(stored, 0, "nothing stored");
+
+            // an engine that does not draw the class: the property took, what is drawn did not follow
+            style.textContent = "";
+            said = play();
+            eq(said.status, "partial", said.detail);
+            style.textContent = ".hidden { visibility: hidden !important; }";
+
+            // a widget that throws on the way: said, the widget put back, the row free again
+            const hadSet = Object.getOwnPropertyDescriptor(tyres, "visible");
+            let sets = 0;
+
+            Object.defineProperty(tyres, "visible", { configurable: true, get: hadSet.get, set: function (value) { sets += 1; if (sets === 2) { throw new Error("no"); } hadSet.set(value); } });
+            said = settle(C.gameWidgetSwitchProbe);
+            capturing(function () { captured.splice(0)[0].fn(); });
+            eq(said.length, 1); eq(said[0].status, "no");
+            eq(said[0].detail, "tyres: switching it on threw: no; left with visible false");
+            eq(C.gameWidgetSwitch.busy, false); eq(captured.length, 0, "no timer left");
+            Object.defineProperty(tyres, "visible", hadSet);
+
+            // FLIP_KEY: switched the other way and stored as the game's Settings stores it; again puts it back
+            const speedo = widget("speedoradial", "ks-hudspeedo-radial");
+            const elements = window.HUD.StoredData.layouts.default.elements;
+            const flipLines = function () { return window.__log.filter(function (line) { return line.indexOf("[game widget] ") >= 0; }); };
+
+            speedo.storeSettings = function () { stored += 1; elements.hud_speedoradial = { x: 1, y: 2, settings: speedo.settings }; };
+            eq(C.flipGameWidget(), true);
+            eq(speedo.visible, false); eq(speedo.settings.mode, "optionOff"); eq(stored, 1);
+            eq(elements.hud_speedoradial.settings.visible, false);
+            ok(flipLines().pop().indexOf("Ctrl+Shift+G: speedoradial switched off and stored in hudlayout; before: visible true, record none; after: visible false, record visible false, mode optionOff, the record's settings are the widget's own object. Ctrl+Shift+G again puts it back") > 0, flipLines().pop());
+            eq(C.flipGameWidget(), true);
+            eq(speedo.visible, true); eq(speedo.settings.mode, "optionOn"); eq(elements.hud_speedoradial.settings.visible, true);
+            C.logFlipWidget();
+            ok(flipLines().pop().indexOf("this HUD (hudlayout) has speedoradial: visible true, record visible true, mode optionOn, the record's settings are the widget's own object") > 0, flipLines().pop());
+            elements.hud_speedoradial = { settings: { visible: true, mode: "optionOn" } };
+            C.logFlipWidget();
+            ok(flipLines().pop().indexOf("are not the widget's own object") > 0);
+            speedo.remove();
+            eq(C.flipGameWidget(), false, "nothing to switch");
+            ok(flipLines().pop().indexOf("nothing to switch on ") > 0);
+            delete elements.hud_speedoradial;
+            stored = 0;
+
+            // one at a time
+            C.gameWidgetSwitch.busy = true;
+            eq(settle(C.gameWidgetSwitchProbe)[0].status, "warn");
+            C.gameWidgetSwitch.busy = false;
+
+            // a widget whose property does not take: no
+            const dead = widget("damage", "ks-huddamage");
+
+            Object.defineProperty(dead, "visible", { get: function () { return true; }, set: function () {} });
+            tyres.remove();
+            said = play();
+            eq(said.status, "no", said.detail);
+
+            // a widget without the property at all is said as partial in the list
+            const plain = document.createElement("ks-hudchat");
+
+            plain.id = "chat"; document.body.appendChild(plain); made.push(plain);
+            eq(check("game HUD widgets").status, "partial");
+        } finally {
+            made.forEach(function (node) { node.remove(); });
+            style.remove();
+            C.gameWidgetSwitch.busy = false;
+            window.HUD = hadHud; window.engine = hadEngine;
+        }
+    });
+
+    t("a stylesheet rule over an inline style: with !important it wins, on a class, an attribute and a child; without it the inline value holds", function () {
+        const C = CapabilitiesProbe;
+        const play = function (between) {
+            const said = settle(C.ruleOverInlineProbe);
+
+            eq(said.length, 0); eq(C.ruleProbe.busy, true);
+            eq(document.querySelectorAll(".cp-rule-probe").length, 1, "its parts are on the page while it waits");
+            if (between) { between(); }
+            capturing(function () { captured.splice(0)[0].fn(); });
+            eq(said.length, 0);
+            capturing(function () { captured.splice(0)[0].fn(); });
+            eq(C.ruleProbe.busy, false);
+            eq(document.querySelectorAll(".cp-rule-probe").length, 0, "and gone afterwards");
+
+            return said[0];
+        };
+        // a whole run of the battery earlier on this page may have left the real row waiting for its own timers
+        C.ruleProbe.busy = false;
+        Array.prototype.forEach.call(document.querySelectorAll(".cp-rule-probe"), function (node) { node.remove(); });
+
+        let said = play();
+
+        eq(said.status, "yes", said.detail);
+        eq(said.detail, "each part is 10px wide inline; !important on a class: 20px (a browser gives 20); !important on a class and an attribute: 30px (a browser gives 30); "
+            + "!important on a child of its parent: 40px (a browser gives 40); no !important: 10px (a browser gives 10); the attribute changed afterwards: 35px (a browser gives 35)");
+
+        // an engine where the rules do not win: every part keeps its inline width
+        said = play(function () {
+            Array.prototype.forEach.call(document.querySelectorAll(".cp-rule-probe > div"), function (node) { node.style.setProperty("width", "10px", "important"); });
+        });
+        eq(said.status, "partial", said.detail);
+        ok(said.detail.indexOf("!important on a class: 10px (a browser gives 20)") > 0, said.detail);
+        ok(said.detail.indexOf("the attribute changed afterwards: 10px (a browser gives 35)") > 0, said.detail);
+
+        // one at a time
+        C.ruleProbe.busy = true;
+        eq(settle(C.ruleOverInlineProbe)[0].status, "warn");
+        C.ruleProbe.busy = false;
+    });
+
     t("a script that stops with an error: what the page is told of a script that is refused and of one that throws, with an engine that says and one that does not", function () {
         const C = CapabilitiesProbe;
         const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] script errors: ") === 0; }); };
@@ -1014,7 +1199,8 @@
             eq(said.status, "yes");
             ok(said.detail.indexOf("a name declared twice: the second script did not run, its load event came, the page was told once: \"Identifier 'CapabilitiesProbe' has already been declared\" (SyntaxError) at ") === 0, said.detail);
             ok(said.detail.indexOf("capabilities.js:36 | a script that throws: ran up to the throw, the page was told once: \"Uncaught Error: capabilities probe: thrown by a script as it runs\" (Error) at coui://uiresources/hud.html:1") > 0, said.detail);
-            ok(lines()[from].indexOf(said.detail) > 0, "and the log has the same");
+            ok(lines()[from].indexOf("the two errors that follow are this row's own, made on purpose") > 0, "said beforehand, so nobody reads them as a fault");
+            ok(lines()[from + 1].indexOf(said.detail) > 0, "and the log has the same");
 
             // told, but not which file: a loader could not say which app
             said = play({ load: true, tellsOfTwice: true, tellsOfThrow: true, noFile: true });

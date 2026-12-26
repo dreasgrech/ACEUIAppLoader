@@ -120,5 +120,6 @@ The drawer is styled with inline styles.
 ## See also
 
 - [The app drawer](the-app-drawer.md)
+- [Names on the drawer's parts](names-on-the-drawers-parts.md)
 - [Apps on the racing and free roam HUDs](apps-on-the-racing-and-free-roam-huds.md)
 - [The app handle](../getting-started/the-app-handle.md)

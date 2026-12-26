@@ -11,6 +11,7 @@ Every app shows up in the app drawer: a panel that lives off one edge of the scr
 - **An app that failed to load still gets a row**, saying why. It does not vanish silently.
 - **An OPTIONS button** on a row opens that app's options window.
 - **A DEVELOPER APPS switch** at the foot.
+- **A pack's apps under the pack's title**, from loader 0.31.0 (not released yet). A click on the title folds them away. The apps of no pack stay first.
 
 The drawer is part of the loader, not an app, because the loader is the only thing that knows what is installed.
 

@@ -837,6 +837,34 @@ document.addEventListener("DOMContentLoaded", function () {
         ok(got === null || Array.isArray(got), "an array of apps, or not yet");
     });
 
+    t("contract: the names on the drawer's parts, and the attributes that say their state", function () {
+        const d = A.drawer;
+        // spelled out: a stylesheet or a script of another author's is written against these words
+        eq(JSON.stringify(d.PART), JSON.stringify({
+            panel: "ace-drawer", header: "ace-drawer-header", title: "ace-drawer-title", count: "ace-drawer-count", button: "ace-drawer-button",
+            body: "ace-drawer-body", list: "ace-drawer-list", track: "ace-drawer-track", thumb: "ace-drawer-thumb",
+            app: "ace-drawer-app", row: "ace-drawer-row", box: "ace-drawer-box", label: "ace-drawer-label", gear: "ace-drawer-gear", status: "ace-drawer-status",
+            empty: "ace-drawer-empty", developer: "ace-drawer-developer",
+            group: "ace-drawer-group", groupHead: "ace-drawer-group-head", groupMark: "ace-drawer-group-mark", groupTitle: "ace-drawer-group-title",
+            groupCount: "ace-drawer-group-count", groupBody: "ace-drawer-group-body", edge: "ace-drawer-edge", zone: "ace-drawer-zone"
+        }));
+        eq(JSON.stringify(d.ATTR), JSON.stringify({
+            app: "data-drawer-app", on: "data-on", developer: "data-developer", status: "data-status", group: "data-group", folded: "data-folded",
+            open: "data-open", pinned: "data-pinned", side: "data-side"
+        }));
+        eq(typeof d.setFolded, "function");
+
+        const panel = d.build([{ name: "named", info: { title: "Named" }, status: "loaded" }]);
+        const row = panel.querySelector(".ace-drawer-app[data-drawer-app=\"named\"]");
+
+        ok(panel.classList.contains("ace-drawer"), "the panel");
+        ok(row, "an app is found by its name");
+        eq(row.getAttribute("data-on"), String(d.isVisible("named")));
+        eq(row.getAttribute("data-status"), "loaded");
+        eq(panel.getAttribute("data-open"), "false");
+        d.build([]);
+    });
+
     H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
 });
 </script>

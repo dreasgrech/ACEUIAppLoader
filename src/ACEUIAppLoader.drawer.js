@@ -295,6 +295,59 @@ ACEUIAppLoader.drawer = (function () {
      * check, so guessing one risks showing the wrong picture rather than none.
      */
     const OPTIONS_GLYPH = "OPTIONS";
+
+    /**
+     * A name on every part, for whoever restyles the drawer or looks into it (2026-12-26). The
+     * drawer draws itself with inline styles, as before; these style nothing. A stylesheet rule
+     * on one of them needs `!important` to win over the inline value. All carry the prefix: a
+     * bare name could meet a rule of the game's (`ks-hud .hidden` is one).
+     */
+    const PART = {
+        panel: "ace-drawer",
+        header: "ace-drawer-header",
+        title: "ace-drawer-title",
+        count: "ace-drawer-count",
+        button: "ace-drawer-button",
+        body: "ace-drawer-body",
+        list: "ace-drawer-list",
+        track: "ace-drawer-track",
+        thumb: "ace-drawer-thumb",
+        app: "ace-drawer-app",
+        row: "ace-drawer-row",
+        box: "ace-drawer-box",
+        label: "ace-drawer-label",
+        gear: "ace-drawer-gear",
+        status: "ace-drawer-status",
+        empty: "ace-drawer-empty",
+        developer: "ace-drawer-developer",
+        group: "ace-drawer-group",
+        groupHead: "ace-drawer-group-head",
+        groupMark: "ace-drawer-group-mark",
+        groupTitle: "ace-drawer-group-title",
+        groupCount: "ace-drawer-group-count",
+        groupBody: "ace-drawer-group-body",
+        edge: "ace-drawer-edge",
+        zone: "ace-drawer-zone"
+    };
+
+    /** What a part says of itself, as attributes: which app, whether it is on, and the drawer's own state on its panel. */
+    const ATTR = {
+        // not the loader's own `data-app`: that one marks an app's root, and the page is searched by it
+        app: "data-drawer-app",
+        on: "data-on",
+        developer: "data-developer",
+        status: "data-status",
+        group: "data-group",
+        folded: "data-folded",
+        open: "data-open",
+        pinned: "data-pinned",
+        side: "data-side"
+    };
+
+    /** A pack's apps are listed under the pack's title, and the title folds them away; which are folded, kept until the game closes. */
+    const FOLD_STORE_KEY = "acedrawer.folded";
+    const FOLD_OPEN_MARK = "-";
+    const FOLD_SHUT_MARK = "+";
     const PIN_TEXT = "PIN";
     const PINNED_TEXT = "PINNED";
     const EMPTY_TEXT = "no apps loaded on this page";
@@ -393,6 +446,8 @@ ACEUIAppLoader.drawer = (function () {
         dev: {},                // name -> is it a developer tool, from the rows we built
         developer: false,       // show the apps that call themselves developer tools
         devRow: null,           // { box, label }, the switch at the foot of the panel
+        groups: [],             // { name, title, holder, head, mark, count, body, apps }: the packs' sections of the list
+        folded: Object.create(null), // group name -> true, the ones folded away
         openers: {},            // name -> what to open when its OPTIONS button is clicked
         touched: false,         // the user flipped a switch: newer than anything on disk
         touchedNames: {},       // which app switches were flipped before the HUD store was adopted
@@ -530,6 +585,20 @@ ACEUIAppLoader.drawer = (function () {
     /** Set the text of an element we already have; `dom.make` covers the create-and-fill case. */
     const text = function (node, value) {
         node.textContent = value;
+
+        return node;
+    };
+
+    /** Give a part its name (PART); the node comes back. */
+    const named = function (node, part) {
+        node.classList.add(part);
+
+        return node;
+    };
+
+    /** Say something of a part as an attribute (ATTR); a boolean is written as "true" or "false". */
+    const mark = function (node, attr, value) {
+        if (node) { node.setAttribute(attr, String(value)); }
 
         return node;
     };
@@ -1210,6 +1279,7 @@ ACEUIAppLoader.drawer = (function () {
             borderColor: on ? THEME.on : THEME.inkOff
         });
         app.label.style.color = on ? THEME.ink : THEME.inkOff;
+        mark(app.holder, ATTR.on, on);
     };
 
     /**
@@ -1301,6 +1371,52 @@ ACEUIAppLoader.drawer = (function () {
     };
 
     /**
+     * What was stored of the folded groups, as a map with nothing inherited: only the names stored
+     * as `true`. Anything else that could be in the store (a text, a list, a number) gives none,
+     * and a pack named like something every object has ("constructor") is not folded by that.
+     */
+    const foldedOf = function (stored) {
+        const folded = Object.create(null);
+
+        // (a text or a list has keys too, its positions: none of them holds `true`)
+        if (stored) {
+            Object.keys(stored).forEach(function (name) {
+                if (stored[name] === true) { folded[name] = true; }
+            });
+        }
+
+        return folded;
+    };
+
+    /** A group as it stands: its rows there or folded away, and how many it lists. */
+    const paintGroup = function (group) {
+        const folded = state.folded[group.name] === true;
+
+        group.body.style.display = folded ? "none" : "";
+        text(group.mark, folded ? FOLD_SHUT_MARK : FOLD_OPEN_MARK);
+        text(group.count, String(group.apps.length));
+        mark(group.holder, ATTR.folded, folded);
+    };
+
+    /** Fold a group's rows away, or bring them back. Only the list changes: the apps run as they did. */
+    const setFolded = function (name, folded) {
+        // read again first: asked before the drawer is built, what is stored of the other packs is kept
+        if (!state.built) { state.folded = foldedOf(persist.readLocal(FOLD_STORE_KEY)); }
+
+        if (folded) { state.folded[name] = true; } else { delete state.folded[name]; }
+
+        persist.writeLocal(FOLD_STORE_KEY, state.folded);
+        state.groups.forEach(function (group) {
+            if (group.name === name) { paintGroup(group); }
+        });
+        // a row under the pointer may have gone with its group
+        pointAt(null);
+        scheduleSync();
+
+        return state.folded[name] === true;
+    };
+
+    /**
      * Put the list in step with the developer switch: which rows are there, and the count
      * in the header, which says what is listed rather than what is loaded -- a count that
      * disagreed with the rows under it would just look like a bug.
@@ -1309,6 +1425,7 @@ ACEUIAppLoader.drawer = (function () {
         state.apps.forEach(function (app) {
             app.holder.style.display = !app.developer || state.developer ? "" : "none";
         });
+        state.groups.forEach(paintGroup);
 
         if (state.count) { text(state.count, listedApps().length + " loaded"); }
 
@@ -1318,6 +1435,7 @@ ACEUIAppLoader.drawer = (function () {
                 borderColor: state.developer ? THEME.on : THEME.inkOff
             });
             state.devRow.label.style.color = state.developer ? THEME.ink : THEME.inkOff;
+            mark(state.devHolder, ATTR.on, state.developer);
         }
 
         // measured once the rows' new layout exists: layout reads lag in this engine
@@ -1614,6 +1732,7 @@ ACEUIAppLoader.drawer = (function () {
         if (!state.panel || state.open || ACEUIAppLoader.hudHidden()) { return; }
 
         state.open = true;
+        mark(state.panel, ATTR.open, true);
         state.panel.style.visibility = "";
         // with a fade the transition names opacity only, so this move is instant: unparked, then faded in
         state.panel.style.transform = "translateX(0)";
@@ -1632,6 +1751,7 @@ ACEUIAppLoader.drawer = (function () {
         if (!state.panel || !state.open) { return; }
 
         state.open = false;
+        mark(state.panel, ATTR.open, false);
         state.visitPending = false;
         state.panel.style.opacity = "0";
 
@@ -1697,6 +1817,7 @@ ACEUIAppLoader.drawer = (function () {
 
         text(state.pin, isPinned() ? PINNED_TEXT : PIN_TEXT);
         state.pin.style.color = isPinned() ? THEME.on : THEME.inkDim;
+        mark(state.panel, ATTR.pinned, isPinned());
     };
 
     const setPinned = function (on) {
@@ -1937,6 +2058,8 @@ ACEUIAppLoader.drawer = (function () {
 
         if (!state.panel) { return m; }
 
+        mark(state.panel, ATTR.side, m.side);
+
         // the zone itself, drawn while the settings pane is open
         css(state.zoneBox, {
             left: left ? Math.round(m.offsetPx) + "px" : "auto",
@@ -1965,6 +2088,10 @@ ACEUIAppLoader.drawer = (function () {
         });
 
         if (state.header) { state.header.style.background = rgba(HEADER_RGB, alpha); }
+
+        // a pack's title is a header too: it follows the player's Opacity as the header does
+        state.headBg = rgba(HEADER_RGB, alpha);
+        state.groups.forEach(function (group) { group.head.style.background = state.headBg; });
 
         if (state.devHolder) { state.devHolder.style.background = rgba(HEADER_RGB, alpha); }
 
@@ -2102,7 +2229,7 @@ ACEUIAppLoader.drawer = (function () {
 
     /** A small text button in the header: OPTIONS, PIN. */
     const headerButton = function (label, onClick) {
-        const node = css(text(document.createElement("span"), label), {
+        const node = css(named(text(document.createElement("span"), label), PART.button), {
             flex: "0 0 auto",
             marginLeft: "0.5em",
             padding: "0 0.2em",
@@ -2120,13 +2247,13 @@ ACEUIAppLoader.drawer = (function () {
     };
 
     const buildRow = function (app, onToggle) {
-        const row = div({
+        const row = named(div({
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
             padding: "0.3em 0.6em",
             cursor: "pointer"
-        });
+        }), PART.row);
         const box = div({
             flex: "0 0 auto",
             width: "0.6em",
@@ -2152,6 +2279,9 @@ ACEUIAppLoader.drawer = (function () {
             display: state.openers[app.name] ? "" : "none"
         });
 
+        named(box, PART.box);
+        named(label, PART.label);
+        named(gear, PART.gear);
         row.appendChild(box);
         row.appendChild(label);
         row.appendChild(gear);
@@ -2199,7 +2329,7 @@ ACEUIAppLoader.drawer = (function () {
 
     /** An app that did not load gets a row that says why, rather than vanishing silently. */
     const buildStatus = function (app) {
-        return css(text(document.createElement("div"), app.problem || app.status), {
+        return css(named(text(document.createElement("div"), app.problem || app.status), PART.status), {
             padding: "0 0.6em 0.3em 1.7em",
             color: THEME.inkDim,
             fontSize: "0.6em"
@@ -2216,8 +2346,11 @@ ACEUIAppLoader.drawer = (function () {
             problem: typeof entry.problem === "string" ? entry.problem : "",
             developer: Boolean(info.developer)
         };
-        const holder = div({ borderBottom: THEME.border });
+        const holder = named(div({ borderBottom: THEME.border }), PART.app);
 
+        mark(holder, ATTR.app, app.name);
+        mark(holder, ATTR.developer, app.developer);
+        mark(holder, ATTR.status, app.status);
         holder.appendChild(buildRow(app, function () { toggleApp(app.name); }));
 
         if (entry.status !== LOADED_STATUS) { holder.appendChild(buildStatus(app)); }
@@ -2237,7 +2370,7 @@ ACEUIAppLoader.drawer = (function () {
      */
     const buildDeveloperRow = function () {
         const app = { name: "", title: DEV_TEXT };
-        const holder = div({ flex: "0 0 auto", borderTop: THEME.border, background: THEME.headerBg });
+        const holder = named(div({ flex: "0 0 auto", borderTop: THEME.border, background: THEME.headerBg }), PART.developer);
 
         holder.appendChild(buildRow(app, toggleDeveloper));
         state.devRow = { box: app.box, label: app.label };
@@ -2252,10 +2385,10 @@ ACEUIAppLoader.drawer = (function () {
      * it. With few apps the gutter is hidden; large scales and insets are what make it show.
      */
     const buildList = function () {
-        const wrap = div({ flex: "1 1 auto", display: "flex", flexDirection: "row", minHeight: "0" });
-        const list = div({ flex: "1 1 auto", overflow: "hidden" });
-        const track = div({ flex: "0 0 auto", position: "relative", width: "0.3em", visibility: "hidden" });
-        const thumb = div({ position: "absolute", top: "0", left: "0", width: "100%", background: THEME.inkOff, borderRadius: "0.15em" });
+        const wrap = named(div({ flex: "1 1 auto", display: "flex", flexDirection: "row", minHeight: "0" }), PART.body);
+        const list = named(div({ flex: "1 1 auto", overflow: "hidden" }), PART.list);
+        const track = named(div({ flex: "0 0 auto", position: "relative", width: "0.3em", visibility: "hidden" }), PART.track);
+        const thumb = named(div({ position: "absolute", top: "0", left: "0", width: "100%", background: THEME.inkOff, borderRadius: "0.15em" }), PART.thumb);
 
         track.appendChild(thumb);
         wrap.appendChild(list);
@@ -2266,6 +2399,70 @@ ACEUIAppLoader.drawer = (function () {
         state.thumb = thumb;
 
         return wrap;
+    };
+
+    /**
+     * The rows of one pack, under the pack's title: a section of the list. The title folds its
+     * rows away and brings them back; nothing else about the apps changes. `group` is
+     * `{ name, title }`; what comes back also holds the rows put into its `body`.
+     */
+    const buildGroup = function (group) {
+        const built = {
+            name: group.name,
+            title: group.title,
+            holder: named(div({ borderBottom: THEME.border }), PART.group),
+            head: named(div({ display: "flex", flexDirection: "row", alignItems: "center", padding: "0.3em 0.6em", background: THEME.headerBg, cursor: "pointer" }), PART.groupHead),
+            mark: css(named(document.createElement("span"), PART.groupMark), { flex: "0 0 auto", width: "1.1em", color: THEME.inkDim, fontSize: "0.65em" }),
+            count: css(named(document.createElement("span"), PART.groupCount), { flex: "0 0 auto", marginLeft: "0.6em", color: THEME.inkDim, fontSize: "0.6em" }),
+            body: named(div({}), PART.groupBody),
+            apps: []
+        };
+        // capitals written out: this engine has no text-transform
+        const title = css(named(text(document.createElement("span"), String(group.title).toUpperCase()), PART.groupTitle), {
+            flex: "1 1 auto",
+            color: THEME.inkDim,
+            fontSize: "0.6em",
+            fontWeight: "700",
+            letterSpacing: "0.08em",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap"
+        });
+
+        mark(built.holder, ATTR.group, group.name);
+        built.head.appendChild(built.mark);
+        built.head.appendChild(title);
+        built.head.appendChild(built.count);
+        built.holder.appendChild(built.head);
+        built.holder.appendChild(built.body);
+
+        built.head.addEventListener("mouseenter", function () { built.head.style.background = THEME.hoverBg; });
+        // the colour the look gave it (the player's Opacity), not the solid one
+        built.head.addEventListener("mouseleave", function () { built.head.style.background = state.headBg || THEME.headerBg; });
+        built.head.addEventListener("click", function (e) {
+            setFolded(built.name, state.folded[built.name] !== true);
+            e.stopPropagation();
+        });
+
+        state.groups.push(built);
+
+        return built;
+    };
+
+    /**
+     * Which of the listed apps go under a pack's title: `[{ name, title, entries }]`, by title, as
+     * the UI APPS tab orders them (its `grouped`, so the two lists agree). A developer tool is
+     * never listed under a pack: those rows come and go with the switch at the foot.
+     */
+    const packGroups = function (listed) {
+        const uiapps = ACEUIAppLoader.uiapps;
+        const loader = ACEUIAppLoader.loader;
+
+        if (!uiapps || typeof uiapps.grouped !== "function" || !loader || !Array.isArray(loader.packs)) { return []; }
+
+        const players = listed.filter(function (entry) { return !(entry.info && entry.info.developer); });
+
+        return uiapps.grouped(players, loader.packs).filter(function (group) { return group.title; });
     };
 
     /** The loader's entries that get a row: all but the apps installed for other pages. */
@@ -2334,6 +2531,8 @@ ACEUIAppLoader.drawer = (function () {
         state.last.known = false;
         state.jumpsLogged = 0;
         state.apps = [];
+        state.groups = [];
+        state.folded = foldedOf(persist.readLocal(FOLD_STORE_KEY));
         state.dev = {};
         state.devRow = null;
         // the panel below starts parked off-screen, so the flag has to agree: rebuilding
@@ -2347,7 +2546,13 @@ ACEUIAppLoader.drawer = (function () {
         defineSettings();
         readOptions();
 
-        header.appendChild(css(text(document.createElement("span"), TITLE_TEXT), {
+        named(panel, PART.panel);
+        named(header, PART.header);
+        named(count, PART.count);
+        named(hint, PART.edge);
+        named(zoneBox, PART.zone);
+        mark(panel, ATTR.open, false);
+        header.appendChild(css(named(text(document.createElement("span"), TITLE_TEXT), PART.title), {
             flex: "0 0 auto", color: "#fff", fontSize: "0.75em", fontWeight: "700", letterSpacing: "0.08em"
         }));
         header.appendChild(spacer);
@@ -2359,14 +2564,32 @@ ACEUIAppLoader.drawer = (function () {
         panel.appendChild(buildList());
 
         const listed = rowsFor(apps);
+        const groups = packGroups(listed);
+        const packed = Object.create(null);
 
+        groups.forEach(function (group) {
+            group.entries.forEach(function (entry) { packed[entry.name] = true; });
+        });
+        // the apps of no pack first, in the order they always had; then each pack's under its title
         listed.forEach(function (entry) {
+            if (packed[entry.name]) { return; }
+
             state.list.appendChild(buildApp(entry));
             applyVisibility(entry.name);
         });
+        groups.forEach(function (group) {
+            const built = buildGroup(group);
+
+            group.entries.forEach(function (entry) {
+                built.body.appendChild(buildApp(entry));
+                built.apps.push(state.apps[state.apps.length - 1]);
+                applyVisibility(entry.name);
+            });
+            state.list.appendChild(built.holder);
+        });
 
         if (!listed.length) {
-            state.list.appendChild(css(text(document.createElement("div"), EMPTY_TEXT), {
+            state.list.appendChild(css(named(text(document.createElement("div"), EMPTY_TEXT), PART.empty), {
                 padding: "0.5em 0.6em", color: THEME.inkDim, fontSize: "0.65em"
             }));
         }
@@ -2513,6 +2736,10 @@ ACEUIAppLoader.drawer = (function () {
         setDeveloper: setDeveloper,
         toggleDeveloper: toggleDeveloper,
         registerOpener: registerOpener,
+        PART: PART,
+        ATTR: ATTR,
+        FOLD_STORE_KEY: FOLD_STORE_KEY,
+        setFolded: setFolded,
         // for the tests: what the rows call, and what is tinted. Not for apps
         pointAt: pointAt,
         highlighted: function () { return highlight.shown > 0 ? highlight.pointed : null; }

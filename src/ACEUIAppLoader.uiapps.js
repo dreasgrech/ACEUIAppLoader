@@ -199,18 +199,18 @@ ACEUIAppLoader.uiapps = (function () {
 
     /**
      * The players' apps in the order of the list: the ones in no pack first, by title, then each
-     * pack's under the pack's title, by title. `[{ title, entries }]`, the first with no title;
+     * pack's under the pack's title, by title. `[{ name, title, entries }]`, the first with neither;
      * a group with nothing in it is left out. An app is of a pack when the pack lists it, a
      * marker of its own or not, and of the first pack that does.
      */
     const grouped = function (players, packs) {
-        const groups = [{ title: "", entries: [] }];
+        const groups = [{ name: "", title: "", entries: [] }];
         const groupOf = Object.create(null);
 
         (Array.isArray(packs) ? packs : []).forEach(function (pack) {
             if (!pack || !Array.isArray(pack.listed)) { return; }
 
-            const group = { title: String(pack.title || pack.name || ""), entries: [] };
+            const group = { name: String(pack.name || ""), title: String(pack.title || pack.name || ""), entries: [] };
 
             groups.push(group);
             pack.listed.forEach(function (name) {
