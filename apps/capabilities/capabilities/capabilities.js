@@ -1796,7 +1796,7 @@ const CapabilitiesProbe = (function () {
     /** The line that gives an inline script a name, as the engine reads it. In two pieces: the two strokes together read as a comment to our own checks. */
     const LOADTEST_SOURCE = "\n/" + "/# sourceURL=";
     const LOADTEST_TIMEOUT_MS = 8000;
-    const loadTest = { busy: false, frames: 0 };
+    const loadTest = { busy: false, frames: 0, longest: 0, last: 0 };
 
     const loadTestIo = function () {
         return {
@@ -1867,7 +1867,8 @@ const CapabilitiesProbe = (function () {
 
                 if (left > 0) { return; }
 
-                const order = ran().slice(before).join(" ");
+                // its own scripts only: another row of the probe may be loading its own at the same moment
+                const order = ran().slice(before).filter(function (name) { return name.charAt(0) === group; }).join(" ");
 
                 said.push(label + ": " + (Date.now() - at) + " ms over " + (loadTest.frames - frame) + " frame(s), "
                     + (failed ? failed + " did not arrive" : (order === wanted.join(" ") ? "in order" : "OUT OF ORDER (" + order + ")")));
@@ -1955,6 +1956,319 @@ const CapabilitiesProbe = (function () {
                         wanted.forEach(function (name) { io.script(url(name), true, each); });
                     }, inlined);
                 });
+            });
+        });
+    };
+
+    /**
+     * The second round of the load test (2026-12-27), for what the first could not say: its scripts
+     * were all one size, and files of one size arrive in the order they were asked for. With the
+     * fixture of make_unequal.py (a 3 MB script first, a 500 KB one third, tiny ones between):
+     *   e  all added at once                    f  the same with `async = false`
+     *   g  text asked for at once, run inline in order
+     * For e and f also whether each script's load event came before the next script ran: a loader
+     * that knows whose script is running goes by that. Then: a file that is not there in the
+     * middle of four added together; a big file asked for as text and then as a script, beside
+     * one asked for as a script alone (does the first asking make the second quicker); and every
+     * script of the apps loaded on this page asked for as text at once, not run: how long the
+     * real ones take to arrive together.
+     */
+    const loadTest2 = { busy: false };
+    const LOADTEST2_TIMEOUT_MS = 20000;
+    const LOADTEST_LOADED_MARK = "+";
+    const LOADTEST2_WAIT_MS = 250;
+    const LOADTEST3_MESSAGE = 60;
+
+    const loadTest2Probe = function (setResult, given, givenApps) {
+        if (loadTest2.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        const io = given || loadTestIo();
+        const url = function (name) { return LOADTEST_BASE + name + ".js"; };
+        const ran = function () { return Array.isArray(window.__loadtest) ? window.__loadtest : []; };
+        const said = [];
+        let timer = 0;
+        let over = false;
+        const end = function (status, detail) {
+            if (over) { return; }
+
+            over = true;
+            window.clearTimeout(timer);
+            loadTest2.busy = false;
+            setResult(status, detail);
+        };
+        const names = function (group, count) {
+            const out = [];
+
+            for (let i = 1; i <= count; i += 1) { out.push(group + i); }
+
+            return out;
+        };
+        const timed = function () {
+            const at = Date.now();
+            const frame = loadTest.frames;
+
+            return function () { return (Date.now() - at) + " ms over " + (loadTest.frames - frame) + " frame(s)"; };
+        };
+        // what ran and what was heard, in the order it happened: a name when its script ran, the name with a mark when its load event came
+        const inOrder = function (heard, wanted) {
+            return heard.filter(function (name) { return name.charAt(0) !== LOADTEST_LOADED_MARK; }).join(" ") === wanted.join(" ");
+        };
+        const eventsBetween = function (heard, wanted) {
+            return wanted.every(function (name, index) {
+                const loaded = heard.indexOf(LOADTEST_LOADED_MARK + name);
+                const next = index + 1 < wanted.length ? heard.indexOf(wanted[index + 1]) : heard.length;
+
+                return heard.indexOf(name) >= 0 && loaded > heard.indexOf(name) && loaded < next;
+            });
+        };
+        const together = function (label, wanted, ordered, then) {
+            const took = timed();
+            const before = ran().length;
+            let left = wanted.length;
+            let missing = 0;
+
+            wanted.forEach(function (name) {
+                io.script(url(name), ordered, function (ok) {
+                    if (ok) { ran().push(LOADTEST_LOADED_MARK + name); } else { missing += 1; ran().push("!" + name); }
+
+                    left -= 1;
+
+                    if (left > 0) { return; }
+
+                    const group = wanted[0].charAt(0);
+                    const heard = ran().slice(before).filter(function (one) { return one.replace(LOADTEST_LOADED_MARK, "").replace("!", "").charAt(0) === group; });
+                    const there = wanted.filter(function (one) { return heard.indexOf("!" + one) < 0; });
+                    const clean = heard.filter(function (one) { return one.charAt(0) !== "!"; });
+
+                    said.push(label + ": " + took() + ", " + (inOrder(clean, there) ? "in order" : "OUT OF ORDER (" + clean.filter(function (one) { return one.charAt(0) !== LOADTEST_LOADED_MARK; }).join(" ") + ")")
+                        + ", " + (eventsBetween(clean, there) ? "each load event before the next script ran" : "LOAD EVENTS NOT BETWEEN THE SCRIPTS (" + heard.join(" ") + ")")
+                        + (missing ? ", " + missing + " did not arrive (" + heard.filter(function (one) { return one.charAt(0) === "!"; }).join(" ") + " at place " + heard.indexOf(heard.filter(function (one) { return one.charAt(0) === "!"; })[0]) + " of " + heard.length + ")" : ""));
+                    then();
+                });
+            });
+        };
+        const texts = function (list, done) {
+            const got = {};
+            let left = list.length;
+
+            if (!left) { done(got); return; }
+
+            list.forEach(function (address) {
+                io.text(address, function (text) {
+                    got[address] = text;
+                    left -= 1;
+
+                    if (left === 0) { done(got); }
+                });
+            });
+        };
+        const realApps = function () {
+            const apps = givenApps || (ACEUIAppLoader.loader ? ACEUIAppLoader.loader.apps : []);
+            const list = [];
+
+            apps.forEach(function (entry) {
+                if (entry.status !== "loaded" || !entry.info || !Array.isArray(entry.info.scripts)) { return; }
+
+                entry.info.scripts.forEach(function (file) { list.push(entry.base + file); });
+            });
+
+            const took = timed();
+
+            texts(list, function (got) {
+                let bytes = 0;
+                let none = 0;
+
+                list.forEach(function (address) {
+                    if (typeof got[address] === "string") { bytes += got[address].length; } else { none += 1; }
+                });
+                said.push("every script of the apps loaded here, asked for as text at once and not run: " + list.length + " file(s), " + Math.round(bytes / 1024) + " KB in " + took()
+                    + (none ? ", " + none + " did not arrive" : ""));
+                end(YES, said.join("; "));
+            });
+        };
+        const warmed = function () {
+            const cold = timed();
+
+            io.script(url("h1"), false, function (ok) {
+                said.push("a 3 MB script asked for as a script alone: " + (ok ? cold() : "did not arrive"));
+
+                const asText = timed();
+
+                io.text(url("h2"), function (text) {
+                    const first = asText();
+                    const then = timed();
+
+                    io.script(url("h2"), false, function (okToo) {
+                        said.push("another asked for as text (" + (text === null ? "did not arrive" : first) + ") and then as a script: " + (okToo ? then() : "did not arrive"));
+                        realApps();
+                    });
+                });
+            });
+        };
+        const inline = function () {
+            const wanted = names("g", LOADTEST_COUNT);
+            const took = timed();
+            const before = ran().length;
+
+            texts(wanted.map(url), function (got) {
+                const fetched = took();
+                const running = timed();
+                let none = 0;
+
+                wanted.forEach(function (name) {
+                    if (typeof got[url(name)] !== "string") { none += 1; return; }
+
+                    try { io.inline(got[url(name)] + LOADTEST_SOURCE + url(name)); } catch (e) { none += 1; }
+                });
+                said.push("g, text asked for at once (" + fetched + ") then run inline (" + running() + "): "
+                    + (none ? none + " did not arrive" : (ran().slice(before).filter(function (one) { return one.charAt(0) === "g"; }).join(" ") === wanted.join(" ") ? "in order" : "OUT OF ORDER (" + ran().slice(before).join(" ") + ")")));
+                together("four added together with async = false, the second not there", names("k", 4), true, warmed);
+            });
+        };
+
+        loadTest2.busy = true;
+        timer = window.setTimeout(function () { end(PARTIAL, "no answer in " + LOADTEST2_TIMEOUT_MS + " ms; so far: " + (said.join("; ") || "nothing")); }, LOADTEST2_TIMEOUT_MS);
+
+        // after the first row, not beside it: the two ran together at first (2026-12-27) and each counted the other's scripts and time
+        if (loadTest.busy) {
+            window.setTimeout(function () {
+                window.clearTimeout(timer);
+                loadTest2.busy = false;
+
+                if (!over) { loadTest2Probe(setResult, given, givenApps); }
+            }, LOADTEST2_WAIT_MS);
+
+            return;
+        }
+
+        io.text(url("e2"), function (text) {
+            if (!Array.isArray(window.__loadtest)) { window.__loadtest = []; }
+
+            if (text === null) {
+                end(WARN, "the fixture of unequal sizes is not installed (a check for developers: run apps/capabilities/dev/loadtest/make_unequal.py on " + LOADTEST_BASE + ")");
+
+                return;
+            }
+
+            together("e, all at once, a 3 MB script first", names("e", LOADTEST_COUNT), false, function () {
+                together("f, the same with async = false", names("f", LOADTEST_COUNT), true, inline);
+            });
+        });
+    };
+
+    /**
+     * The third round (2026-12-27), on what a loader that adds its apps' scripts together would
+     * meet: eight added together with `async = false` of which the third throws once it has run
+     * and the fifth is refused whole by the engine (it declares a name the second declared): do
+     * the others run, in order, each load event in its place, and what does each see as its own
+     * address (`document.currentScript`); what the page is told of the two; then forty tiny ones
+     * added together: how long, in order or not, and the longest this page waited for a frame
+     * meanwhile (work done all at once is one long frame).
+     */
+    const loadTest3 = { busy: false };
+    const LOADTEST3_MANY = 40;
+
+    const loadTest3Probe = function (setResult, given) {
+        if (loadTest3.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        const io = given || loadTestIo();
+        const url = function (name) { return LOADTEST_BASE + name + ".js"; };
+        const said = [];
+        let timer = 0;
+        let over = false;
+        const end = function (status, detail) {
+            if (over) { return; }
+
+            over = true;
+            window.clearTimeout(timer);
+            loadTest3.busy = false;
+            setResult(status, detail);
+        };
+        const own = function (group) {
+            return (Array.isArray(window.__loadtest) ? window.__loadtest : []).filter(function (one) { return one.replace(LOADTEST_LOADED_MARK, "").charAt(0) === group; });
+        };
+        const batch = function (wanted, then) {
+            const at = Date.now();
+            const frame = loadTest.frames;
+            let left = wanted.length;
+            let none = 0;
+
+            loadTest.longest = 0;
+            loadTest.last = Date.now();
+            wanted.forEach(function (name) {
+                io.script(url(name), true, function (ok) {
+                    if (ok) { window.__loadtest.push(LOADTEST_LOADED_MARK + name); } else { none += 1; }
+
+                    left -= 1;
+
+                    if (left === 0) { then((Date.now() - at) + " ms over " + (loadTest.frames - frame) + " frame(s), the longest wait for a frame " + loadTest.longest + " ms" + (none ? ", " + none + " did not arrive" : "")); }
+                });
+            });
+        };
+        const many = function () {
+            const wanted = [];
+
+            for (let i = 1; i <= LOADTEST3_MANY; i += 1) { wanted.push("p" + i); }
+
+            batch(wanted, function (took) {
+                const ran = own("p").filter(function (one) { return one.charAt(0) !== LOADTEST_LOADED_MARK; });
+
+                said.push(LOADTEST3_MANY + " tiny ones added together: " + took + ", " + ran.length + " ran, " + (ran.join(" ") === wanted.join(" ") ? "in order" : "OUT OF ORDER (" + ran.join(" ") + ")"));
+                end(YES, said.join("; "));
+            });
+        };
+
+        loadTest3.busy = true;
+        timer = window.setTimeout(function () { end(PARTIAL, "no answer in " + LOADTEST2_TIMEOUT_MS + " ms; so far: " + (said.join("; ") || "nothing")); }, LOADTEST2_TIMEOUT_MS);
+
+        if (loadTest.busy || loadTest2.busy) {
+            window.setTimeout(function () {
+                window.clearTimeout(timer);
+                loadTest3.busy = false;
+
+                if (!over) { loadTest3Probe(setResult, given); }
+            }, LOADTEST2_WAIT_MS);
+
+            return;
+        }
+
+        io.text(url("m1"), function (text) {
+            if (!Array.isArray(window.__loadtest)) { window.__loadtest = []; }
+
+            if (text === null) {
+                end(WARN, "the fixture of the third round is not installed (a check for developers: run apps/capabilities/dev/loadtest/make_unequal.py on " + LOADTEST_BASE + ")");
+
+                return;
+            }
+
+            const wanted = ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"];
+            const heard = [];
+            const listener = function (e) { heard.push(String((e && e.filename) || "").split("/").pop() + ":" + String(e ? e.lineno : "") + " " + String(e && e.message).slice(0, LOADTEST3_MESSAGE)); };
+
+            // a run of this row before on this page left its own in the list. (The second, m2, is itself refused on such a
+            // second run: the name it declares is there from the first. The first run on a page is the one to read.)
+            window.__loadtest = window.__loadtest.filter(function (one) { return "mp".indexOf(one.replace(LOADTEST_LOADED_MARK, "").charAt(0)) < 0; });
+            window.__loadtestSelf = [];
+            window.addEventListener("error", listener);
+            log("load test: the two errors that follow (m3 and m5) are made by this row, on purpose");
+            batch(wanted, function (took) {
+                window.removeEventListener("error", listener);
+
+                const all = own("m");
+                const ran = all.filter(function (one) { return one.charAt(0) !== LOADTEST_LOADED_MARK; });
+                const between = ran.every(function (name, index) {
+                    const loaded = all.indexOf(LOADTEST_LOADED_MARK + name);
+
+                    return loaded > all.indexOf(name) && (index + 1 >= ran.length || loaded < all.indexOf(ran[index + 1]));
+                });
+                const selves = window.__loadtestSelf.map(function (address) { return String(address).split("/").pop(); });
+
+                said.push("eight added together, the third throwing and the fifth refused: " + took + "; ran: " + ran.join(" ")
+                    + "; load events: " + all.filter(function (one) { return one.charAt(0) === LOADTEST_LOADED_MARK; }).length + " of " + wanted.length + ", "
+                    + (between ? "each before the next script ran" : "NOT BETWEEN THE SCRIPTS (" + all.join(" ") + ")")
+                    + "; what each saw as its own address: " + (selves.join(" ") === ran.map(function (name) { return name + ".js"; }).join(" ") ? "its own file, every one" : selves.join(" "))
+                    + "; the page was told: " + (heard.join(" | ") || "nothing"));
+                many();
             });
         });
     };
@@ -3163,6 +3477,8 @@ const CapabilitiesProbe = (function () {
             f("stock notifications: what the panel offers", notificationPanelCheck),
             f("game HUD widgets", gameWidgetsCheck),
             active("scripts: one after another, or together", "eight tiny scripts loaded each of four ways, timed...", function (setResult) { loadTestProbe(setResult); }),
+            active("scripts together: sizes, events, a missing file", "scripts of very different sizes added together, and the real apps asked for at once...", function (setResult) { loadTest2Probe(setResult); }),
+            active("scripts together: errors, own address, forty at once", "eight added together of which one throws and one is refused, then forty...", function (setResult) { loadTest3Probe(setResult); }),
             active("stylesheet rule over an inline style", "five parts with an inline width and a rule asking for another, read a moment apart...", ruleOverInlineProbe),
             active("game HUD widget switched off and on", "one of the game's widgets hidden and shown again, for a moment each...", gameWidgetSwitchProbe),
             f("action listener order", listenerOrderCheck),
@@ -4274,6 +4590,8 @@ const CapabilitiesProbe = (function () {
     const tick = function (state, now) {
         state.frameNow = now;
         loadTest.frames += 1;
+        loadTest.longest = Math.max(loadTest.longest, loadTest.last ? Date.now() - loadTest.last : 0);
+        loadTest.last = Date.now();
 
         if (!state.laidOut && state.body.clientHeight > 0) {
             state.laidOut = true;
@@ -4966,6 +5284,10 @@ const CapabilitiesProbe = (function () {
         flipGameWidget: flipGameWidget,
         ruleOverInlineProbe: ruleOverInlineProbe,
         loadTestProbe: loadTestProbe,
+        loadTest2Probe: loadTest2Probe,
+        loadTest3Probe: loadTest3Probe,
+        loadTest3: loadTest3,
+        loadTest2: loadTest2,
         loadTest: loadTest,
         LOADTEST_BASE: LOADTEST_BASE,
         ruleProbe: ruleProbe,

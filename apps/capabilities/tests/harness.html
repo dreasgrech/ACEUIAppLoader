@@ -1220,6 +1220,195 @@
         }
     });
 
+    t("scripts together, the second round: unequal sizes, load events between the scripts, a file that is not there, and the real apps asked for at once", function () {
+        const C = CapabilitiesProbe;
+        const hadList = window.__loadtest;
+        const apps = [
+            { name: "one", status: "loaded", base: "ACEUIAppLoader/one/", info: { scripts: ["a.js", "b.js"] } },
+            { name: "off", status: "switched-off", base: "ACEUIAppLoader/off/", info: { scripts: ["no.js"] } },
+            { name: "two", status: "loaded", base: "ACEUIAppLoader/two/", info: { scripts: ["c.js"] } }
+        ];
+        const asked = [];
+        // `big` first: an engine that hands over small files before big ones, unless told to keep the order;
+        // `eventsLate`: one whose load events all come after every script has run
+        const fake = function (opts) {
+            const waiting = [];
+            const flush = function () { waiting.splice(0).forEach(function (go) { go(); }); };
+
+            return {
+                script: function (url, ordered, done) {
+                    const name = url.slice(C.LOADTEST_BASE.length, -3);
+                    const group = name.charAt(0);
+                    const last = name === group + (group === "k" ? "4" : "8") || group === "h";
+
+                    if (name === "k2") { done(false); return; }
+
+                    if (opts.small && !ordered && (name === "e1" || name === "f1")) { waiting.push(function () { window.__loadtest.push(name); done(true); }); return; }
+
+                    window.__loadtest.push(name);
+
+                    if (opts.eventsLate && group === "f") { waiting.push(function () { done(true); }); } else { done(true); }
+
+                    if (last) { flush(); }
+                },
+                text: function (url, done) {
+                    asked.push(url);
+                    done(opts.none ? null : (url.indexOf(C.LOADTEST_BASE) === 0 ? "(window.__loadtest = window.__loadtest || []).push(\"" + url.slice(C.LOADTEST_BASE.length, -3) + "\");" : "x".repeat(2048)));
+                },
+                inline: function (code) {
+                    const script = document.createElement("script");
+
+                    script.textContent = code; document.body.appendChild(script); script.remove();
+                }
+            };
+        };
+        const play = function (opts) {
+            const said = settle(function (set) { C.loadTest2Probe(set, fake(opts), apps); });
+
+            captured.splice(0);
+            eq(said.length, 1); eq(C.loadTest2.busy, false);
+
+            return { status: said[0].status, detail: said[0].detail.replace(/\d+ ms over \d+ frame\(s\)/g, "T") };
+        };
+
+        C.loadTest2.busy = false;
+
+        try {
+            let said = play({ none: true });
+
+            eq(said.status, "warn"); ok(said.detail.indexOf("the fixture of unequal sizes is not installed") === 0, said.detail);
+
+            // an engine that keeps the order and gives each load event in its place
+            asked.length = 0;
+            said = play({});
+            eq(said.status, "yes", said.detail);
+            eq(said.detail, "e, all at once, a 3 MB script first: T, in order, each load event before the next script ran; "
+                + "f, the same with async = false: T, in order, each load event before the next script ran; "
+                + "g, text asked for at once (T) then run inline (T): in order; "
+                + "four added together with async = false, the second not there: T, in order, each load event before the next script ran, 1 did not arrive (!k2 at place 2 of 7); "
+                + "a 3 MB script asked for as a script alone: T; another asked for as text (T) and then as a script: T; "
+                + "every script of the apps loaded here, asked for as text at once and not run: 3 file(s), 6 KB in T");
+            eq(asked.slice(-3).join(" "), "ACEUIAppLoader/one/a.js ACEUIAppLoader/one/b.js ACEUIAppLoader/two/c.js", "only the apps that are loaded, each of their scripts");
+
+            // one that hands the small files over first, unless told to keep the order
+            said = play({ small: true });
+            ok(said.detail.indexOf("e, all at once, a 3 MB script first: T, OUT OF ORDER (e2 e3 e4 e5 e6 e7 e8 e1)") === 0, said.detail);
+            ok(said.detail.indexOf("f, the same with async = false: T, in order, each load event before the next script ran") > 0, said.detail);
+
+            // one whose load events come after all the scripts have run
+            said = play({ eventsLate: true });
+            ok(said.detail.indexOf("f, the same with async = false: T, in order, LOAD EVENTS NOT BETWEEN THE SCRIPTS (f1 f2 f3 f4 f5 f6 f7 f8 +f1 +f2") > 0, said.detail);
+
+            // the other row loading its own at the same moment: its scripts are not counted as this row's
+            const mixed = fake({});
+            const plainScript = mixed.script;
+
+            mixed.script = function (url, ordered, done) { window.__loadtest.push("a9"); plainScript(url, ordered, done); };
+            said = settle(function (set) { C.loadTest2Probe(set, mixed, apps); })[0];
+            captured.splice(0);
+            ok(said.detail.replace(/\d+ ms over \d+ frame\(s\)/g, "T").indexOf("e, all at once, a 3 MB script first: T, in order, each load event before the next script ran; f, the same with async = false: T, in order") === 0, said.detail);
+
+            // and it waits for the other row to be done before it starts
+            C.loadTest.busy = true;
+            let waited = settle(function (set) { C.loadTest2Probe(set, fake({}), apps); });
+
+            eq(waited.length, 0, "nothing yet"); eq(C.loadTest2.busy, true, "its turn is held");
+            C.loadTest.busy = false;
+            capturing(function () { captured.splice(0).filter(function (timer) { return timer.ms === 250; }).forEach(function (timer) { timer.fn(); }); });
+            captured.splice(0);
+            eq(waited.length, 1); eq(waited[0].status, "yes");
+
+            C.loadTest2.busy = true;
+            eq(settle(function (set) { C.loadTest2Probe(set, fake({}), apps); })[0].status, "warn");
+        } finally {
+            C.loadTest2.busy = false;
+            window.__loadtest = hadList;
+            captured.splice(0);
+        }
+    });
+
+    t("scripts together, the third round: one that throws and one that is refused among eight, what each sees as its own address, and forty at once", function () {
+        const C = CapabilitiesProbe;
+        const had = { list: window.__loadtest, self: window.__loadtestSelf };
+        // a page that serves the fixture: m3 throws once it has run, m5 never runs (refused); the page is told of both
+        const fake = function (opts) {
+            const late = [];
+
+            return {
+                script: function (url, ordered, done) {
+                    const name = url.slice(C.LOADTEST_BASE.length, -3);
+
+                    eq(ordered, true, "added to keep their order");
+
+                    if (name !== "m5") {
+                        window.__loadtest.push(name);
+                        if (name.charAt(0) === "m") { window.__loadtestSelf.push(opts.noSelf ? "none" : "ACEUIAppLoader/zz-loadtest/" + name + ".js"); }
+                    }
+
+                    if (name === "m3") { window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught Error: capabilities probe: thrown by m3, on purpose", filename: "coui://uiresources/" + url, lineno: 4 })); }
+
+                    if (name === "m5") { window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught SyntaxError: Identifier '__loadtestTwice' has already been declared", filename: "coui://uiresources/" + url, lineno: 2 })); }
+
+                    // an engine whose load events all come at the end, and one that runs the forty backwards
+                    if (opts.eventsLate && name.charAt(0) === "m") { late.push(done); if (name === "m8") { late.splice(0).forEach(function (go) { go(true); }); } return; }
+
+                    if (opts.backwards && name.charAt(0) === "p") { window.__loadtest.pop(); window.__loadtest.unshift(name); }
+
+                    done(true);
+                },
+                text: function (url, done) { done(opts.none ? null : "x"); },
+                inline: function () {}
+            };
+        };
+        const play = function (opts) {
+            const said = settle(function (set) { C.loadTest3Probe(set, fake(opts)); });
+
+            captured.splice(0);
+            eq(said.length, 1); eq(C.loadTest3.busy, false);
+
+            return { status: said[0].status, detail: said[0].detail.replace(/\d+ ms over \d+ frame\(s\), the longest wait for a frame \d+ ms/g, "T") };
+        };
+
+        C.loadTest3.busy = false; C.loadTest.busy = false; C.loadTest2.busy = false;
+
+        try {
+            let said = play({ none: true });
+
+            eq(said.status, "warn"); ok(said.detail.indexOf("the fixture of the third round is not installed") === 0, said.detail);
+
+            said = play({});
+            eq(said.status, "yes", said.detail);
+            eq(said.detail, "eight added together, the third throwing and the fifth refused: T; ran: m1 m2 m3 m4 m6 m7 m8; load events: 8 of 8, each before the next script ran; "
+                + "what each saw as its own address: its own file, every one; the page was told: m3.js:4 Uncaught Error: capabilities probe: thrown by m3, on purpose | m5.js:2 Uncaught SyntaxError: Identifier '__loadtestTwice' has alrea; "
+                + "40 tiny ones added together: T, 40 ran, in order");
+
+            said = play({ eventsLate: true });
+            ok(said.detail.indexOf("load events: 8 of 8, NOT BETWEEN THE SCRIPTS (m1 m2 m3 m4 m6 m7 m8 +m1 +m2") > 0, said.detail);
+            said = play({ backwards: true });
+            ok(said.detail.indexOf("40 ran, OUT OF ORDER (p40 p39 p38") > 0, said.detail);
+
+            said = play({ noSelf: true });
+            ok(said.detail.indexOf("what each saw as its own address: none none none none none none none;") > 0, said.detail);
+
+            // its turn is held while another script row runs
+            C.loadTest2.busy = true;
+            const waited = settle(function (set) { C.loadTest3Probe(set, fake({})); });
+
+            eq(waited.length, 0);
+            C.loadTest2.busy = false;
+            capturing(function () { captured.splice(0).filter(function (timer) { return timer.ms === 250; }).forEach(function (timer) { timer.fn(); }); });
+            captured.splice(0);
+            eq(waited.length, 1); eq(waited[0].status, "yes");
+
+            C.loadTest3.busy = true;
+            eq(settle(function (set) { C.loadTest3Probe(set, fake({})); })[0].status, "warn");
+        } finally {
+            C.loadTest3.busy = false;
+            window.__loadtest = had.list; window.__loadtestSelf = had.self;
+            captured.splice(0);
+        }
+    });
+
     t("a script that stops with an error: what the page is told of a script that is refused and of one that throws, with an engine that says and one that does not", function () {
         const C = CapabilitiesProbe;
         const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] script errors: ") === 0; }); };
