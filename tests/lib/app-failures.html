@@ -78,6 +78,29 @@ window.engine = {
             eq(window.__alpha && window.__alpha.name, "alpha", "and its script ran as itself");
         });
 
+        t("how long the loading took is kept for every app whose scripts were started, and said in one line", function () {
+            const T = L.timing;
+            const of = function (name) { return T.apps.filter(function (a) { return a.name === name; })[0]; };
+
+            eq(T.counting, false, "the frame count stops when the apps have loaded");
+            ok(T.ms >= 0 && T.frames >= 0 && T.longest >= 0, "the whole of it");
+            ok(of("alpha"), "the good app is timed");
+            eq(of("alpha").scripts, 1); ok(of("alpha").ms >= 0 && of("alpha").frames >= 0);
+            ok(of("alpha").spoke >= 0 && of("alpha").spoke <= of("alpha").ms, "when its script first spoke to the loader, within its own time");
+            ok(of("a-noscript"), "one whose script did not arrive is timed too: it was waited for");
+            eq(of("a-noscript").spoke, -1, "and never spoke");
+            eq(of("a-badjson"), undefined, "one that was never started is not");
+            eq(of("ghost"), undefined);
+
+            const line = window.__log.filter(function (l) { return l.indexOf("[ACEUIAppLoader] load times: ") === 0; });
+
+            eq(line.length, 1, "one line");
+            ok(new RegExp("^\\[ACEUIAppLoader\\] load times: " + T.apps.length + " app\\(s\\) in \\d+ ms over \\d+ frame\\(s\\), the longest wait for a frame \\d+ ms; slowest: ").test(line[0]), line[0]);
+            ok(line[0].indexOf(" ms (") > 0 && line[0].indexOf(" frame(s)") > 0, line[0]);
+            ok(line[0].split("; slowest: ")[1].split(", running after").length >= 2, "says when a script was running");
+            ok(line[0].split("; slowest: ")[1].split(" frame(s)").length - 1 <= 5, "the five slowest at most");
+        });
+
         t("each failure is one line in the log, worded as the log checker reads it", function () {
             ok(logged("failed to load ACEUIAppLoader/a-noscript/nope.js"), "the file that did not load");
             ok(logged("app a-noscript FAILED"), "and the app, in capitals: " + window.__log.filter(function (l) { return l.indexOf("a-noscript") >= 0; }).join(" | "));

@@ -135,6 +135,8 @@ ACEUIAppLoader.loader = (function () {
     const state = {
         apps: [],           // { name, info, status, base, builtin }, and `pack` for one a pack brought
         packs: [],          // { name, title, apps, listed }: the packs looked into on this page
+        // how long the apps took to load on this page (2026-12-27: 25 apps took 5.2 s on the HUD, one after another)
+        timing: { started: 0, ms: 0, frames: 0, longest: 0, last: 0, counting: false, apps: [] },
         current: null,      // the entry whose scripts are running right now
         source: "",         // "presets" (the game answered) | "none" (no engine or no answer)
         filtering: false,   // engine.on wrapped, stock handlers never see markers
@@ -1333,7 +1335,12 @@ ACEUIAppLoader.loader = (function () {
         const entry = findEntry(wanted);
 
         // asked for while its scripts are being added: its script is running (see statusAfter)
-        if (entry && entry.status === "pending") { entry.asked = true; }
+        if (entry && entry.status === "pending") {
+            // the first time its own script speaks to the loader: the file has arrived and is running
+            if (entry.asked !== true && entry.timed) { entry.timed.spoke = Date.now() - entry.timed.at; }
+
+            entry.asked = true;
+        }
 
         return describe(wanted, entry);
     };
@@ -1586,10 +1593,12 @@ ACEUIAppLoader.loader = (function () {
                 + styles.length + " stylesheet(s)");
             styles.forEach(function (file) { addStylesheet(base + file); });
             watchScriptErrors();
+            entry.timed = { at: Date.now(), frame: state.timing.frames, spoke: -1 };
             mountRoot(name, info);
             state.current = entry;
             loadScripts(base, scripts, 0, function (ok, silent) {
                 state.current = null;
+                state.timing.apps.push({ name: name, scripts: scripts.length, ms: Date.now() - entry.timed.at, frames: state.timing.frames - entry.timed.frame, spoke: entry.timed.spoke });
                 entry.status = statusAfter(entry, ok, silent);
 
                 // what its row says, where that error is why it failed (a file that did not arrive is said as it always was)
@@ -1640,10 +1649,59 @@ ACEUIAppLoader.loader = (function () {
         return "";
     };
 
+    /**
+     * Count the page's frames while the apps load, and the longest wait between two: a script's
+     * load event comes with a frame, so a page that draws slowly (the HUD while the session is
+     * still loading) loads its apps slowly, whatever their size.
+     */
+    const countFrames = function () {
+        const timing = state.timing;
+
+        if (timing.counting || typeof window.requestAnimationFrame !== "function") { return; }
+
+        const tick = function () {
+            if (!timing.counting) { return; }
+
+            const now = Date.now();
+
+            timing.frames += 1;
+            timing.longest = Math.max(timing.longest, now - timing.last);
+            timing.last = now;
+            window.requestAnimationFrame(tick);
+        };
+
+        timing.counting = true;
+        timing.started = Date.now();
+        timing.last = timing.started;
+        window.requestAnimationFrame(tick);
+    };
+
+    const TIMING_SLOWEST = 5;
+
+    /** One line of how the loading went, and the whole of it kept (`loader.timing`) for whoever wants each app's. */
+    const logTiming = function () {
+        const timing = state.timing;
+
+        timing.counting = false;
+        timing.ms = timing.started ? Date.now() - timing.started : 0;
+
+        if (!timing.apps.length) { return; }
+
+        const slowest = timing.apps.slice().sort(function (a, b) { return b.ms - a.ms; }).slice(0, TIMING_SLOWEST).map(function (app) {
+            return app.name + " " + app.ms + " ms (" + app.frames + " frame(s)" + (app.spoke >= 0 ? ", running after " + app.spoke + " ms" : "") + ")";
+        });
+
+        log("load times: " + timing.apps.length + " app(s) in " + timing.ms + " ms over " + timing.frames + " frame(s), the longest wait for a frame "
+            + timing.longest + " ms; slowest: " + slowest.join(", "));
+    };
+
     const loadApps = function (wanted, index, slots) {
+        if (index === 0) { countFrames(); }
+
         if (index >= wanted.length) {
             const waiting = state.readyCallbacks;
 
+            ACEUIAppLoader.safely("load times", logTiming);
             state.done = true;
             state.readyCallbacks = [];
             // each on its own: one app's callback that throws must not cost the others theirs, nor the page its app drawer
@@ -2071,6 +2129,7 @@ ACEUIAppLoader.loader = (function () {
         DEV_VERSION: DEV_VERSION,
         apps: state.apps,
         packs: state.packs,
+        timing: state.timing,
         PACK_MAX: PACK_MAX,
         app: app,
         adoptRemembered: adoptRemembered,

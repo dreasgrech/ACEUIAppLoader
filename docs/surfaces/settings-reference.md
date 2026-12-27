@@ -40,6 +40,7 @@ Every row needs a `key` and a `type`, the rows that hold no value included. One 
 | `close(app)` | closes it |
 | `toggle(app)` | opens or closes it |
 | `isOpen(app)` | whether it is open |
+| `pointed(app)` | the key of the setting the pointer is on, or `null`. Needs loader 0.31.0 (not released yet) |
 | `windowId(app)` | the window's id, for `ACEUIAppLoader.window` |
 | `isCollapsed(app, key)`, `setCollapsed(app, key, on)` | whether a section is folded, and folding it |
 

@@ -1779,6 +1779,187 @@ const CapabilitiesProbe = (function () {
     };
 
     /**
+     * How long scripts take to arrive, loaded the four ways a loader could load them (2026-12-27:
+     * 25 apps took 5.2 s on the HUD, one after another, and the time did not follow their size).
+     * Eight tiny scripts each way, from a fixture that is in no package (dev/loadtest, copied by hand
+     * to LOADTEST_BASE; without it the row says so):
+     *   a  one after another, each waited for, as the loader does today
+     *   b  all added at once
+     *   c  all added at once with `async = false`, which in a browser keeps their order
+     *   d  their text asked for at once, then run in order as inline scripts with a sourceURL
+     * For each: how long, over how many of this page's frames, and the order they ran in. For d also
+     * what a script then sees of itself and what an error in one is called. Then the first one again,
+     * to see whether a file asked for twice comes quicker.
+     */
+    const LOADTEST_BASE = "ACEUIAppLoader/zz-loadtest/";
+    const LOADTEST_COUNT = 8;
+    /** The line that gives an inline script a name, as the engine reads it. In two pieces: the two strokes together read as a comment to our own checks. */
+    const LOADTEST_SOURCE = "\n/" + "/# sourceURL=";
+    const LOADTEST_TIMEOUT_MS = 8000;
+    const loadTest = { busy: false, frames: 0 };
+
+    const loadTestIo = function () {
+        return {
+            script: function (url, ordered, done) {
+                const script = document.createElement("script");
+
+                if (ordered) { script.async = false; }
+
+                script.onload = function () { done(true); };
+                script.onerror = function () { done(false); };
+                script.src = url;
+                document.body.appendChild(script);
+            },
+            text: function (url, done) {
+                const xhr = new XMLHttpRequest();
+
+                xhr.onload = function () { done(typeof xhr.responseText === "string" && xhr.responseText ? xhr.responseText : null); };
+                xhr.onerror = function () { done(null); };
+                xhr.open("GET", url, true);
+                xhr.send();
+            },
+            inline: function (code) {
+                const script = document.createElement("script");
+
+                script.textContent = code;
+                document.body.appendChild(script);
+                script.remove();
+            }
+        };
+    };
+
+    const loadTestProbe = function (setResult, given) {
+        if (loadTest.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        const io = given || loadTestIo();
+        const names = function (group) {
+            const out = [];
+
+            for (let i = 1; i <= LOADTEST_COUNT; i += 1) { out.push(group + i); }
+
+            return out;
+        };
+        const ran = function () { return Array.isArray(window.__loadtest) ? window.__loadtest : []; };
+        const said = [];
+        let timer = 0;
+        let over = false;
+        const end = function (status, detail) {
+            if (over) { return; }
+
+            over = true;
+            window.clearTimeout(timer);
+            loadTest.busy = false;
+            setResult(status, detail);
+        };
+        // one way of loading: `start(names, each, all)` adds them, `each(ok)` is told of every one, the phase ends with the last
+        const phase = function (label, group, start, then) {
+            const wanted = names(group);
+            const at = Date.now();
+            const frame = loadTest.frames;
+            const before = ran().length;
+            let left = wanted.length;
+            let failed = 0;
+
+            start(wanted, function (ok) {
+                if (!ok) { failed += 1; }
+
+                left -= 1;
+
+                if (left > 0) { return; }
+
+                const order = ran().slice(before).join(" ");
+
+                said.push(label + ": " + (Date.now() - at) + " ms over " + (loadTest.frames - frame) + " frame(s), "
+                    + (failed ? failed + " did not arrive" : (order === wanted.join(" ") ? "in order" : "OUT OF ORDER (" + order + ")")));
+                then(failed === 0);
+            });
+        };
+        const url = function (name) { return LOADTEST_BASE + name + ".js"; };
+        const again = function () {
+            const at = Date.now();
+            const frame = loadTest.frames;
+            const before = ran().length;
+
+            io.script(url("a1"), false, function (ok) {
+                said.push("the first one asked for again: " + (ok ? (Date.now() - at) + " ms over " + (loadTest.frames - frame) + " frame(s), " + (ran().length > before ? "ran again" : "did not run again") : "did not arrive"));
+                end(YES, said.join("; "));
+            });
+        };
+        const inlined = function () {
+            phase("d, text asked for at once then run inline", "d", function (wanted, each) {
+                const texts = {};
+                let waiting = wanted.length;
+
+                wanted.forEach(function (name) {
+                    io.text(url(name), function (text) {
+                        texts[name] = text;
+                        waiting -= 1;
+
+                        if (waiting > 0) { return; }
+
+                        wanted.forEach(function (one) {
+                            if (texts[one] === null) { each(false); return; }
+
+                            try { io.inline(texts[one] + "" + LOADTEST_SOURCE + url(one)); each(true); } catch (e) { each(false); }
+                        });
+                    });
+                });
+            }, function () {
+                // what an inline script sees of itself, and what an error in one is called
+                const heard = [];
+                const listener = function (e) { heard.push(String((e && e.filename) || "") + ":" + String(e ? e.lineno : "")); };
+
+                window.__loadtestSelf = undefined;
+                window.addEventListener("error", listener);
+
+                try {
+                    io.inline("window.__loadtestSelf = document.currentScript ? String(document.currentScript.src) : \"no currentScript\";" + LOADTEST_SOURCE + url("self"));
+                    io.inline("throw new Error(\"capabilities probe: thrown by an inline script with a sourceURL\");" + LOADTEST_SOURCE + url("thrown"));
+                } catch (e) {
+                    heard.push("threw into the caller: " + (e && e.message || e));
+                }
+
+                window.setTimeout(function () {
+                    window.removeEventListener("error", listener);
+                    said.push("an inline script sees its own address as \"" + String(window.__loadtestSelf) + "\", and an error in one is reported at " + (heard.length ? heard.join(" | ") : "nothing"));
+                    again();
+                }, RULE_SETTLE_MS);
+            });
+        };
+
+        loadTest.busy = true;
+        timer = window.setTimeout(function () { end(PARTIAL, "no answer in " + LOADTEST_TIMEOUT_MS + " ms; so far: " + (said.join("; ") || "nothing")); }, LOADTEST_TIMEOUT_MS);
+        // is the fixture there at all?
+        io.text(url("a1"), function (text) {
+            if (text === null) {
+                end(WARN, "the fixture is not installed (a check for developers: copy apps/capabilities/dev/loadtest to " + LOADTEST_BASE + ")");
+
+                return;
+            }
+
+            window.__loadtest = [];
+            log("load test: the error that follows is made by this row, on purpose");
+            phase("a, one after another", "a", function (wanted, each) {
+                const next = function (index) {
+                    if (index >= wanted.length) { return; }
+
+                    io.script(url(wanted[index]), false, function (ok) { each(ok); next(index + 1); });
+                };
+
+                next(0);
+            }, function () {
+                phase("b, all at once", "b", function (wanted, each) {
+                    wanted.forEach(function (name) { io.script(url(name), false, each); });
+                }, function () {
+                    phase("c, all at once with async = false", "c", function (wanted, each) {
+                        wanted.forEach(function (name) { io.script(url(name), true, each); });
+                    }, inlined);
+                });
+            });
+        });
+    };
+
+    /**
      * FLIP_KEY, in the car: the game's speedometer switched the other way AND stored, the way its
      * own Settings stores a widget (`{ mode, visible }` in the widget's record of the HUD's layout).
      * Asked for by hand only, because it changes what the player set: it is there to see, in one
@@ -2981,6 +3162,7 @@ const CapabilitiesProbe = (function () {
             f("stock dialog: what it offers", dialogCheck),
             f("stock notifications: what the panel offers", notificationPanelCheck),
             f("game HUD widgets", gameWidgetsCheck),
+            active("scripts: one after another, or together", "eight tiny scripts loaded each of four ways, timed...", function (setResult) { loadTestProbe(setResult); }),
             active("stylesheet rule over an inline style", "five parts with an inline width and a rule asking for another, read a moment apart...", ruleOverInlineProbe),
             active("game HUD widget switched off and on", "one of the game's widgets hidden and shown again, for a moment each...", gameWidgetSwitchProbe),
             f("action listener order", listenerOrderCheck),
@@ -4091,6 +4273,7 @@ const CapabilitiesProbe = (function () {
     /** One animation frame: size the scrollbar once layout exists, and record if asked. The panel settles itself. */
     const tick = function (state, now) {
         state.frameNow = now;
+        loadTest.frames += 1;
 
         if (!state.laidOut && state.body.clientHeight > 0) {
             state.laidOut = true;
@@ -4782,6 +4965,9 @@ const CapabilitiesProbe = (function () {
         gameWidgetSwitchProbe: gameWidgetSwitchProbe,
         flipGameWidget: flipGameWidget,
         ruleOverInlineProbe: ruleOverInlineProbe,
+        loadTestProbe: loadTestProbe,
+        loadTest: loadTest,
+        LOADTEST_BASE: LOADTEST_BASE,
         ruleProbe: ruleProbe,
         logFlipWidget: logFlipWidget,
         FLIP_KEY: FLIP_KEY,

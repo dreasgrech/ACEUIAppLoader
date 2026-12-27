@@ -1140,6 +1140,86 @@
         C.ruleProbe.busy = false;
     });
 
+    t("scripts, one after another or together: four ways timed, the order each ran in, and what an inline script sees and is called", function () {
+        const C = CapabilitiesProbe;
+        const hadList = window.__loadtest;
+        // the fixture as a page serves it: each file pushes its own name; `late` makes the scripts added together arrive last first
+        const fake = function (opts) {
+            const held = [];
+
+            return {
+                held: held,
+                script: function (url, ordered, done) {
+                    const name = url.slice(C.LOADTEST_BASE.length, -3);
+                    const arrive = function () { if (opts.missing === name) { done(false); return; } window.__loadtest.push(name); done(true); };
+
+                    ok(url.indexOf(C.LOADTEST_BASE) === 0 && url.slice(-3) === ".js", url);
+
+                    if (opts.late && !ordered && "bc".indexOf(name.charAt(0)) >= 0) { held.push(arrive); if (held.length === 8) { held.reverse().forEach(function (go) { go(); }); } return; }
+
+                    arrive();
+                },
+                text: function (url, done) { done(opts.none ? null : "(window.__loadtest = window.__loadtest || []).push(\"" + url.slice(C.LOADTEST_BASE.length, -3) + "\");"); },
+                inline: function (code) {
+                    const script = document.createElement("script");
+
+                    script.textContent = code; document.body.appendChild(script); script.remove();
+                }
+            };
+        };
+        const play = function (opts) {
+            const said = settle(function (set) { C.loadTestProbe(set, fake(opts)); });
+
+            if (said.length === 0) {
+                eq(C.loadTest.busy, true);
+                capturing(function () { captured.splice(0).filter(function (timer) { return timer.ms < 1000; }).forEach(function (timer) { timer.fn(); }); });
+            } else {
+                captured.splice(0);
+            }
+
+            eq(C.loadTest.busy, false);
+
+            return said[0];
+        };
+        const plain = function (detail) { return detail.replace(/\d+ ms over \d+ frame\(s\)/g, "N ms over N frame(s)"); };
+
+        C.loadTest.busy = false;
+
+        try {
+            // no fixture: said, and nothing run
+            let said = play({ none: true });
+
+            eq(said.status, "warn");
+            ok(said.detail.indexOf("the fixture is not installed") === 0 && said.detail.indexOf("ACEUIAppLoader/zz-loadtest/") > 0, said.detail);
+
+            // an engine that does as a browser does
+            said = play({});
+            eq(said.status, "yes", said.detail);
+            eq(plain(said.detail).split("; ").slice(0, 4).join("; "), "a, one after another: N ms over N frame(s), in order; b, all at once: N ms over N frame(s), in order; "
+                + "c, all at once with async = false: N ms over N frame(s), in order; d, text asked for at once then run inline: N ms over N frame(s), in order");
+            ok(said.detail.indexOf("an inline script sees its own address as \"\", and an error in one is reported at ACEUIAppLoader/zz-loadtest/thrown.js:1") > 0, said.detail);
+            ok(plain(said.detail).indexOf("the first one asked for again: N ms over N frame(s), ran again") > 0, said.detail);
+            eq(window.__loadtest.length, 33, "eight each way, and the first again");
+
+            // scripts added together that arrive in another order are said so
+            said = play({ late: true });
+            ok(plain(said.detail).indexOf("b, all at once: N ms over N frame(s), OUT OF ORDER (b8 b7 b6 b5 b4 b3 b2 b1)") > 0, said.detail);
+            ok(plain(said.detail).indexOf("c, all at once with async = false: N ms over N frame(s), in order") > 0, said.detail);
+
+            // a file that does not arrive
+            said = play({ missing: "c3" });
+            ok(plain(said.detail).indexOf("c, all at once with async = false: N ms over N frame(s), 1 did not arrive") > 0, said.detail);
+
+            // one at a time
+            C.loadTest.busy = true;
+            eq(settle(function (set) { C.loadTestProbe(set, fake({})); })[0].status, "warn");
+        } finally {
+            C.loadTest.busy = false;
+            window.__loadtest = hadList;
+            captured.splice(0);
+        }
+    });
+
     t("a script that stops with an error: what the page is told of a script that is refused and of one that throws, with an engine that says and one that does not", function () {
         const C = CapabilitiesProbe;
         const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[capabilities] script errors: ") === 0; }); };

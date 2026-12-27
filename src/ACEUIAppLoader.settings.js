@@ -1127,6 +1127,7 @@ ACEUIAppLoader.settings = (function () {
         });
         held.undo = [];
         held.repaint = [];
+        held.pointed = null;
 
         return count;
     };
@@ -1169,6 +1170,14 @@ ACEUIAppLoader.settings = (function () {
             node.addEventListener("mouseout", function () { footer.textContent = HINT_IDLE_TEXT; });
         };
 
+        // which setting the pointer is on, for whoever draws something that belongs to one (`pointed`)
+        const pointOnHover = function (node, spec) {
+            node.addEventListener("mouseover", function () { held.pointed = spec.key; });
+            node.addEventListener("mouseout", function () {
+                if (held.pointed === spec.key) { held.pointed = null; }
+            });
+        };
+
         // rows go into the current section's body, or straight into the container before
         // the first section; a section with columns lays them out side by side, a chips
         // section draws its toggles as chips
@@ -1189,6 +1198,7 @@ ACEUIAppLoader.settings = (function () {
                 const chip = chipControl(app, spec, held.repaint);
 
                 hintOnHover(chip, spec);
+                pointOnHover(chip, spec);
                 watchWhen(chip, spec, "flex");
                 target.body.appendChild(chip);
 
@@ -1214,6 +1224,7 @@ ACEUIAppLoader.settings = (function () {
             if (control && BLOCK_TYPES.indexOf(spec.type) < 0) { row.appendChild(control(app, spec, held.repaint)); }
 
             hintOnHover(row, spec);
+            pointOnHover(row, spec);
             target.body.appendChild(row);
 
             // a block control (a list) goes under its label, the full width of the pane
@@ -1259,6 +1270,13 @@ ACEUIAppLoader.settings = (function () {
      */
     const windowId = function (app) {
         return app + WINDOW_ID_SUFFIX;
+    };
+
+    /** The key of the setting whose row the pointer is on in `app`'s options, or null: none, or the options are not shown. */
+    const pointed = function (app) {
+        const held = entry(app);
+
+        return held && typeof held.pointed === "string" ? held.pointed : null;
     };
 
     const isOpen = function (app) {
@@ -1541,6 +1559,7 @@ ACEUIAppLoader.settings = (function () {
         BESIDE_GAP_REM: BESIDE_GAP_REM,
         WINDOW_WIDTH: WINDOW_WIDTH,
         isOpen: isOpen,
+        pointed: pointed,
         windowId: windowId,
         hudId: hudId,
         localKey: localKey,

@@ -11,6 +11,9 @@
 - `drawer.gameWidgetOn`, `setGameWidget`, `toggleGameWidget`, `GAME_WIDGETS`.
 - `drawer.theme(values)` and `resetTheme()` give the drawer colours and a font of one's own; `drawer.onRow(fn)` is told of every row. Only the drawer changes.
 - App drawer: every part has a class name and says its state in attributes (`drawer.PART`, `drawer.ATTR`); its look is unchanged.
+- The log says how long the apps took to load on a page: the total, the frames it took and the five slowest. `loader.timing` has every app's.
+- App drawer: after a pause, the drawer comes back open when its own options were open; the red zone shows only while the pointer is on a setting that concerns it. `settings.pointed(app)` says which setting the pointer is on.
+- Capabilities Probe: a row that times four ways of loading scripts, with a fixture that is in no package.
 - Capabilities Probe: a row for whether a stylesheet rule wins over an inline style, and Ctrl+Shift+G to switch the game's speedometer off and on as its Settings does.
 - `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
 - Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.

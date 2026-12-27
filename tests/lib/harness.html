@@ -5465,18 +5465,53 @@ document.addEventListener("DOMContentLoaded", function () {
             const win = ACEUIAppLoader.window.get(S.windowId(A));
             eq(win.header.textContent.indexOf("App drawer options"), 0, "titled for a player, not by its store key");
             ok(win.body.textContent.indexOf("Edge zone") >= 0 && win.body.textContent.indexOf("2 rem") >= 0, "the zone is there, with its unit");
-            // while the pane is open the zone itself is drawn, so a number becomes an area on the screen
+            // while the pointer is on a setting that concerns the zone, the zone itself is drawn, so a number becomes an area on the
+            // screen; on any other setting, or on none, it is not (2026-12-27: it was there the whole time the options were open)
             const m = d.metrics();
-            eq(d.state.zoneBox.style.visibility, "", "the zone box shows while the pane is open");
+            const rowOfSetting = function (label) {
+                return Array.prototype.filter.call(win.body.querySelectorAll("div"), function (node) { return node.firstChild && node.firstChild.textContent === label && node.children.length >= 2; })[0];
+            };
+            const pointOn = function (label) {
+                const row = label ? rowOfSetting(label) : null;
+
+                Array.prototype.forEach.call(win.body.querySelectorAll("div"), function (node) { node.dispatchEvent(new MouseEvent("mouseout")); });
+                if (row) { row.dispatchEvent(new MouseEvent("mouseover")); }
+                mouse("mousemove", 300, m.H / 2);
+            };
+
+            eq(S.pointed(A), null);
+            pointOn(null);
+            eq(d.state.zoneBox.style.visibility, "hidden", "the options open, the pointer on no setting: no zone");
+            pointOn("Opacity");
+            eq(S.pointed(A), "opacity"); eq(d.state.zoneBox.style.visibility, "hidden", "a setting of the panel's look: no zone");
+            ["Edge zone", "Along the edge", "Open with", "Side", "Edge offset"].forEach(function (label) {
+                pointOn(label);
+                eq(d.state.zoneBox.style.visibility, "", "the zone shows for " + label);
+            });
+            pointOn(null);
+            eq(S.pointed(A), null); eq(d.state.zoneBox.style.visibility, "hidden", "and goes when the pointer leaves");
+            pointOn("Edge zone");
+            eq(d.state.zoneBox.style.visibility, "", "the zone box shows while the pointer is on its setting");
             eq(d.state.zoneBox.style.width, Math.round(m.zonePx) + "px", "as wide as the zone");
             eq(d.state.zoneBox.style.right, "0px"); eq(d.state.zoneBox.style.pointerEvents, "none");
             S.set(A, "zone", 6);
             eq(d.state.zoneBox.style.width, Math.round(6 * m.pxPerRem) + "px", "and follows the setting as it changes");
             S.set(A, "extent", "middle");
             eq(d.state.zoneBox.style.top, Math.round(m.H / 3) + "px", "and the extent");
+            // the HUD built again (a pause and a resume) with its options open: the drawer is opened with them, as it stays
+            // open while they are; with them shut it is built closed, as always
+            const listedNow = d.state.listedFrom;
+
+            d.build(listedNow);
+            eq(S.isOpen(A), true); eq(d.state.open, true, "open with its options");
+            pointOn("Edge zone");
+            eq(S.pointed(A), "zone");
             S.close(A);
+            eq(S.pointed(A), null, "no setting is pointed at in options that are shut");
             mouse("mousemove", 100, m.H / 2);
             eq(d.state.zoneBox.style.visibility, "hidden", "gone once the pane is closed");
+            d.build(listedNow);
+            eq(d.state.open, false, "its options shut: built closed"); eq(d.state.paneWait, null);
             S.set(A, "side", "left"); S.set(A, "zone", 6);
             d.resetSettings();
             eq(S.get(A, "side"), "right"); eq(S.get(A, "zone"), 2);

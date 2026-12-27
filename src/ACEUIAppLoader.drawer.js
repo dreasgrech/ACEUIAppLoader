@@ -317,6 +317,8 @@ ACEUIAppLoader.drawer = (function () {
      * check, so guessing one risks showing the wrong picture rather than none.
      */
     const OPTIONS_GLYPH = "OPTIONS";
+    /** How long after the drawer is built its own options, open before the reload, are waited for. */
+    const PANE_BACK_WAIT_MS = 3000;
 
     /**
      * A name on every part, for whoever restyles the drawer or looks into it (2026-12-26). The
@@ -482,6 +484,7 @@ ACEUIAppLoader.drawer = (function () {
         rowHooks: [],           // the functions asked to be told of every row (`onRow`)
         devGroup: null,         // the group of the developer tools, when there are any
         gameRows: [],           // { widget, holder, box, label, note, asked }: its rows
+        paneWait: null,         // the wait for the drawer's own options to come back after a reload
         gameWait: null,         // the wait for the HUD's layout and mode, when the group could not be built with the drawer
         mapMode: "",            // the size the track map had when it was switched off here
         openers: {},            // name -> what to open when its OPTIONS button is clicked
@@ -2189,6 +2192,30 @@ ACEUIAppLoader.drawer = (function () {
         return Boolean(settings && settings.specs(DRAWER_APP).length && settings.isOpen(DRAWER_APP));
     };
 
+    /** Whether the drawer's own options were open when this page last went away: they are then about to come back. */
+    const paneRemembered = function () {
+        const settings = ACEUIAppLoader.settings;
+        const windows = ACEUIAppLoader.window;
+        const pages = windows && windows.remembered ? windows.remembered.pages : null;
+        const here = pages ? pages[ACEUIAppLoader.page] : null;
+
+        return Boolean(settings && typeof settings.windowId === "function" && here && here[settings.windowId(DRAWER_APP)] === true);
+    };
+
+    /** The settings that say where the zone is and what it does: the zone is drawn while the pointer is on one of their rows. */
+    const ZONE_KEYS = [KEY.zone, KEY.extent, KEY.trigger, KEY.side, KEY.triple, KEY.offset];
+
+    /**
+     * Whether the zone is drawn now: the drawer's options are open and the pointer is on a setting
+     * that concerns it. Not the whole time the options are open: a red band down the screen edge
+     * while the look of the panel is being set says nothing (asked for by the player, 2026-12-27).
+     */
+    const zoneWanted = function () {
+        const settings = ACEUIAppLoader.settings;
+
+        return paneOpen() && typeof settings.pointed === "function" && ZONE_KEYS.indexOf(settings.pointed(DRAWER_APP)) >= 0;
+    };
+
     const showZoneBox = function (on) {
         if (!state.zoneBox) { return; }
 
@@ -2241,7 +2268,7 @@ ACEUIAppLoader.drawer = (function () {
         last.y = y;
         last.known = true;
 
-        showZoneBox(paneOpen());
+        showZoneBox(zoneWanted());
 
         if (ACEUIAppLoader.hudHidden()) {
             if (state.open) { close(); }
@@ -2417,7 +2444,7 @@ ACEUIAppLoader.drawer = (function () {
             bottom: Math.round(m.H - m.extentBottom) + "px",
             width: Math.round(m.zonePx) + "px"
         });
-        showZoneBox(paneOpen());
+        showZoneBox(zoneWanted());
 
         // whole pixels: an edge at a fraction is antialiased into a hairline (see dom.snapToPixels)
         css(state.panel, {
@@ -2560,7 +2587,7 @@ ACEUIAppLoader.drawer = (function () {
 
         if (settings && settings.specs(DRAWER_APP).length) { settings.toggle(DRAWER_APP); }
 
-        showZoneBox(paneOpen());
+        showZoneBox(zoneWanted());
     };
 
     /** Every drawer setting back to its default: the console escape hatch, documented in the README. */
@@ -3070,6 +3097,15 @@ ACEUIAppLoader.drawer = (function () {
 
         // a pinned drawer is on the screen from the start, not from the first time the pointer finds it
         if (isPinned()) { open(); }
+
+        // Its own options stay open across a HUD reload (a pause and a resume), and while they are open the drawer
+        // stays to be seen: so it is opened with them. They come back a moment after the drawer is built
+        if (state.paneWait) { state.paneWait(); }
+
+        state.paneWait = paneRemembered() ? persist.whenTrue(paneOpen, function () {
+            state.paneWait = null;
+            open();
+        }, { waitMs: PANE_BACK_WAIT_MS }) : null;
 
         // the intro: the edge line at full strength for a moment, so the drawer can be found
         if (state.introTimer) { window.clearTimeout(state.introTimer); }
