@@ -840,18 +840,22 @@ document.addEventListener("DOMContentLoaded", function () {
     t("contract: the names on the drawer's parts, and the attributes that say their state", function () {
         const d = A.drawer;
         // spelled out: a stylesheet or a script of another author's is written against these words
-        eq(JSON.stringify(d.PART), JSON.stringify({
+        // (each of these stays as it is; the loader may add names beside them)
+        const pinned = function (have, want) { Object.keys(want).forEach(function (key) { eq(have[key], want[key], key); }); };
+
+        pinned(d.PART, {
             panel: "ace-drawer", header: "ace-drawer-header", title: "ace-drawer-title", count: "ace-drawer-count", button: "ace-drawer-button",
             body: "ace-drawer-body", list: "ace-drawer-list", track: "ace-drawer-track", thumb: "ace-drawer-thumb",
             app: "ace-drawer-app", row: "ace-drawer-row", box: "ace-drawer-box", label: "ace-drawer-label", gear: "ace-drawer-gear", status: "ace-drawer-status",
-            empty: "ace-drawer-empty", developer: "ace-drawer-developer",
+            empty: "ace-drawer-empty",
             group: "ace-drawer-group", groupHead: "ace-drawer-group-head", groupMark: "ace-drawer-group-mark", groupTitle: "ace-drawer-group-title",
-            groupCount: "ace-drawer-group-count", groupBody: "ace-drawer-group-body", edge: "ace-drawer-edge", zone: "ace-drawer-zone"
-        }));
-        eq(JSON.stringify(d.ATTR), JSON.stringify({
+            groupCount: "ace-drawer-group-count", groupBody: "ace-drawer-group-body", edge: "ace-drawer-edge", zone: "ace-drawer-zone",
+            widget: "ace-drawer-widget", note: "ace-drawer-note"
+        });
+        pinned(d.ATTR, {
             app: "data-drawer-app", on: "data-on", developer: "data-developer", status: "data-status", group: "data-group", folded: "data-folded",
-            open: "data-open", pinned: "data-pinned", side: "data-side"
-        }));
+            open: "data-open", pinned: "data-pinned", side: "data-side", widget: "data-widget"
+        });
         eq(typeof d.setFolded, "function");
 
         const panel = d.build([{ name: "named", info: { title: "Named" }, status: "loaded" }]);
@@ -863,6 +867,16 @@ document.addEventListener("DOMContentLoaded", function () {
         eq(row.getAttribute("data-status"), "loaded");
         eq(panel.getAttribute("data-open"), "false");
         d.build([]);
+    });
+
+    t("contract: the game's own widgets, asked of the drawer: the list, and null where there is no HUD", function () {
+        const d = A.drawer;
+
+        eq(d.GAME_WIDGETS.map(function (w) { return w.id; }).join(" "), "damage delta laptime laptime radar sessionbanner speedoradial trackmap minimap tyres chat");
+        d.GAME_WIDGETS.forEach(function (w) { eq(typeof w.label, "string"); eq(typeof w.title, "string"); ok(Array.isArray(w.huds) && w.huds.length > 0, w.id); });
+        // this page is not the HUD: nothing to ask, nothing switched, and nothing thrown
+        eq(d.gameWidgetOn("tyres"), null); eq(d.setGameWidget("tyres", false), null); eq(d.toggleGameWidget("tyres"), null);
+        eq(d.gameWidgetOn("no-such-widget"), null);
     });
 
     H.finish(window.__warn.map(function (w) { return "WARN " + w; }));

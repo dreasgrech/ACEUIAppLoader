@@ -11,6 +11,7 @@ In the car, move the mouse to the **right edge of the screen**. The drawer slide
 - **Click a row's switch** to show or hide that app. It happens at once.
 - **Point at a row** and that app is outlined in red on the screen, so you can tell which is which.
 - **Click OPTIONS on a row** to open that app's options.
+- **GAME WIDGETS**, from loader 0.31.0 (not released yet), lists the game's own speedometer, tyres, map and the rest below your apps. They are the same switches as in the game's Settings.
 
 ## Moving an app
 

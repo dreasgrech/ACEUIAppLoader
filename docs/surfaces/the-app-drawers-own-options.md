@@ -46,6 +46,8 @@ OPTIONS in the drawer's header opens the drawer's own options window. Changes ap
 | --- | --- | --- |
 | `rightClick` | on | a right-click on an app opens its options window, and shuts it |
 | `highlight` | on | pointing at a row outlines that app on the screen; see [Highlighting your app from the drawer](highlighting-your-app-from-the-drawer.md) |
+| `developer` | off | lists the developer tools, from loader 0.31.0 (not released yet); before that, the switch at the drawer's foot |
+| `gameWidgets` | on | lists the game's own widgets below the apps, from loader 0.31.0 (not released yet); see [The game's widgets in the drawer](the-games-widgets-in-the-drawer.md) |
 
 Off switches it off for every app at once. See [Right-click and the options window](right-click-and-the-options-window.md).
 

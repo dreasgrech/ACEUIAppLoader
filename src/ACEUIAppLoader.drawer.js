@@ -134,7 +134,7 @@ ACEUIAppLoader.drawer = (function () {
         toggleKey: "toggleKey", pinned: "pinned", hint: "hint",
         side: "side", triple: "triple", offset: "offset", width: "width", top: "top", bottom: "bottom",
         scale: "scale", opacity: "opacity", motion: "motion",
-        rightClick: "rightClick", highlight: "highlight", updateBar: "updateBar"
+        rightClick: "rightClick", highlight: "highlight", updateBar: "updateBar", gameWidgets: "gameWidgets", developer: "developer"
     };
 
     const SIDE_RIGHT = "right";
@@ -319,7 +319,6 @@ ACEUIAppLoader.drawer = (function () {
         gear: "ace-drawer-gear",
         status: "ace-drawer-status",
         empty: "ace-drawer-empty",
-        developer: "ace-drawer-developer",
         group: "ace-drawer-group",
         groupHead: "ace-drawer-group-head",
         groupMark: "ace-drawer-group-mark",
@@ -327,7 +326,9 @@ ACEUIAppLoader.drawer = (function () {
         groupCount: "ace-drawer-group-count",
         groupBody: "ace-drawer-group-body",
         edge: "ace-drawer-edge",
-        zone: "ace-drawer-zone"
+        zone: "ace-drawer-zone",
+        widget: "ace-drawer-widget",
+        note: "ace-drawer-note"
     };
 
     /** What a part says of itself, as attributes: which app, whether it is on, and the drawer's own state on its panel. */
@@ -341,7 +342,8 @@ ACEUIAppLoader.drawer = (function () {
         folded: "data-folded",
         open: "data-open",
         pinned: "data-pinned",
-        side: "data-side"
+        side: "data-side",
+        widget: "data-widget"
     };
 
     /** A pack's apps are listed under the pack's title, and the title folds them away; which are folded, kept until the game closes. */
@@ -408,6 +410,12 @@ ACEUIAppLoader.drawer = (function () {
             hint: "a right-click on an app, or on its row in the drawer, opens its options (beside the app, or where you last dragged them); another, on the app, its row or the options, shuts them; a right-click on this pane shuts it too. For every app that has options and does not turn it off itself" },
         { key: KEY.highlight, type: "toggle", label: "Highlight an app when pointing at it", value: true,
             hint: "while the pointer is on an app's row here, its widgets on the HUD are tinted red with its name, so you can see which is which. Nothing shows for an app that is off or has no widget" },
+        { key: KEY.gameWidgets, type: "toggle", label: "List the game's own widgets", value: true,
+            hint: "the game's HUD widgets (speedometer, tyres, map...) get a switch each under GAME WIDGETS, below your apps. They are the game's own switches, the ones in Settings > Gameplay, so either place changes both" },
+        // the developer switch, kept in its own stores as it always was (and on Settings > Gameplay > UI APPS as well):
+        // this row mirrors it (syncDeveloper), it is not a second copy of the choice
+        { key: KEY.developer, type: "toggle", label: "Show developer apps", value: false,
+            hint: "the tools for people who write apps (console, profiler, probe...) are listed under DEVELOPER APPS, the last of the list. Off: they are not listed and not running" },
         { key: "loader", type: "section", label: "Loader", columns: SECTION_COLUMNS },
         // the loader's own option, kept in its own store and shown on Settings > Gameplay > UI APPS as well:
         // this row mirrors that value (syncUpdateBar), it is not a second copy of the choice
@@ -432,7 +440,7 @@ ACEUIAppLoader.drawer = (function () {
         header: null,
         list: null,
         count: null,
-        devHolder: null,        // the developer row's box, painted with the header's colour
+        devSyncing: false,      // the "Show developer apps" row is being filled from the switch, which is not the player changing it
         hint: null,             // the edge line
         zoneBox: null,          // the zone drawn while the settings pane is open
         track: null,            // the list's scrollbar gutter and thumb
@@ -445,9 +453,13 @@ ACEUIAppLoader.drawer = (function () {
         modeWait: null,         // cancels the wait for the game mode on the HUD
         dev: {},                // name -> is it a developer tool, from the rows we built
         developer: false,       // show the apps that call themselves developer tools
-        devRow: null,           // { box, label }, the switch at the foot of the panel
         groups: [],             // { name, title, holder, head, mark, count, body, apps }: the packs' sections of the list
         folded: Object.create(null), // group name -> true, the ones folded away
+        gameGroup: null,        // the group of the game's own widgets, when it is listed
+        devGroup: null,         // the group of the developer tools, when there are any
+        gameRows: [],           // { widget, holder, box, label, note, asked }: its rows
+        gameWait: null,         // the wait for the HUD's layout and mode, when the group could not be built with the drawer
+        mapMode: "",            // the size the track map had when it was switched off here
         openers: {},            // name -> what to open when its OPTIONS button is clicked
         touched: false,         // the user flipped a switch: newer than anything on disk
         touchedNames: {},       // which app switches were flipped before the HUD store was adopted
@@ -1042,6 +1054,14 @@ ACEUIAppLoader.drawer = (function () {
             return id === hudPrefix + app || id.indexOf(hudPrefix + app + "_") === 0;
         };
 
+        // one of the game's own widgets (its row says so with GAME_POINT_PREFIX): the widget itself, while the game has it on
+        if (name.indexOf(GAME_POINT_PREFIX) === 0) {
+            const id = name.slice(GAME_POINT_PREFIX.length);
+            const node = gameWidgetOn(id) === true ? gameWidgetNode(id) : null;
+
+            return node ? [{ node: node, window: false, game: true }] : [];
+        }
+
         if (isVisible(name)) {
             ACEUIAppLoader.panel.attached().forEach(function (panel) {
                 if (panel.window) { return; }
@@ -1091,7 +1111,10 @@ ACEUIAppLoader.drawer = (function () {
 
             if (node.style && (node.style.display === "none" || node.style.visibility === "hidden")) { return null; }
 
-            const r = node.getBoundingClientRect();
+            let r = node.getBoundingClientRect();
+
+            // a game widget may be an element with no size of its own around what it draws: then what it holds
+            if (part.game && !(r.width > 0 && r.height > 0) && node.firstElementChild) { r = node.firstElementChild.getBoundingClientRect(); }
 
             if (!(r.width > 0 && r.height > 0)) { return null; }
 
@@ -1152,7 +1175,8 @@ ACEUIAppLoader.drawer = (function () {
         const active = name !== null && Boolean(state.panel) && options().highlight !== false && !ACEUIAppLoader.hudHidden();
         const rects = active ? highlightRects(name) : [];
         const app = active ? state.apps.filter(function (a) { return a.name === name; })[0] : null;
-        const title = app ? app.title : String(name);
+        const game = active && !app ? state.gameRows.filter(function (row) { return GAME_POINT_PREFIX + row.widget.id === name; })[0] : null;
+        const title = app ? app.title : (game ? game.title : String(name));
 
         rects.forEach(function (r, index) {
             const box = highlightBox(index);
@@ -1388,6 +1412,21 @@ ACEUIAppLoader.drawer = (function () {
         return folded;
     };
 
+    /**
+     * The "Show developer apps" row of the drawer's options says what the developer switch says. The
+     * switch is where it always was (its own stores, `setDeveloper`, the UI APPS tab); until
+     * 2026-12-26 the drawer had it as a row at its foot.
+     */
+    const syncDeveloper = function () {
+        const settings = ACEUIAppLoader.settings;
+
+        if (!settings || !settings.specs(DRAWER_APP).length || settings.get(DRAWER_APP, KEY.developer) === state.developer) { return; }
+
+        state.devSyncing = true;
+        settings.set(DRAWER_APP, KEY.developer, state.developer);
+        state.devSyncing = false;
+    };
+
     /** A group as it stands: its rows there or folded away, and how many it lists. */
     const paintGroup = function (group) {
         const folded = state.folded[group.name] === true;
@@ -1396,6 +1435,187 @@ ACEUIAppLoader.drawer = (function () {
         text(group.mark, folded ? FOLD_SHUT_MARK : FOLD_OPEN_MARK);
         text(group.count, String(group.apps.length));
         mark(group.holder, ATTR.folded, folded);
+    };
+
+    // ---- the game's own widgets --------------------------------------------------------
+
+    /**
+     * The game's HUD widgets that its Settings has a switch for, listed under a title of their own
+     * below the apps (2026-12-26). They are the game's switches, not ours: what is on is read from
+     * the widget's record in the HUD's layout, where the game's Settings reads it, and a switch
+     * here writes that record the way Settings does (`{ mode, visible }`). Nothing of it is kept
+     * in the drawer's own stores. In the game (0.10.2, read from its script and measured):
+     *   - a widget on the page takes `visible` at once, and `storeSettings()` writes its record;
+     *     the HUD saves its layout when the game pauses, and is built again from it on resume
+     *   - some widgets are on the page only at times (chat in multiplayer, the free roam timer
+     *     during an activity): then only the record is written, and the widget reads it when made
+     *   - the radar takes itself off the page when it starts switched off, so switched on here it
+     *     is back only when the HUD is next built (`later`)
+     *   - the track map has three states and shows itself from its record (`loadFromStorage`)
+     */
+    const GAME_GROUP = "game widgets";      // a space: no pack can have this name
+    /** What a game widget's row points the highlight at: this and the widget's id. No app has a name with a colon. */
+    const GAME_POINT_PREFIX = "game:";
+    /** The developer tools' own section of the list, the last one, there while the developer switch is on. */
+    const DEV_GROUP = "developer apps";
+    const GAME_GROUP_TITLE = "Game widgets";
+    const GAME_STORE_PREFIX = "hud_";
+    const GAME_TAG_PREFIX = "ks-";
+    const GAME_ON = "optionOn";
+    const GAME_OFF = "optionOff";
+    const GAME_HIDDEN = "optionHidden";
+    const GAME_MAP_ZOOMED = "optionZoomed";
+    const GAME_MAP_FULL = "optionFull";
+    const GAME_LATER_TEXT = "back after the next pause";
+    const GAME_BOTH = [MODE_RACING, MODE_FREEROAM];
+    /** In the order of the game's Settings; `label` is the game's own text for it, `title` ours when the game gives none. */
+    const GAME_WIDGETS = [
+        { id: "damage", label: "lblHudDamageWidget", title: "Damage", huds: GAME_BOTH },
+        { id: "delta", label: "lblHudDelta", title: "Delta", huds: GAME_BOTH },
+        { id: "laptime", label: "lblHudLaptime", title: "Lap time", huds: [MODE_RACING] },
+        { id: "laptime", label: "lblHudActivityTimer", title: "Activity timer", huds: [MODE_FREEROAM] },
+        { id: "radar", label: "lblHudRadar", title: "Radar", huds: GAME_BOTH, later: true },
+        { id: "sessionbanner", label: "lblHudSessionBanner", title: "Session banner", huds: GAME_BOTH },
+        { id: "speedoradial", label: "lblHudSpeedometer", title: "Speedometer", huds: GAME_BOTH },
+        { id: "trackmap", label: "lblHudTrackMap", title: "Track map", huds: [MODE_RACING], map: true },
+        { id: "minimap", label: "lblHudMiniMap", title: "Mini map", huds: [MODE_FREEROAM] },
+        { id: "tyres", label: "lblHudTyresWidget", title: "Tyres", huds: GAME_BOTH },
+        { id: "chat", label: "lblHudChatWidget", title: "Chat", huds: GAME_BOTH }
+    ];
+
+    /** The widgets of the HUD this is, or none when this is no HUD (or which one is not known yet). */
+    const gameWidgetsHere = function () {
+        const here = currentMode();
+
+        return here ? GAME_WIDGETS.filter(function (widget) { return widget.huds.indexOf(here) >= 0; }) : [];
+    };
+
+    const gameWidgetOf = function (id) {
+        return gameWidgetsHere().filter(function (widget) { return widget.id === id; })[0] || null;
+    };
+
+    /**
+     * The game's own element for a widget, or null: there only when the game has made it, and never
+     * an app's. Every element with the id is looked at: an app of the same name has a root with it.
+     */
+    const gameWidgetNode = function (id) {
+        const found = document.querySelectorAll("[id=\"" + id + "\"]");
+
+        return Array.prototype.filter.call(found, function (node) {
+            return String(node.tagName).toLowerCase().indexOf(GAME_TAG_PREFIX) === 0;
+        })[0] || null;
+    };
+
+    /** The game's text for a widget, in the player's language; ours when the game gives none. */
+    const gameWidgetTitle = function (widget) {
+        const bridge = window.engine;
+        let said = "";
+
+        try { said = bridge && typeof bridge.translate === "function" ? bridge.translate(widget.label) : ""; } catch (ignore) { said = ""; }
+
+        if (typeof said !== "string" || !said || said === widget.label) { return widget.title; }
+
+        // the game gives these in capitals ("TYRES STATUS") and its own screens set them smaller with a style; a
+        // row is written as the apps' rows are. A text with no capitals to speak of is left as it is
+        return said === said.toUpperCase() && said !== said.toLowerCase() ? said.toLowerCase().split(" ").map(function (word) {
+            return word.charAt(0).toUpperCase() + word.slice(1);
+        }).join(" ") : said;
+    };
+
+    /**
+     * Whether the game has a widget switched on; null while the HUD's layout is not there. As the
+     * game's Settings reads it, and for the map as the map itself does: it also hides for
+     * "optionHidden", which Settings does not offer.
+     */
+    const gameWidgetOn = function (id) {
+        const elements = persist.hudElements();
+        const widget = gameWidgetOf(id);
+
+        if (!elements || !widget) { return null; }
+
+        const record = elements[GAME_STORE_PREFIX + id];
+        const settings = record && record.settings;
+
+        if (!settings) { return true; }
+
+        return settings.visible !== false && !(widget.map && (settings.mode === GAME_OFF || settings.mode === GAME_HIDDEN));
+    };
+
+    const paintGameRow = function (row) {
+        const on = gameWidgetOn(row.widget.id) !== false;
+
+        css(row.box, {
+            background: on ? THEME.on : "transparent",
+            borderColor: on ? THEME.on : THEME.inkOff
+        });
+        row.label.style.color = on ? THEME.ink : THEME.inkOff;
+        // switched on, and the game has taken it off the page: it is back when the HUD is next built
+        row.note.style.display = on && row.widget.later && row.asked && !gameWidgetNode(row.widget.id) ? "" : "none";
+        mark(row.holder, ATTR.on, on);
+    };
+
+    /**
+     * Switch one of the game's widgets, as its Settings would. Returns whether it is on afterwards,
+     * or null when there was nothing to switch (no HUD layout yet, or no such widget on this HUD).
+     */
+    const setGameWidget = function (id, on) {
+        const elements = persist.hudElements();
+        const widget = gameWidgetOf(id);
+
+        if (!elements || !widget) { return null; }
+
+        const key = GAME_STORE_PREFIX + id;
+        const node = gameWidgetNode(id);
+        const shown = Boolean(on);
+        const record = elements[key] && typeof elements[key] === "object" ? elements[key] : {};
+        const stored = record.settings && typeof record.settings === "object" ? record.settings : {};
+
+        // the map's size is in the same field as its being off: kept here while it is off, so it comes back as it was
+        if (widget.map && !shown && (stored.mode === GAME_MAP_FULL || stored.mode === GAME_MAP_ZOOMED)) { state.mapMode = stored.mode; }
+
+        const mode = shown ? (widget.map ? (state.mapMode || (node && node.isFullMap ? GAME_MAP_FULL : GAME_MAP_ZOOMED)) : GAME_ON) : GAME_OFF;
+
+        if (node && node.settings && typeof node.storeSettings === "function") {
+            // on the page: the widget's own switch, then its own way of writing its record
+            node.settings.mode = mode;
+            node.visible = shown;
+            node.storeSettings();
+
+            if (typeof node.loadFromStorage === "function") { node.loadFromStorage(); }
+        } else {
+            // not on the page now: the record alone, kept whole but for the two fields Settings writes
+            const next = {};
+            const settings = {};
+
+            Object.keys(record).forEach(function (name) { next[name] = record[name]; });
+            Object.keys(stored).forEach(function (name) { settings[name] = stored[name]; });
+            settings.visible = shown;
+            settings.mode = mode;
+            next.settings = settings;
+            elements[key] = next;
+        }
+
+        state.gameRows.forEach(function (row) {
+            if (row.widget.id === id) {
+                row.asked = true;
+                paintGameRow(row);
+            }
+        });
+        scheduleSync();
+        ACEUIAppLoader.log("[drawer] game widget " + id + " " + (shown ? "on" : "off") + (node ? "" : " (not on the page now: its record only)"));
+
+        return gameWidgetOn(id);
+    };
+
+    const toggleGameWidget = function (id) {
+        const on = gameWidgetOn(id);
+
+        return on === null ? null : setGameWidget(id, !on);
+    };
+
+    /** Whether the player has the game's widgets listed (the drawer's own option; on unless switched off). */
+    const gameWidgetsListed = function () {
+        return options().gameWidgets !== false;
     };
 
     /** Fold a group's rows away, or bring them back. Only the list changes: the apps run as they did. */
@@ -1427,16 +1647,12 @@ ACEUIAppLoader.drawer = (function () {
         });
         state.groups.forEach(paintGroup);
 
+        // the developer tools' title comes and goes with their rows
+        if (state.devGroup) { state.devGroup.holder.style.display = state.developer ? "" : "none"; }
+
         if (state.count) { text(state.count, listedApps().length + " loaded"); }
 
-        if (state.devRow) {
-            css(state.devRow.box, {
-                background: state.developer ? THEME.on : "transparent",
-                borderColor: state.developer ? THEME.on : THEME.inkOff
-            });
-            state.devRow.label.style.color = state.developer ? THEME.ink : THEME.inkOff;
-            mark(state.devHolder, ATTR.on, state.developer);
-        }
+        syncDeveloper();
 
         // measured once the rows' new layout exists: layout reads lag in this engine
         scheduleSync();
@@ -1733,6 +1949,8 @@ ACEUIAppLoader.drawer = (function () {
 
         state.open = true;
         mark(state.panel, ATTR.open, true);
+        // the game's widgets may have been switched in its Settings since: the rows say what its record says now
+        ACEUIAppLoader.safely("[drawer] game widgets", syncGameGroup);
         state.panel.style.visibility = "";
         // with a fade the transition names opacity only, so this move is instant: unparked, then faded in
         state.panel.style.transform = "translateX(0)";
@@ -2093,8 +2311,6 @@ ACEUIAppLoader.drawer = (function () {
         state.headBg = rgba(HEADER_RGB, alpha);
         state.groups.forEach(function (group) { group.head.style.background = state.headBg; });
 
-        if (state.devHolder) { state.devHolder.style.background = rgba(HEADER_RGB, alpha); }
-
         css(state.hint, {
             left: left ? Math.round(m.offsetPx) + "px" : "auto",
             right: left ? "auto" : Math.round(m.offsetPx) + "px",
@@ -2146,6 +2362,16 @@ ACEUIAppLoader.drawer = (function () {
 
     const onSettingChange = function (key) {
         applyLook();
+
+        // every key, so Reset to defaults brings the group back too
+        if (state.built) { ACEUIAppLoader.safely("[drawer] game widgets", syncGameGroup); }
+
+        // the player flipped "Show developer apps" (not syncDeveloper filling it in): that is the developer switch
+        if (key === KEY.developer && state.built && !state.devSyncing) {
+            const shown = ACEUIAppLoader.settings.get(DRAWER_APP, KEY.developer) === true;
+
+            if (shown !== state.developer) { setDeveloper(shown); }
+        }
 
         // the player flipped the row (not syncUpdateBar filling it in, and not before the real value was read:
         // a Reset to defaults in that moment must not overwrite a choice the pane has not seen yet)
@@ -2279,6 +2505,8 @@ ACEUIAppLoader.drawer = (function () {
             display: state.openers[app.name] ? "" : "none"
         });
 
+        const point = app.point || app.name;
+
         named(box, PART.box);
         named(label, PART.label);
         named(gear, PART.gear);
@@ -2288,14 +2516,14 @@ ACEUIAppLoader.drawer = (function () {
 
         row.addEventListener("mouseenter", function () {
             row.style.background = THEME.hoverBg;
-            // the developer switch at the foot is a row too, and is nobody's widget
-            if (app.name) { ACEUIAppLoader.safely("[drawer] highlight " + app.name, function () { pointAt(app.name); }); }
+            // a row that is nobody's app has no name; a game widget's row points at the widget
+            if (point) { ACEUIAppLoader.safely("[drawer] highlight " + point, function () { pointAt(point); }); }
         });
         row.addEventListener("mouseleave", function () {
             row.style.background = "transparent";
 
             // leaving one row for the next fires this after the next row's enter in some engines: only the row left clears
-            if (highlight.pointed === app.name) { pointAt(null); }
+            if (point && highlight.pointed === point) { pointAt(null); }
         });
         // A right press on the row is the OPTIONS button without having to aim at it: what the app registered
         // is opened, and for an app with loader settings shut again on the next (2026-12-19). A press and not a
@@ -2359,22 +2587,6 @@ ACEUIAppLoader.drawer = (function () {
         state.apps.push(app);
         state.dev[app.name] = app.developer;
         paintSwitch(app);
-
-        return holder;
-    };
-
-    /**
-     * The switch at the foot of the panel. It is the same row as an app's, one section
-     * down: the tools it lists are not apps a player chose to install, so they are not in
-     * the list with them.
-     */
-    const buildDeveloperRow = function () {
-        const app = { name: "", title: DEV_TEXT };
-        const holder = named(div({ flex: "0 0 auto", borderTop: THEME.border, background: THEME.headerBg }), PART.developer);
-
-        holder.appendChild(buildRow(app, toggleDeveloper));
-        state.devRow = { box: app.box, label: app.label };
-        state.devHolder = holder;
 
         return holder;
     };
@@ -2449,10 +2661,73 @@ ACEUIAppLoader.drawer = (function () {
         return built;
     };
 
+    const buildGameRow = function (widget) {
+        const app = { name: "", point: GAME_POINT_PREFIX + widget.id, title: gameWidgetTitle(widget) };
+        const holder = named(div({ borderBottom: THEME.border }), PART.widget);
+        const row = { widget: widget, holder: holder, title: app.title, asked: false };
+
+        mark(holder, ATTR.widget, widget.id);
+        holder.appendChild(buildRow(app, function () {
+            ACEUIAppLoader.safely("[drawer] game widget " + widget.id, function () { toggleGameWidget(widget.id); });
+        }));
+        row.box = app.box;
+        row.label = app.label;
+        row.note = css(named(text(document.createElement("div"), GAME_LATER_TEXT), PART.note), {
+            display: "none",
+            padding: "0 0.6em 0.3em 1.7em",
+            color: THEME.inkDim,
+            fontSize: "0.6em"
+        });
+        holder.appendChild(row.note);
+
+        return row;
+    };
+
+    /**
+     * The game's widgets as the last group of the list: there when the player has them listed, this
+     * is a HUD and its layout is known; built when that becomes so, taken away when it stops being
+     * so, and otherwise put in step with the game's record. Called when the drawer is built, when
+     * it opens and when the option changes.
+     */
+    const syncGameGroup = function () {
+        const wanted = Boolean(state.list) && gameWidgetsListed() && persist.hudElements() !== null && gameWidgetsHere().length > 0;
+
+        if (!wanted) {
+            if (state.gameGroup) {
+                if (state.gameGroup.holder.parentNode) { state.gameGroup.holder.parentNode.removeChild(state.gameGroup.holder); }
+
+                state.groups.splice(state.groups.indexOf(state.gameGroup), 1);
+                state.gameGroup = null;
+                state.gameRows = [];
+                scheduleSync();
+            }
+
+            return false;
+        }
+
+        if (!state.gameGroup) {
+            const built = buildGroup({ name: GAME_GROUP, title: GAME_GROUP_TITLE });
+
+            state.gameRows = gameWidgetsHere().map(buildGameRow);
+            state.gameRows.forEach(function (row) { built.body.appendChild(row.holder); });
+            built.apps = state.gameRows;
+            built.head.style.background = state.headBg || THEME.headerBg;
+            // after the apps and the packs, before the developer tools: those are always the last
+            state.list.insertBefore(built.holder, state.devGroup ? state.devGroup.holder : null);
+            state.gameGroup = built;
+            paintGroup(built);
+            scheduleSync();
+        }
+
+        state.gameRows.forEach(paintGameRow);
+
+        return true;
+    };
+
     /**
      * Which of the listed apps go under a pack's title: `[{ name, title, entries }]`, by title, as
      * the UI APPS tab orders them (its `grouped`, so the two lists agree). A developer tool is
-     * never listed under a pack: those rows come and go with the switch at the foot.
+     * never listed under a pack: those rows come and go with the developer switch.
      */
     const packGroups = function (listed) {
         const uiapps = ACEUIAppLoader.uiapps;
@@ -2532,9 +2807,17 @@ ACEUIAppLoader.drawer = (function () {
         state.jumpsLogged = 0;
         state.apps = [];
         state.groups = [];
+        state.gameGroup = null;
+        state.devGroup = null;
+        state.gameRows = [];
+        // the list of the drawer before this one is not a place to put the group, should a setting change on the way
+        state.list = null;
+
+        if (state.gameWait) { state.gameWait(); }
+
+        state.gameWait = null;
         state.folded = foldedOf(persist.readLocal(FOLD_STORE_KEY));
         state.dev = {};
-        state.devRow = null;
         // the panel below starts parked off-screen, so the flag has to agree: rebuilding
         // while it was open would otherwise leave `open()` thinking it already is
         state.open = false;
@@ -2570,9 +2853,12 @@ ACEUIAppLoader.drawer = (function () {
         groups.forEach(function (group) {
             group.entries.forEach(function (entry) { packed[entry.name] = true; });
         });
-        // the apps of no pack first, in the order they always had; then each pack's under its title
+        const tools = listed.filter(function (entry) { return entry.info && entry.info.developer; });
+
+        // the apps of no pack first, in the order they always had; then each pack's under its title; the developer
+        // tools under theirs, the last of the list
         listed.forEach(function (entry) {
-            if (packed[entry.name]) { return; }
+            if (packed[entry.name] || tools.indexOf(entry) >= 0) { return; }
 
             state.list.appendChild(buildApp(entry));
             applyVisibility(entry.name);
@@ -2588,13 +2874,24 @@ ACEUIAppLoader.drawer = (function () {
             state.list.appendChild(built.holder);
         });
 
+        if (tools.length) {
+            const built = buildGroup({ name: DEV_GROUP, title: DEV_TEXT });
+
+            tools.forEach(function (entry) {
+                built.body.appendChild(buildApp(entry));
+                built.apps.push(state.apps[state.apps.length - 1]);
+                applyVisibility(entry.name);
+            });
+            state.list.appendChild(built.holder);
+            state.devGroup = built;
+        }
+
         if (!listed.length) {
             state.list.appendChild(css(named(text(document.createElement("div"), EMPTY_TEXT), PART.empty), {
                 padding: "0.5em 0.6em", color: THEME.inkDim, fontSize: "0.65em"
             }));
         }
 
-        panel.appendChild(buildDeveloperRow());
 
         // a pointer on the panel never closes it, whatever the mousemove maths says
         panel.addEventListener("mouseenter", cancelClose);
@@ -2616,6 +2913,17 @@ ACEUIAppLoader.drawer = (function () {
 
         wire();
         applyLook();
+        ACEUIAppLoader.safely("[drawer] game widgets", syncGameGroup);
+
+        // the HUD's layout and which HUD this is arrive a little after the drawer is built: the group follows
+        // then, also for a pinned drawer, which is never opened again
+        if (!state.gameGroup && ACEUIAppLoader.page === HUD_PAGE) {
+            state.gameWait = persist.whenTrue(function () { return persist.hudElements() !== null && currentMode() !== null; }, function () {
+                state.gameWait = null;
+                ACEUIAppLoader.safely("[drawer] game widgets", syncGameGroup);
+            }, { waitMs: HUD_WAIT_MS });
+        }
+
         refreshRows();
         scheduleSync();
 
@@ -2740,6 +3048,13 @@ ACEUIAppLoader.drawer = (function () {
         ATTR: ATTR,
         FOLD_STORE_KEY: FOLD_STORE_KEY,
         setFolded: setFolded,
+        GAME_WIDGETS: GAME_WIDGETS,
+        GAME_GROUP: GAME_GROUP,
+        DEV_GROUP: DEV_GROUP,
+        gameWidgetOn: gameWidgetOn,
+        setGameWidget: setGameWidget,
+        toggleGameWidget: toggleGameWidget,
+        syncGameGroup: syncGameGroup,
         // for the tests: what the rows call, and what is tinted. Not for apps
         pointAt: pointAt,
         highlighted: function () { return highlight.shown > 0 ? highlight.pointed : null; }

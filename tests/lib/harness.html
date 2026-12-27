@@ -5722,8 +5722,20 @@ document.addEventListener("DOMContentLoaded", function () {
             eq(panel.querySelectorAll(".ace-drawer-header > .ace-drawer-button").length, 2, "OPTIONS and PIN");
             one(".ace-drawer-body > .ace-drawer-list"); one(".ace-drawer-body > .ace-drawer-track > .ace-drawer-thumb");
             eq(document.querySelectorAll(".ace-drawer-edge").length, 1); eq(document.querySelectorAll(".ace-drawer-zone").length, 1);
-            eq(panel.querySelectorAll(".ace-drawer-list > .ace-drawer-app").length, 3, "a part for each app, straight in the list");
-            eq(panel.querySelectorAll(".ace-drawer-group").length, 0, "no pack, no group");
+            eq(panel.querySelectorAll(".ace-drawer-list > .ace-drawer-app").length, 2, "a part for each app, straight in the list");
+            eq(panel.querySelectorAll(".ace-drawer-app").length, 3, "and the developer tool's, under the tools' own title");
+            eq(panel.querySelectorAll(".ace-drawer-group").length, 1, "no pack: the only group is the developer tools'");
+
+            // the developer tools: a group of their own, the last of the list, there while the switch at the foot is on
+            const tools = one(".ace-drawer-group[data-group=\"developer apps\"]");
+            const shown = d.developerShown();
+
+            eq(panel.querySelector(".ace-drawer-list").lastChild, tools);
+            eq(tools.querySelector(".ace-drawer-group-title").textContent, "DEVELOPER APPS"); eq(tools.querySelector(".ace-drawer-group-count").textContent, "1");
+            eq(tools.querySelectorAll(".ace-drawer-group-body > .ace-drawer-app[data-drawer-app=\"devtool\"]").length, 1);
+            d.setDeveloper(true); eq(tools.style.display, "");
+            d.setDeveloper(false); eq(tools.style.display, "none", "gone with its rows");
+            d.setDeveloper(shown);
 
             // an app: which, whether it is on, what the loader made of it
             eq(app("alpha").getAttribute("data-status"), "loaded"); eq(app("alpha").getAttribute("data-developer"), "false");
@@ -5748,14 +5760,27 @@ document.addEventListener("DOMContentLoaded", function () {
             d.setPinned(true); eq(panel.getAttribute("data-pinned"), "true");
             d.setPinned(false); eq(panel.getAttribute("data-pinned"), "false"); d.close();
 
-            const foot = one(".ace-drawer-developer");
+            // no switch at the foot any more: the developer switch is a row of the drawer's own options, and says what the switch says
+            const S = ACEUIAppLoader.settings, A = d.DRAWER_APP;
             const dev = d.developerShown();
 
-            eq(foot.getAttribute("data-on"), String(dev));
-            eq(foot.querySelector(".ace-drawer-row > .ace-drawer-label").textContent, "DEVELOPER APPS");
-            eq(foot.hasAttribute("data-drawer-app"), false, "nobody's app");
-            eq(panel.querySelectorAll("[data-app]").length, 0, "the loader's own mark of an app's root is on no part of the drawer");
-            d.toggleDeveloper(); eq(foot.getAttribute("data-on"), String(!dev)); d.toggleDeveloper();
+            eq(panel.querySelectorAll(".ace-drawer-developer").length, 0);
+            eq(panel.lastChild, panel.querySelector(".ace-drawer-body"), "the list is the last of the panel");
+            eq(d.SPECS.filter(function (spec) { return spec.key === "developer"; })[0].label, "Show developer apps");
+            eq(S.get(A, "developer"), dev, "filled from the switch");
+            d.setDeveloper(!dev); eq(S.get(A, "developer"), !dev, "follows the switch, whoever flips it");
+            d.toggleDeveloper(); eq(S.get(A, "developer"), dev);
+            // the player flips the row: that is the switch
+            S.set(A, "developer", true);
+            eq(d.developerShown(), true); eq(tools.style.display, ""); eq(d.state.count.textContent, "3 loaded");
+            S.set(A, "developer", false);
+            eq(d.developerShown(), false); eq(tools.style.display, "none"); eq(d.state.count.textContent, "2 loaded");
+            eq((P.readLocal(d.DEV_STORE_KEY) || {}).on, false, "and stored where the switch always was");
+            S.set(A, "developer", true); eq((P.readLocal(d.DEV_STORE_KEY) || {}).on, true); S.set(A, "developer", false);
+            // Reset to defaults puts it where a new install has it: off
+            d.setDeveloper(true); d.resetSettings();
+            eq(d.developerShown(), false);
+            d.setDeveloper(dev);
 
             // nothing is styled by a name: what the drawer draws is its inline styles, as before
             eq(app("alpha").querySelector(".ace-drawer-row").style.padding, "0.3em 0.6em");
@@ -5793,9 +5818,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 let panel = d.build(list);
                 const listNode = panel.querySelector(".ace-drawer-list");
 
-                eq(names(listNode.children), "alpha devtool beta group:apack group:zpack", "no pack first, in the order given; then the packs by title; an empty pack not at all");
+                eq(names(listNode.children), "alpha beta group:apack group:zpack group:developer apps", "no pack first, in the order given; then the packs by title; an empty pack not at all; the developer tools last");
+                eq(names(panel.querySelectorAll(".ace-drawer-group[data-group=\"developer apps\"] .ace-drawer-app")), "devtool", "a developer tool a pack names is with the tools");
                 eq(d.state.apps.length, 6, "a row for every app as before");
-                eq(d.state.groups.length, 2, "and the two groups");
+                eq(d.state.groups.length, 3, "and the three groups");
                 eq(d.state.count.textContent, d.developerShown() ? "6 loaded" : "5 loaded", "the header counts the apps, not the titles");
 
                 const group = function (name) { return panel.querySelector(".ace-drawer-group[data-group=\"" + name + "\"]"); };
@@ -5827,7 +5853,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 // and stays folded when the drawer is built again (the HUD coming back from a pause)
                 panel = d.build(list);
-                eq(d.state.groups.length, 2, "built again, not added to");
+                eq(d.state.groups.length, 3, "built again, not added to");
                 eq(group("zpack").getAttribute("data-folded"), "true");
                 eq(group("zpack").querySelector(".ace-drawer-group-body").style.display, "none");
                 group("zpack").querySelector(".ace-drawer-group-head").click();
@@ -6353,6 +6379,270 @@ document.addEventListener("DOMContentLoaded", function () {
             window.ModelUIState = gamemode ? { gamemode: gamemode } : undefined;
             return function () { ACEUIAppLoader.page = was.page; window.ModelUIState = was.ui; };
         };
+
+        t("drawer: the game's own widgets are listed under a title of their own, and a row switches one as the game's Settings does", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist, S = ACEUIAppLoader.settings;
+            const had = { hud: window.HUD, engine: window.engine };
+            const made = [];
+            const list = [{ name: "alpha", info: { title: "Alpha App" }, status: "loaded" }];
+            // a widget as the game's script makes one (KsHTMLHudElement, 0.10.2): `visible` puts the class on, storeSettings writes its record
+            const widget = function (id, tag, extra) {
+                const node = document.createElement(tag);
+
+                node.id = id;
+                node.settings = { align: "top", visible: true, mode: null };
+                Object.defineProperty(node, "visible", {
+                    configurable: true,
+                    get: function () { return node.settings.visible; },
+                    set: function (value) { node.settings.visible = value; node.classList.toggle("hidden", value === false); }
+                });
+                node.storeSettings = function () { window.HUD.elementModified("hud_" + id, { x: 1, y: 2, settings: node.settings }); };
+                Object.keys(extra || {}).forEach(function (key) { node[key] = extra[key]; });
+                center.appendChild(node);
+                made.push(node);
+
+                return node;
+            };
+            let back = onHud("timing");
+            let panel = null;
+            const group = function () { return panel.querySelector(".ace-drawer-group[data-group=\"game widgets\"]"); };
+            const row = function (id) { return group().querySelector(".ace-drawer-widget[data-widget=\"" + id + "\"]"); };
+            const ids = function () { return Array.prototype.map.call(group().querySelectorAll(".ace-drawer-group-body > .ace-drawer-widget"), function (node) { return node.getAttribute("data-widget"); }).join(" "); };
+            const labelOf = function (id) { return row(id).querySelector(".ace-drawer-label").textContent; };
+            const noteShown = function (id) { return row(id).querySelector(".ace-drawer-note").style.display !== "none"; };
+            const elements = function () { return window.HUD.StoredData.layouts.default.elements; };
+
+            P.writeLocal(d.FOLD_STORE_KEY, null);
+            // the game gives its texts in capitals; one that is not is left as it is
+            window.engine = { translate: function (id) { return id === "lblHudTyresWidget" ? "TYRES STATUS" : (id === "lblHudChatWidget" ? "Le chat" : id); } };
+            window.HUD = makeHud({
+                hud_tyres: { x: 5, y: 6, settings: { visible: false, mode: "optionOff" } },
+                hud_radar: { settings: { visible: false } },
+                hud_delta: { x: 9, y: 8, settings: { visible: true, align: "top" } }
+            });
+
+            try {
+                const tyres = widget("tyres", "ks-hudtyres");
+
+                tyres.visible = false;
+                panel = d.build(list);
+
+                // the racing HUD's nine, in the order of the game's Settings, after the apps; the game's text where it gives one
+                eq(panel.querySelector(".ace-drawer-list").lastChild, group(), "the last of the list, with no developer tools");
+                eq(group().querySelector(".ace-drawer-group-title").textContent, "GAME WIDGETS");
+                eq(group().querySelector(".ace-drawer-group-count").textContent, "9");
+                eq(ids(), "damage delta laptime radar sessionbanner speedoradial trackmap tyres chat");
+                eq(labelOf("tyres"), "Tyres Status", "written as the apps' rows are, not in capitals"); eq(labelOf("chat"), "Le chat");
+                eq(labelOf("damage"), "Damage"); eq(labelOf("laptime"), "Lap time");
+
+                // pointing at a row tints the widget, as it does an app's: only while the game has it on and on the page
+                const enter = function (id) { row(id).querySelector(".ace-drawer-row").dispatchEvent(new MouseEvent("mouseenter")); };
+                const leave = function (id) { row(id).querySelector(".ace-drawer-row").dispatchEvent(new MouseEvent("mouseleave")); };
+                const speedo = widget("speedoradial", "ks-hudspeedo-radial");
+
+                speedo.style.cssText = "position:fixed;left:40px;top:50px;width:120px;height:60px";
+                d.open();
+                enter("speedoradial");
+                eq(d.highlighted(), "game:speedoradial");
+                const tint = d.state.panel.parentNode.querySelector("div[style*=\"left: 40px\"]");
+
+                ok(tint && tint.style.top === "50px" && tint.style.width === "120px" && tint.style.height === "60px", "the tint is on the widget");
+                eq(tint.textContent, "Speedometer", "with the row's name");
+                leave("speedoradial");
+                eq(d.highlighted(), null);
+                // an element with no size of its own around what it draws: what it holds
+                const inner = document.createElement("div");
+
+                speedo.style.cssText = "position:fixed;left:0;top:0;width:0;height:0";
+                inner.style.cssText = "position:fixed;left:40px;top:50px;width:80px;height:30px";
+                speedo.appendChild(inner);
+                enter("speedoradial"); eq(d.highlighted(), "game:speedoradial"); leave("speedoradial");
+                // switched off, or not on the page: nothing to tint
+                tyres.style.cssText = "position:fixed;left:10px;top:10px;width:50px;height:50px";
+                enter("tyres"); eq(d.highlighted(), null, "off"); leave("tyres");
+                tyres.style.cssText = "";
+                enter("damage"); eq(d.highlighted(), null, "not on the page"); leave("damage");
+                speedo.remove();
+                d.close();
+                eq(row("tyres").getAttribute("data-on"), "false"); eq(row("radar").getAttribute("data-on"), "false");
+                eq(row("damage").getAttribute("data-on"), "true", "no record: on, as the game's Settings shows it");
+                eq(d.gameWidgetOn("tyres"), false); eq(d.gameWidgetOn("damage"), true);
+
+                // they are the game's, not apps: no app row, not counted, nothing of them in the drawer's own switches
+                eq(d.state.apps.length, 1); eq(d.state.count.textContent, "1 loaded");
+                eq(group().querySelectorAll(".ace-drawer-app").length, 0); eq(panel.querySelectorAll("[data-app]").length, 0);
+
+                // a widget on the page: its own switch, its own way of writing the record, and the mode the game's Settings writes
+                row("tyres").querySelector(".ace-drawer-row").click();
+                eq(tyres.visible, true); eq(tyres.classList.contains("hidden"), false); eq(tyres.settings.mode, "optionOn");
+                eq(elements().hud_tyres.settings, tyres.settings, "stored by the widget itself");
+                eq(row("tyres").getAttribute("data-on"), "true");
+                row("tyres").querySelector(".ace-drawer-row").click();
+                eq(tyres.visible, false); eq(tyres.classList.contains("hidden"), true); eq(tyres.settings.mode, "optionOff");
+                eq(row("tyres").getAttribute("data-on"), "false");
+                eq(d.setGameWidget("tyres", true), true); eq(d.toggleGameWidget("tyres"), false);
+
+                // a widget that is not on the page now: its record alone, kept whole but for the two fields
+                eq(d.setGameWidget("delta", false), false);
+                eq(JSON.stringify(elements().hud_delta), "{\"x\":9,\"y\":8,\"settings\":{\"visible\":false,\"align\":\"top\",\"mode\":\"optionOff\"}}");
+                eq(d.setGameWidget("chat", false), false);
+                eq(JSON.stringify(elements().hud_chat), "{\"settings\":{\"visible\":false,\"mode\":\"optionOff\"}}");
+                eq(row("chat").getAttribute("data-on"), "false"); d.setGameWidget("chat", true);
+                eq(row("chat").getAttribute("data-on"), "true"); eq(noteShown("chat"), false, "nothing to say of one the game makes only at times");
+                d.setGameWidget("chat", false);
+
+                // an app's element that happens to have a widget's id is not the game's widget
+                const mine = document.createElement("div");
+
+                mine.id = "sessionbanner"; mine.settings = {}; mine.storeSettings = function () { throw new Error("not the game's"); };
+                center.appendChild(mine); made.push(mine);
+                eq(d.setGameWidget("sessionbanner", false), false);
+                eq(elements().hud_sessionbanner.settings.visible, false);
+                // and the game's own, made after it, is found behind it
+                const banner = widget("sessionbanner", "ks-sessionbanner");
+
+                eq(d.setGameWidget("sessionbanner", true), true);
+                eq(banner.settings.mode, "optionOn", "the game's widget took it");
+                banner.remove();
+
+                // the radar took itself off the page when it started switched off: switched on, it is back with the next HUD
+                eq(noteShown("radar"), false);
+                row("radar").querySelector(".ace-drawer-row").click();
+                eq(elements().hud_radar.settings.visible, true); eq(elements().hud_radar.settings.mode, "optionOn");
+                eq(row("radar").getAttribute("data-on"), "true");
+                eq(noteShown("radar"), true); eq(row("radar").querySelector(".ace-drawer-note").textContent, "back after the next pause");
+                row("radar").querySelector(".ace-drawer-row").click();
+                eq(noteShown("radar"), false, "off again: nothing to wait for");
+                row("radar").querySelector(".ace-drawer-row").click();
+                widget("radar", "ks-hudradar");
+                d.syncGameGroup();
+                eq(noteShown("radar"), false, "and it is there");
+
+                // the track map: three states in its record, and it shows itself from the record
+                let loads = 0;
+                const map = widget("trackmap", "ks-hudtrackmap", { isFullMap: true, loadFromStorage: function () { loads += 1; } });
+
+                eq(d.setGameWidget("trackmap", false), false);
+                eq(map.settings.mode, "optionOff"); eq(map.visible, false); eq(loads, 1);
+                eq(d.setGameWidget("trackmap", true), true);
+                eq(map.settings.mode, "optionFull", "the size it has, when its record never said"); eq(loads, 2);
+                map.isFullMap = false; d.state.mapMode = ""; map.settings.mode = null; map.storeSettings();
+                d.setGameWidget("trackmap", false); d.setGameWidget("trackmap", true);
+                eq(map.settings.mode, "optionZoomed");
+                // the size its record gave is the one it comes back at, on the page or not
+                map.settings.mode = "optionFull"; map.storeSettings();
+                d.setGameWidget("trackmap", false); eq(map.settings.mode, "optionOff");
+                d.setGameWidget("trackmap", true); eq(map.settings.mode, "optionFull", "although the map itself says zoomed by now");
+                map.remove();
+                d.setGameWidget("trackmap", false); eq(elements().hud_trackmap.settings.mode, "optionOff");
+                d.setGameWidget("trackmap", true); eq(elements().hud_trackmap.settings.mode, "optionFull");
+                center.appendChild(map);
+
+                // a record that is not what the game writes is not copied letter by letter
+                elements().hud_chat = "junk";
+                eq(d.setGameWidget("chat", false), false);
+                eq(JSON.stringify(elements().hud_chat), "{\"settings\":{\"visible\":false,\"mode\":\"optionOff\"}}");
+                elements().hud_chat = { x: 3, settings: "junk" };
+                d.setGameWidget("chat", false);
+                eq(JSON.stringify(elements().hud_chat), "{\"x\":3,\"settings\":{\"visible\":false,\"mode\":\"optionOff\"}}");
+                elements().hud_trackmap = { settings: { visible: true, mode: "optionOff" } };
+                eq(d.gameWidgetOn("trackmap"), false, "off by its mode alone, as the game's Settings reads it");
+                elements().hud_trackmap = { settings: { visible: true, mode: "optionHidden" } };
+                eq(d.gameWidgetOn("trackmap"), false);
+                elements().hud_damage = { settings: { visible: true, mode: "optionOff" } };
+                eq(d.gameWidgetOn("damage"), true, "an on/off widget goes by visible alone, as the game's Settings reads it");
+
+                // switched in the game's Settings meanwhile: the rows say what the record says when the drawer opens
+                elements().hud_damage = { settings: { visible: false } };
+                eq(row("damage").getAttribute("data-on"), "true", "not yet");
+                d.close(); d.open();
+                eq(row("damage").getAttribute("data-on"), "false");
+                d.close();
+
+                // nothing of the game's widgets in the drawer's own stores
+                ["tyres", "radar", "trackmap", "damage"].forEach(function (id) { eq(id in d.state.visible, false, id); });
+
+                // its title folds it like a pack's, and follows the look
+                eq(group().querySelector(".ace-drawer-group-head").style.background, d.state.header.style.background);
+                group().querySelector(".ace-drawer-group-head").click();
+                eq(group().getAttribute("data-folded"), "true");
+                eq(group().querySelector(".ace-drawer-group-body").style.display, "none");
+                group().querySelector(".ace-drawer-group-head").click();
+
+                // the player's option: off, the group is gone; back on (or Reset to defaults), it is there again
+                const groups = d.state.groups.length;
+
+                S.set(d.DRAWER_APP, "gameWidgets", false);
+                eq(group(), null); eq(d.state.groups.length, groups - 1);
+                eq(d.setGameWidget("tyres", true), true, "the call still switches: it is the list the option is about");
+                d.resetSettings();
+                ok(group(), "listed again"); eq(d.state.groups.length, groups);
+                eq(row("tyres").getAttribute("data-on"), "true");
+                eq(d.DEFAULTS.gameWidgets, true, "listed unless switched off");
+
+                // the free roam HUD has its own nine: the mini map and the activity timer, no track map
+                back(); back = onHud("freeroam");
+                panel = d.build(list);
+                eq(ids(), "damage delta laptime radar sessionbanner speedoradial minimap tyres chat");
+                eq(labelOf("laptime"), "Activity timer"); eq(labelOf("minimap"), "Mini map");
+                eq(d.setGameWidget("trackmap", false), null, "not a widget of this HUD"); eq(d.gameWidgetOn("trackmap"), null);
+
+                // a HUD whose layout is not there yet: no group; it is built when the drawer next opens with the layout there
+                const hud = window.HUD;
+
+                window.HUD = undefined;
+                panel = d.build(list);
+                eq(group(), null); eq(d.gameWidgetOn("tyres"), null); eq(d.setGameWidget("tyres", false), null); eq(d.toggleGameWidget("tyres"), null);
+                window.HUD = hud;
+                d.open();
+                ok(group(), "built on opening"); eq(ids().split(" ").length, 9);
+                d.close();
+
+                // with developer tools installed, theirs is the last and the game's widgets come before it, also when built later
+                const withTool = list.concat([{ name: "devtool", info: { title: "Dev Tool", developer: true }, status: "loaded" }]);
+                const order = function () { return Array.prototype.map.call(panel.querySelectorAll(".ace-drawer-list > .ace-drawer-group"), function (node) { return node.getAttribute("data-group"); }).join(", "); };
+
+                panel = d.build(withTool);
+                eq(order(), "game widgets, developer apps");
+                window.HUD = undefined;
+                panel = d.build(withTool);
+                eq(order(), "developer apps");
+                window.HUD = hud;
+                d.open(); d.close();
+                eq(order(), "game widgets, developer apps");
+
+                // a pinned drawer is never opened again: the group follows when the layout is there
+                window.HUD = undefined;
+                d.setPinned(true);
+                panel = d.build(list);
+                eq(d.state.open, true); eq(group(), null);
+                ok(typeof d.state.gameWait === "function", "waiting for the layout");
+                window.HUD = hud;
+                d.syncGameGroup();
+                ok(group(), "there once the layout is");
+                // built again while it waits: the wait before is let go
+                window.HUD = undefined;
+                panel = d.build(list);
+                const waiting = d.state.gameWait;
+
+                panel = d.build(list);
+                ok(d.state.gameWait && d.state.gameWait !== waiting, "a wait of its own");
+                window.HUD = hud;
+                d.setPinned(false); d.close();
+
+                // and no HUD at all (a menu, a page with apps): never
+                back(); back = function () {};
+                panel = d.build(list);
+                eq(group(), null); eq(d.gameWidgetOn("tyres"), null);
+            } finally {
+                made.forEach(function (node) { node.remove(); });
+                back();
+                window.HUD = had.hud; window.engine = had.engine;
+                d.resetSettings();
+                P.writeLocal(d.FOLD_STORE_KEY, null);
+                d.build([list[0], { name: "beta", info: { title: "Beta App" }, status: "failed" }]);
+            }
+        });
 
         t("drawer (modes, 2026-12-13): an app limited to one HUD is off on the other, and on everywhere off the HUD", function () {
             const d = ACEUIAppLoader.drawer;

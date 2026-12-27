@@ -10,7 +10,8 @@ Every app shows up in the app drawer: a panel that lives off one edge of the scr
 - **The choice is kept** across the HUD reload on Escape and resume, and across a game restart.
 - **An app that failed to load still gets a row**, saying why. It does not vanish silently.
 - **An OPTIONS button** on a row opens that app's options window.
-- **A DEVELOPER APPS switch** at the foot.
+- **A DEVELOPER APPS switch** at the foot. From loader 0.31.0 (not released yet) the switch is "Show developer apps" in the drawer's options, and the tools are listed under a title of their own, always the last.
+- **The game's own widgets under GAME WIDGETS**, from loader 0.31.0 (not released yet). See [The game's widgets in the drawer](the-games-widgets-in-the-drawer.md).
 - **A pack's apps under the pack's title**, from loader 0.31.0 (not released yet). A click on the title folds them away. The apps of no pack stay first.
 
 The drawer is part of the loader, not an app, because the loader is the only thing that knows what is installed.

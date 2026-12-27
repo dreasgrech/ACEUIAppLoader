@@ -24,7 +24,8 @@ They style nothing. The drawer still draws itself with inline styles, so it look
 | its title row | `ace-drawer-group-head` | |
 | in the title row | `ace-drawer-group-mark`, `ace-drawer-group-title`, `ace-drawer-group-count` | |
 | its apps | `ace-drawer-group-body` | |
-| the foot | `ace-drawer-developer` | `data-on` |
+| one of the game's widgets | `ace-drawer-widget` | `data-widget`, `data-on` |
+| a line under its row | `ace-drawer-note` | |
 | the edge line | `ace-drawer-edge` | |
 | the zone, drawn while its options are open | `ace-drawer-zone` | |
 
@@ -36,6 +37,7 @@ The same names are in `ACEUIAppLoader.drawer.PART` and `ACEUIAppLoader.drawer.AT
 - **`data-on`**, **`data-open`**, **`data-pinned`**, **`data-folded`** and **`data-developer`** are `"true"` or `"false"`.
 - **`data-status`** is what the loader made of the app, `"loaded"` or `"failed"` for instance.
 - **`data-side`** is `"left"` or `"right"`.
+- **`data-widget`** is the game's id for the widget, `"tyres"` for instance. The game's widgets sit in a group whose `data-group` is `"game widgets"`, and the developer tools in one whose `data-group` is `"developer apps"`.
 
 ## Finding a part
 
