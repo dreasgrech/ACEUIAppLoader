@@ -879,6 +879,27 @@ document.addEventListener("DOMContentLoaded", function () {
         eq(d.gameWidgetOn("no-such-widget"), null);
     });
 
+    t("contract: the drawer's theme and its row hook", function () {
+        const d = A.drawer;
+        const was = d.theme();
+
+        ["ink", "inkDim", "inkOff", "on", "hoverBg", "border", "font", "title", "panelRgb", "headerRgb", "edge", "highlightBg", "highlightBorder", "highlightLabelBg"].forEach(function (key) {
+            eq(typeof was[key], "string", key);
+        });
+        eq(d.theme({ on: "rgb(9, 9, 9)", unknown: "x" }).on, "rgb(9, 9, 9)");
+        eq(A.dom.THEME.on === "rgb(9, 9, 9)", false, "the library's own is not the drawer's to change");
+        eq(d.resetTheme().on, was.on);
+
+        const told = [];
+        const stop = d.onRow(function (row) { told.push(row.kind + ":" + row.name + ":" + typeof row.holder + typeof row.row + typeof row.box + typeof row.label + ":" + row.title + ":" + row.developer); });
+
+        d.build([{ name: "hooked", info: { title: "Hooked" }, status: "loaded" }]);
+        eq(told.join(" "), "app:hooked:objectobjectobjectobject:Hooked:false");
+        eq(typeof stop, "function"); stop();
+        d.build([]);
+        eq(told.length, 1);
+    });
+
     H.finish(window.__warn.map(function (w) { return "WARN " + w; }));
 });
 </script>

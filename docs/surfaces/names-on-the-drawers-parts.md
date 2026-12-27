@@ -59,5 +59,6 @@ A pack's apps are listed under the pack's title. A click on the title folds them
 ## See also
 
 - [The app drawer](the-app-drawer.md)
+- [Making the drawer your own](making-the-drawer-your-own.md)
 - [drawer reference](drawer-reference.md)
 - [A pack of apps](../getting-started/a-pack-of-apps.md)

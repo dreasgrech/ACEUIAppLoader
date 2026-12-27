@@ -20,7 +20,7 @@ The names in the drawer are the game's own, in the player's language. Pointing a
 
 - **A widget on the screen** is shown or hidden at once.
 - **A widget the game has not made** is switched in the game's record only. Chat exists only in multiplayer, and the free roam timer only during an activity.
-- **The radar**, switched on after it started off, is back after the next pause. The row says so.
+- **The radar and the chat**, when they started switched off, are not on the page at all: the game takes them off. Switched on then, they are back after the next pause, and the row says so.
 - **The track map** comes back at the size it had.
 
 The game saves the choice when it pauses, as it does for its own Settings.

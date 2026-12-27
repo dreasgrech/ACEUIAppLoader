@@ -102,6 +102,7 @@ GROUPS = (
         ("surfaces/highlighting-your-app-from-the-drawer.md", "Highlighting your app from the drawer"),
         ("surfaces/the-games-widgets-in-the-drawer.md", "The game's widgets in the drawer"),
         ("surfaces/names-on-the-drawers-parts.md", "Names on the drawer's parts"),
+        ("surfaces/making-the-drawer-your-own.md", "Making the drawer your own"),
         ("surfaces/apps-on-the-racing-and-free-roam-huds.md", "Apps on the racing and free roam HUDs"),
         ("surfaces/where-switches-and-settings-are-kept.md", "Where switches and settings are kept"),
         ("surfaces/windows.md", "Windows"),

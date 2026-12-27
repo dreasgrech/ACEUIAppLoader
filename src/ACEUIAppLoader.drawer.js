@@ -285,7 +285,29 @@ ACEUIAppLoader.drawer = (function () {
     ];
 
     /** One palette for every surface the loader draws; see ACEUIAppLoader.dom. */
-    const THEME = ACEUIAppLoader.dom.THEME;
+    /**
+     * The drawer's colours and font: the library's own (`dom.THEME`) to start with, and a few that
+     * are the drawer's alone. A copy, so that `theme()` restyles the drawer and nothing else: the
+     * windows and panels of apps read the library's.
+     */
+    const THEME_OWN = {
+        title: "#fff",                          // the word APPS in the header
+        panelRgb: PANEL_RGB,                    // the panel's colour as "r, g, b": the player's Opacity gives the rest
+        headerRgb: HEADER_RGB,                  // the header's and the group titles', the same way
+        edge: HINT_COLOUR,                      // the line at the screen edge
+        highlightBg: "rgba(220, 40, 40, 0.28)", // the tint on an app pointed at, its border, and the name on it
+        highlightBorder: "2px solid rgba(255, 70, 70, 0.95)",
+        highlightLabelBg: "rgba(150, 20, 20, 0.9)"
+    };
+    const THEME_DEFAULT = {};
+    const THEME = {};
+
+    [ACEUIAppLoader.dom.THEME, THEME_OWN].forEach(function (source) {
+        Object.keys(source).forEach(function (key) {
+            THEME_DEFAULT[key] = source[key];
+            THEME[key] = source[key];
+        });
+    });
 
     const TITLE_TEXT = "APPS";
     /**
@@ -456,6 +478,8 @@ ACEUIAppLoader.drawer = (function () {
         groups: [],             // { name, title, holder, head, mark, count, body, apps }: the packs' sections of the list
         folded: Object.create(null), // group name -> true, the ones folded away
         gameGroup: null,        // the group of the game's own widgets, when it is listed
+        listedFrom: null,       // the loader's entries the drawer was last built from, to build it again when its theme changes
+        rowHooks: [],           // the functions asked to be told of every row (`onRow`)
         devGroup: null,         // the group of the developer tools, when there are any
         gameRows: [],           // { widget, holder, box, label, note, asked }: its rows
         gameWait: null,         // the wait for the HUD's layout and mode, when the group could not be built with the drawer
@@ -994,9 +1018,6 @@ ACEUIAppLoader.drawer = (function () {
     const HIGHLIGHT_Z_INDEX = "8998";
     /** Above the loader's windows (9100), for the tint over an options window. */
     const HIGHLIGHT_WINDOW_Z_INDEX = "9150";
-    const HIGHLIGHT_BG = "rgba(220, 40, 40, 0.28)";
-    const HIGHLIGHT_BORDER = "2px solid rgba(255, 70, 70, 0.95)";
-    const HIGHLIGHT_LABEL_BG = "rgba(150, 20, 20, 0.9)";
     /** While the pointer is on a row the tint is worked out again this often, from how things are at that moment. */
     const HIGHLIGHT_FOLLOW_MS = 120;
     /** An app's own `me.widgets` function is its code, not ours: it is asked once in this many ticks (about once a second). */
@@ -1131,8 +1152,8 @@ ACEUIAppLoader.drawer = (function () {
         const box = div({
             position: "fixed",
             boxSizing: "border-box",
-            background: HIGHLIGHT_BG,
-            border: HIGHLIGHT_BORDER,
+            background: THEME.highlightBg,
+            border: THEME.highlightBorder,
             visibility: "hidden",
             pointerEvents: "none",
             zIndex: HIGHLIGHT_Z_INDEX
@@ -1142,7 +1163,7 @@ ACEUIAppLoader.drawer = (function () {
             left: "0",
             top: "0",
             padding: "0.1em 0.4em",
-            background: HIGHLIGHT_LABEL_BG,
+            background: THEME.highlightLabelBg,
             color: THEME.ink,
             fontFamily: THEME.font,
             fontSize: "0.75rem",
@@ -1452,6 +1473,15 @@ ACEUIAppLoader.drawer = (function () {
      *   - the radar takes itself off the page when it starts switched off, so switched on here it
      *     is back only when the HUD is next built (`later`)
      *   - the track map has three states and shows itself from its record (`loadFromStorage`)
+     *   - the chat is not hidden by `visible` alone (in game 2026-12-27: the pointer over where it was
+     *     brought it back): it shows itself on its own events, and Enter opens its text box. The radar
+     *     neither: its two side signs are made visible by a rule of their own, which a hidden radar
+     *     does not stop (read from the game's stylesheet). Those two are hidden whole (`whole`): not
+     *     drawn at all, and the chat's Enter key let go, as the game lets it go when it takes the chat
+     *     off the page. Both come back at once
+     *   - the delta and the radar keep the record they found when they started and go by it at every
+     *     update. `storeSettings()` puts a new record in its place, so the one they hold is written
+     *     as well: a delta that started off would otherwise hide itself again at once
      */
     const GAME_GROUP = "game widgets";      // a space: no pack can have this name
     /** What a game widget's row points the highlight at: this and the widget's id. No app has a name with a colon. */
@@ -1474,13 +1504,13 @@ ACEUIAppLoader.drawer = (function () {
         { id: "delta", label: "lblHudDelta", title: "Delta", huds: GAME_BOTH },
         { id: "laptime", label: "lblHudLaptime", title: "Lap time", huds: [MODE_RACING] },
         { id: "laptime", label: "lblHudActivityTimer", title: "Activity timer", huds: [MODE_FREEROAM] },
-        { id: "radar", label: "lblHudRadar", title: "Radar", huds: GAME_BOTH, later: true },
+        { id: "radar", label: "lblHudRadar", title: "Radar", huds: GAME_BOTH, later: true, whole: true },
         { id: "sessionbanner", label: "lblHudSessionBanner", title: "Session banner", huds: GAME_BOTH },
         { id: "speedoradial", label: "lblHudSpeedometer", title: "Speedometer", huds: GAME_BOTH },
         { id: "trackmap", label: "lblHudTrackMap", title: "Track map", huds: [MODE_RACING], map: true },
         { id: "minimap", label: "lblHudMiniMap", title: "Mini map", huds: [MODE_FREEROAM] },
         { id: "tyres", label: "lblHudTyresWidget", title: "Tyres", huds: GAME_BOTH },
-        { id: "chat", label: "lblHudChatWidget", title: "Chat", huds: GAME_BOTH }
+        { id: "chat", label: "lblHudChatWidget", title: "Chat", huds: GAME_BOTH, later: true, whole: true }
     ];
 
     /** The widgets of the HUD this is, or none when this is no HUD (or which one is not known yet). */
@@ -1581,7 +1611,24 @@ ACEUIAppLoader.drawer = (function () {
             node.visible = shown;
             node.storeSettings();
 
+            // the record it replaced is the one some widgets still hold and go by: it says the same
+            stored.visible = shown;
+            stored.mode = mode;
+
             if (typeof node.loadFromStorage === "function") { node.loadFromStorage(); }
+
+            if (widget.whole) {
+                // typing in it at this moment: let go of it first (its own blur gives the keyboard back to the car)
+                if (!shown && document.activeElement && node.contains(document.activeElement)) { document.activeElement.blur(); }
+
+                node.style.display = shown ? "" : "none";
+
+                // the chat's own key listener (its field, the one it takes away itself when it leaves the page): with it
+                // an Enter would open a text box nobody sees and take the keyboard from the car
+                if (typeof node.inputListenerBound === "function") {
+                    if (shown) { window.addEventListener("keydown", node.inputListenerBound); } else { window.removeEventListener("keydown", node.inputListenerBound); }
+                }
+            }
         } else {
             // not on the page now: the record alone, kept whole but for the two fields Settings writes
             const next = {};
@@ -1616,6 +1663,90 @@ ACEUIAppLoader.drawer = (function () {
     /** Whether the player has the game's widgets listed (the drawer's own option; on unless switched off). */
     const gameWidgetsListed = function () {
         return options().gameWidgets !== false;
+    };
+
+    // ---- made one's own -----------------------------------------------------------------
+
+    /**
+     * Tell every function that asked (`onRow`) of a row: `{ kind, name, title, developer, holder,
+     * row, box, label }`, `kind` "app" or "widget", `name` the app's name or the game widget's id.
+     * A function that throws is said in the log and the others are still told.
+     */
+    const tellOfRow = function (made, only) {
+        (only ? [only] : state.rowHooks.slice()).forEach(function (hook) {
+            ACEUIAppLoader.safely("[drawer] onRow " + made.name, function () { hook(made); });
+        });
+    };
+
+    const rowOfApp = function (app) {
+        return { kind: "app", name: app.name, title: app.title, developer: app.developer, holder: app.holder, row: app.row, box: app.box, label: app.label };
+    };
+
+    const rowOfWidget = function (row) {
+        return { kind: "widget", name: row.widget.id, title: row.title, developer: false, holder: row.holder, row: row.row, box: row.box, label: row.label };
+    };
+
+    /**
+     * Be told of every row of the drawer: the ones there now, at once, and each one made later (the
+     * drawer is built again with every HUD, and when its theme changes). For adding to a row: an
+     * icon, a class, a line of one's own. The switch's colours are the drawer's and are painted
+     * again at every switch: those are `theme()`'s, or a stylesheet's. Returns a function that
+     * stops the telling.
+     */
+    const onRow = function (hook) {
+        if (typeof hook !== "function") { return function () {}; }
+
+        state.rowHooks.push(hook);
+        state.apps.forEach(function (app) { tellOfRow(rowOfApp(app), hook); });
+        state.gameRows.forEach(function (row) { tellOfRow(rowOfWidget(row), hook); });
+
+        return function () {
+            const at = state.rowHooks.indexOf(hook);
+
+            if (at >= 0) { state.rowHooks.splice(at, 1); }
+        };
+    };
+
+    /**
+     * The drawer's colours and font, given as `{ key: value }` over what it has: `ink`, `inkDim`,
+     * `inkOff`, `on`, `hoverBg`, `border`, `font`, and the drawer's own (THEME_OWN). Each a text,
+     * as CSS writes it. A key the drawer does not have is left out and said in the log. The drawer
+     * is built again with them at once when it is there. With nothing given, or after: a copy of
+     * what it has now. `resetTheme()` puts back what it came with. Only the drawer changes.
+     */
+    const theme = function (values) {
+        const given = values && typeof values === "object" ? Object.keys(values) : [];
+        const taken = [];
+        const refused = [];
+
+        given.forEach(function (key) {
+            const value = values[key];
+
+            if (!Object.prototype.hasOwnProperty.call(THEME_DEFAULT, key) || typeof value !== "string" || !value) { refused.push(key); return; }
+
+            if (THEME[key] !== value) {
+                THEME[key] = value;
+                taken.push(key);
+            }
+        });
+
+        if (refused.length) { ACEUIAppLoader.log("[drawer] theme: not taken (no such key, or not a text): " + refused.join(", ")); }
+
+        if (taken.length) {
+            ACEUIAppLoader.log("[drawer] theme: " + taken.join(", "));
+
+            if (state.built && state.listedFrom) { build(state.listedFrom); }
+        }
+
+        const now = {};
+
+        Object.keys(THEME).forEach(function (key) { now[key] = THEME[key]; });
+
+        return now;
+    };
+
+    const resetTheme = function () {
+        return theme(THEME_DEFAULT);
     };
 
     /** Fold a group's rows away, or bring them back. Only the list changes: the apps run as they did. */
@@ -2296,7 +2427,7 @@ ACEUIAppLoader.drawer = (function () {
             bottom: Math.round(m.bottomPx) + "px",
             width: Math.round(m.widthPx) + "px",
             fontSize: clamp(opts.scale, SCALE_MIN, SCALE_MAX) + "rem",
-            background: rgba(PANEL_RGB, alpha),
+            background: rgba(THEME.panelRgb, alpha),
             borderLeft: left ? "none" : THEME.border,
             borderRight: left ? THEME.border : "none",
             borderRadius: left ? "0 0.25em 0.25em 0" : "0.25em 0 0 0.25em",
@@ -2305,10 +2436,10 @@ ACEUIAppLoader.drawer = (function () {
             visibility: state.open || state.parkTimer ? "" : "hidden"
         });
 
-        if (state.header) { state.header.style.background = rgba(HEADER_RGB, alpha); }
+        if (state.header) { state.header.style.background = rgba(THEME.headerRgb, alpha); }
 
         // a pack's title is a header too: it follows the player's Opacity as the header does
-        state.headBg = rgba(HEADER_RGB, alpha);
+        state.headBg = rgba(THEME.headerRgb, alpha);
         state.groups.forEach(function (group) { group.head.style.background = state.headBg; });
 
         css(state.hint, {
@@ -2587,6 +2718,7 @@ ACEUIAppLoader.drawer = (function () {
         state.apps.push(app);
         state.dev[app.name] = app.developer;
         paintSwitch(app);
+        tellOfRow(rowOfApp(app));
 
         return holder;
     };
@@ -2679,6 +2811,8 @@ ACEUIAppLoader.drawer = (function () {
             fontSize: "0.6em"
         });
         holder.appendChild(row.note);
+        row.row = app.row;
+        tellOfRow(rowOfWidget(row));
 
         return row;
     };
@@ -2708,7 +2842,13 @@ ACEUIAppLoader.drawer = (function () {
         if (!state.gameGroup) {
             const built = buildGroup({ name: GAME_GROUP, title: GAME_GROUP_TITLE });
 
-            state.gameRows = gameWidgetsHere().map(buildGameRow);
+            // by the name on the row, as a list is read; the game's Settings has an order of its own
+            state.gameRows = gameWidgetsHere().map(buildGameRow).sort(function (a, b) {
+                const one = a.title.toLowerCase();
+                const other = b.title.toLowerCase();
+
+                return one < other ? -1 : (one > other ? 1 : 0);
+            });
             state.gameRows.forEach(function (row) { built.body.appendChild(row.holder); });
             built.apps = state.gameRows;
             built.head.style.background = state.headBg || THEME.headerBg;
@@ -2774,7 +2914,7 @@ ACEUIAppLoader.drawer = (function () {
         const count = css(document.createElement("span"), { flex: "0 0 auto", marginLeft: "0.6em", color: THEME.inkDim, fontSize: "0.65em" });
         const hint = div({
             position: "fixed",
-            background: HINT_COLOUR,
+            background: THEME.edge,
             opacity: HINT_ALPHA_OFF,
             pointerEvents: "none",
             zIndex: layers().hint
@@ -2806,6 +2946,7 @@ ACEUIAppLoader.drawer = (function () {
         state.last.known = false;
         state.jumpsLogged = 0;
         state.apps = [];
+        state.listedFrom = apps;
         state.groups = [];
         state.gameGroup = null;
         state.devGroup = null;
@@ -2836,7 +2977,7 @@ ACEUIAppLoader.drawer = (function () {
         named(zoneBox, PART.zone);
         mark(panel, ATTR.open, false);
         header.appendChild(css(named(text(document.createElement("span"), TITLE_TEXT), PART.title), {
-            flex: "0 0 auto", color: "#fff", fontSize: "0.75em", fontWeight: "700", letterSpacing: "0.08em"
+            flex: "0 0 auto", color: THEME.title, fontSize: "0.75em", fontWeight: "700", letterSpacing: "0.08em"
         }));
         header.appendChild(spacer);
         header.appendChild(count);
@@ -3044,6 +3185,9 @@ ACEUIAppLoader.drawer = (function () {
         setDeveloper: setDeveloper,
         toggleDeveloper: toggleDeveloper,
         registerOpener: registerOpener,
+        theme: theme,
+        resetTheme: resetTheme,
+        onRow: onRow,
         PART: PART,
         ATTR: ATTR,
         FOLD_STORE_KEY: FOLD_STORE_KEY,
