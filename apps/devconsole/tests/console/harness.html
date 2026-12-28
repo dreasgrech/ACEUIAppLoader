@@ -546,10 +546,45 @@ console.warn("early warning");
             eq(made[0].owner, "devconsole");
             eq(made[0].options.selector, ".ace-devconsole .dc-typing", "the box that is typed into, and nothing else");
             eq(made[0].options.takeOver, true);
+            // nobody typing: nothing is claimed, whatever the section is asked
+            eq(made[0].options.onConfirm(), false); eq(made[0].options.onCancel(), false); eq(made[0].options.onAction("menu"), false);
+            input.focus();
+            eq(document.activeElement, input);
             eq(made[0].options.onConfirm(), true, "Enter is the prompt's own");
             eq(made[0].options.onCancel(), true, "the Back of an Escape that left the box is the console's: the game is not asked to go back (or to quit)");
             eq(made[0].options.onAction("menu"), true, "and so is the Menu that comes with it");
             eq(made[0].options.onAction("pageup"), false, "nothing else is claimed");
+            input.blur();
+            eq(made[0].options.onCancel(), true, "a moment after the focus left: still the console's");
+
+            // an engine that leaves the focus on the box after a blur: one Back is the console's, the next the game's,
+            // until the box is used again
+            const hadBlur = input.blur;
+
+            input.blur = function () {};
+            state.typingBack = 0; state.typingLeft = 0;
+            input.focus();
+            eq(made[0].options.onCancel(), true, "the first Back lets go of the box");
+            eq(document.activeElement, input, "the focus is where it was, in this engine");
+            state.typingBack = Date.now() - DevConsole.TYPING_GRACE_MS - 1;
+            state.typingUsed = state.typingBack - 1;
+            eq(made[0].options.onCancel(), false, "the next is the game's: the pause menu can be left");
+            eq(made[0].options.onAction("menu"), false);
+            input.dispatchEvent(new Event("input"));
+            eq(made[0].options.onCancel(), true, "typed in again: the console's again");
+            input.blur = hadBlur; input.blur();
+            state.typingBack = 0; state.typingLeft = Date.now(); state.typingSaid = false;
+            // a mark left on a box with no typing behind it (a blur that never came): taken off, and the key is the game's
+            state.typingLeft = Date.now() - DevConsole.TYPING_GRACE_MS - 1;
+            input.classList.add("dc-typing");
+            const before = window.__log.length;
+
+            eq(made[0].options.onCancel(), false, "the pause menu can be left");
+            eq(input.classList.contains("dc-typing"), false, "and the mark is gone");
+            eq(window.__log.slice(before).filter(function (l) { return l.indexOf("a typing mark was left") >= 0; }).length, 1, "said once");
+            input.classList.add("dc-typing");
+            eq(made[0].options.onAction("menu"), false); eq(input.classList.contains("dc-typing"), false);
+            eq(window.__log.slice(before).filter(function (l) { return l.indexOf("a typing mark was left") >= 0; }).length, 1, "and not again");
             eq(root.querySelectorAll(".ace-devconsole .dc-typing").length, 0, "nothing typed into: the section has no element, so it takes nothing");
 
             window.setTimeout = function (fn, ms) { timers.push({ fn: fn, ms: ms, gone: false }); return timers.length; };

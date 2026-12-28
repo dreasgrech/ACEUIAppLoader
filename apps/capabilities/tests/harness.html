@@ -112,6 +112,32 @@
     /* Some checks are asynchronous, four of them slow on purpose, so a re-run leaves the previous
        run's probes in flight; their callbacks would write an old answer into a fresh row
        and decrement a pending count that is no longer theirs. */
+    t("the rows that make script errors on purpose are held back when the probe runs by itself, and run on Re-run", function () {
+        const loud = CapabilitiesProbe.CHECKS.filter(function (check) { return check.loud; }).map(function (check) { return check.name; });
+        const heard = [];
+        const listener = function (e) { heard.push(String(e && e.message)); };
+        const result = function (name) { return state.results.filter(function (r) { return r && r.name === name; })[0]; };
+
+        eq(loud.join(" | "), "scripts: one after another, or together | scripts together: errors, own address, forty at once | a script that stops with an error");
+        window.addEventListener("error", listener);
+
+        try {
+            CapabilitiesProbe.runAll(state);
+            loud.forEach(function (name) {
+                eq(result(name).status, "warn", name);
+                ok(result(name).detail.indexOf("not run by itself: it makes script errors on purpose") === 0, result(name).detail);
+            });
+            eq(heard.length, 0, "no error was made");
+            ok(result("stylesheet rule over an inline style").detail.indexOf("not run by itself") < 0, "a quiet row runs as always");
+
+            // asked for: they start (their first answer is the note of a row that is waiting, or its result)
+            CapabilitiesProbe.runAll(state, true);
+            loud.forEach(function (name) { ok(result(name).detail.indexOf("not run by itself") < 0, name + ": " + result(name).detail); });
+        } finally {
+            window.removeEventListener("error", listener);
+        }
+    });
+
     t("a re-run starts a new generation, so probes still in flight cannot write into it", function () {
         const before = state.run;
 

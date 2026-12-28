@@ -95,6 +95,39 @@ window.engine = {
             eq(logged("pack p-second: 1 app(s): p-b2; known already: p-shared"), 1);
         });
 
+        t("the experiment of adding every script at once: off unless switched on; on, it says so once and nothing is out of step", function () {
+            const lines = window.__log.filter(function (l) { return l.indexOf("[ACEUIAppLoader] [together]") === 0; });
+
+            if (!window.__together) {
+                eq(lines.length, 0, "not a word of it"); eq(L.togetherOn(), false);
+
+                return;
+            }
+
+            eq(lines.length, 1, lines.join(" | "));
+            // a page with a script that is not there is loaded as it always was, and says why; any other has them added at once
+            if (window.__together === "plain") {
+                ok(/^\[ACEUIAppLoader\] \[together\] not used on this page: \S+ could not be read$/.test(lines[0]), lines[0]);
+            } else {
+                ok(/^\[ACEUIAppLoader\] \[together\] \d+ script\(s\) of \d+ app\(s\) added (at once|\d+ at a time), planned in \d+ ms$/.test(lines[0]), lines[0]);
+                eq(lines[0].indexOf(" at a time") > 0, L.togetherGroup() > 0 && Number(lines[0].split(" script(s)")[0].split("] ").pop()) > L.togetherGroup(), "a few at a time when there are more than a few");
+                eq(L.togetherGroup(), window.__togetherGroup === undefined ? 6 : window.__togetherGroup);
+            }
+
+            eq(L.togetherOn(), true, "still on: it did not switch itself off");
+            // switched off, it is off at once and says why it was; switched on again, on
+            eq(L.setTogether(false, "tested"), false); eq(L.togetherOn(), false);
+            eq(ACEUIAppLoader.persist.readLocal("aceloader.options").togetherOff, "tested");
+            eq(L.setTogether(true), true); eq(L.togetherOn(), true);
+            eq(ACEUIAppLoader.persist.readLocal("aceloader.options").togetherOff, "");
+            // how many at a time is asked for with the switch, and kept
+            const size = L.togetherGroup();
+
+            L.setTogether(true, 3); eq(L.togetherGroup(), 3);
+            L.setTogether(true); eq(L.togetherGroup(), 3, "not given: as it was");
+            L.setTogether(true, size); eq(L.togetherGroup(), size);
+        });
+
         t("a pack is not an app: no entry, no root, no row; nothing of its own is loaded", function () {
             ["p-pack", "p-second", "p-empty", "p-hybrid", "p-big", "p-inner"].forEach(function (name) {
                 eq(statusOf(name), "(not listed)", name);

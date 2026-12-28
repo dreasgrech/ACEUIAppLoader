@@ -182,9 +182,17 @@ const CapabilitiesProbe = (function () {
     };
 
     /** An active check row: a synchronous placeholder, then `probe(setResult)` settles it. */
-    const active = function (name, note, probe) {
-        return { name: name, run: function () { return { status: WARN, detail: note }; }, probe: probe };
+    const active = function (name, note, probe, loud) {
+        return { name: name, run: function () { return { status: WARN, detail: note }; }, probe: probe, loud: loud === true };
     };
+
+    /**
+     * A row that makes script errors on purpose (`loud`) is held back when the probe runs by itself:
+     * the game's log and the Dev Console show them in red, every time the HUD comes back, and they
+     * read as faults (the player asked about them five times in three days, 2026-12-28). Re-run
+     * runs them.
+     */
+    const LOUD_HELD_TEXT = "not run by itself: it makes script errors on purpose, which a console shows in red. Re-run runs it";
 
     // ---- pointer & screen ------------------------------------------------------------
 
@@ -3476,9 +3484,9 @@ const CapabilitiesProbe = (function () {
             f("stock dialog: what it offers", dialogCheck),
             f("stock notifications: what the panel offers", notificationPanelCheck),
             f("game HUD widgets", gameWidgetsCheck),
-            active("scripts: one after another, or together", "eight tiny scripts loaded each of four ways, timed...", function (setResult) { loadTestProbe(setResult); }),
+            active("scripts: one after another, or together", "eight tiny scripts loaded each of four ways, timed...", function (setResult) { loadTestProbe(setResult); }, true),
             active("scripts together: sizes, events, a missing file", "scripts of very different sizes added together, and the real apps asked for at once...", function (setResult) { loadTest2Probe(setResult); }),
-            active("scripts together: errors, own address, forty at once", "eight added together of which one throws and one is refused, then forty...", function (setResult) { loadTest3Probe(setResult); }),
+            active("scripts together: errors, own address, forty at once", "eight added together of which one throws and one is refused, then forty...", function (setResult) { loadTest3Probe(setResult); }, true),
             active("stylesheet rule over an inline style", "five parts with an inline width and a rule asking for another, read a moment apart...", ruleOverInlineProbe),
             active("game HUD widget switched off and on", "one of the game's widgets hidden and shown again, for a moment each...", gameWidgetSwitchProbe),
             f("action listener order", listenerOrderCheck),
@@ -3487,7 +3495,7 @@ const CapabilitiesProbe = (function () {
             active("request and answer", "asking the game for its video preset list, twice...", requestProbe),
             active("taking a listener off", "four listeners, one taken off beforehand and one during the answer...", listenerClearProbe),
             active("game.request", "asking twice at once through the loader...", loaderRequestProbe),
-            active("a script that stops with an error", "adding this file a second time, and a script that throws...", function (setResult) { scriptErrorProbe(setResult); })
+            active("a script that stops with an error", "adding this file a second time, and a script that throws...", function (setResult) { scriptErrorProbe(setResult); }, true)
         ] },
         { cat: "Pointer & screen", checks: [
             f("viewport", viewportCheck),
@@ -4448,7 +4456,7 @@ const CapabilitiesProbe = (function () {
         state.results[index] = { name: name, status: status, detail: detail };
     };
 
-    const runAll = function (state) {
+    const runAll = function (state, asked) {
         /**
          * Each run is numbered. Six of these checks are asynchronous, four of them slow on purpose
          * -- the socket probe waits up to three seconds for a refusal -- so clicking
@@ -4506,6 +4514,8 @@ const CapabilitiesProbe = (function () {
 
                     if (state.pending === 0) { logSummary(state, true); }
                 };
+
+                if (check.loud && asked !== true) { answer(WARN, LOUD_HELD_TEXT); return; }
 
                 // a row that throws as it starts is said as that row's answer: the rows after it still run
                 try {
@@ -4611,7 +4621,7 @@ const CapabilitiesProbe = (function () {
 
             if (act === "rerun") {
                 log("re-run requested");
-                runAll(state);
+                runAll(state, true);
             } else if (act === "log") {
                 logAll(state);
             } else if (act === "record") {

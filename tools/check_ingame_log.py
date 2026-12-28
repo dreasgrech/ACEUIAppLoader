@@ -45,7 +45,9 @@ PROBLEM_KEYS = (" FAILED", "failed to load", "invalid JSON", "skipped", "could n
                 # threw, the loader's name taken by another script
                 "no answer for ", "gave no answer in time", "a ready callback failed", "no longer holds the loader",
                 # the game's storage: a value an app tried to keep that the storage cannot
-                "NOT written to the game's storage")
+                "NOT written to the game's storage",
+                # the experiment of adding every app's scripts at once: it found itself out of step
+                "[together] out of step")
 # Worth showing, not worth failing over: the first preset-list request going unanswered is
 # what the retry exists for (the stock UI clears the handler under us on some pages), and the
 # retry then succeeds; only the give-up line ("; no installed apps") is a failure.

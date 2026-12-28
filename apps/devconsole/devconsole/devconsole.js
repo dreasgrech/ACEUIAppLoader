@@ -435,6 +435,10 @@ const DevConsole = (function () {
             unsubscribe: null,
             bag: null,                  // every listener this console added, for detach
             backdrop: 0,                // the background strength last painted, in percent
+            typingLeft: 0,              // when the focus last left a box
+            typingUsed: 0,              // when a box was last focused, clicked or typed in
+            typingBack: 0,              // when the console last took a Back for itself
+            typingSaid: false,          // a mark left without typing has been said in the log on this page
             typingTimers: [0, 0],       // the prompt's and the filter box's: the typing mark taken off a moment after the focus left
             ui: null                    // me.panel handle: the panel and its frame loop
         };
@@ -1261,25 +1265,69 @@ const DevConsole = (function () {
 
                 if (on) { box.classList.add(CLASS.typing); return; }
 
+                state.typingLeft = Date.now();
                 state.typingTimers[box === state.input ? 0 : 1] = window.setTimeout(function () { box.classList.remove(CLASS.typing); }, TYPING_GRACE_MS);
             };
         };
 
+        // Whether a box is really being typed in at this moment, or was a moment ago. The mark alone is not trusted: it
+        // is taken off by the box's blur, and where that never comes the console kept every Escape for as long as it
+        // was open (the pause menu could not be left with it, player, 2026-12-28). A mark with no typing behind it is
+        // taken off here, and the game gets its key.
+        const typing = function () {
+            const active = document.activeElement;
+
+            // the focus on a box, and the box used since the last Back was taken from it: an engine that leaves the focus
+            // where it was after a blur would otherwise have the console take every Back from then on
+            if ((active === state.input || active === state.search) && state.typingUsed >= state.typingBack) { return true; }
+
+            if (Date.now() - Math.max(state.typingLeft, state.typingBack) <= TYPING_GRACE_MS) { return true; }
+
+            [state.input, state.search].forEach(function (box) {
+                if (box.classList.contains(CLASS.typing)) {
+                    box.classList.remove(CLASS.typing);
+
+                    if (!state.typingSaid) {
+                        state.typingSaid = true;
+                        log("a typing mark was left on a box nobody is typing in (no blur came for it): taken off, the key is the game's");
+                    }
+                }
+            });
+
+            return false;
+        };
+
         if (!nav || typeof nav.section !== "function") { return null; }
+
+        const used = function () { state.typingUsed = Date.now(); };
 
         [state.input, state.search].forEach(function (box) {
             state.bag.on(box, "focus", mark(box, true));
             state.bag.on(box, "blur", mark(box, false));
+            state.bag.on(box, "focus", used);
+            state.bag.on(box, "input", used);
+            state.bag.on(box, "mousedown", used);
         });
 
         return nav.section(me.name, {
             selector: "." + CLASS.root + " ." + CLASS.typing,
             takeOver: true,
             // Enter is the prompt's own key: there is nothing to press
-            onConfirm: function () { return true; },
+            onConfirm: function () { return typing(); },
             // the Back and the Menu of an Escape that has just left the box: the console's, not the game's
-            onCancel: function () { return true; },
-            onAction: function (word) { return word === "menu"; }
+            onCancel: function () {
+                const mine = typing();
+
+                // taken once: the box is let go of, and the next Back is the game's unless the box is used again
+                if (mine && Date.now() - state.typingBack > TYPING_GRACE_MS) {
+                    state.typingBack = Date.now() + 1;
+                    state.input.blur();
+                    state.search.blur();
+                }
+
+                return mine;
+            },
+            onAction: function (word) { return word === "menu" && typing(); }
         });
     };
 

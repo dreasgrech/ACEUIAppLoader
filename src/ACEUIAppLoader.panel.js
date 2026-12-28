@@ -290,11 +290,34 @@ ACEUIAppLoader.panel = (function () {
         return hasSize(parentRect(panel));
     };
 
-    /** A spot inside the parent, whole px, clamped so the root stays fully inside it. */
+    /** The game's container for what is on the HUD, and the class the HUD page's body carries (its stylesheet's names). */
+    const HUD_CONTAINER_CLASS = "absolutecenter";
+    const HUD_BODY_CLASS = "hud";
+
+    /**
+     * Whether the root sits in the game's HUD container. There the container stops 2rem short of
+     * the top and of the bottom of the screen (`body.hud .absolutecenter { top: 2rem; bottom:
+     * 2rem }`), and a panel kept inside it could not be dragged into those two strips, where the
+     * game's own widgets can go (player, 2026-12-27: in 1440p a panel stopped 43 px above the
+     * bottom). So on the HUD the screen is the limit. Anywhere else it is the parent, as always.
+     */
+    const onHudContainer = function (panel) {
+        const parent = panel.root.parentElement;
+
+        return Boolean(parent && document.body) && parent.classList.contains(HUD_CONTAINER_CLASS) && document.body.classList.contains(HUD_BODY_CLASS);
+    };
+
+    /** A spot for the root, whole px from the parent's corner, clamped so the root stays fully inside the parent (on the HUD: on the screen). */
     const clampedSpot = function (panel, parent, x, y) {
+        const screen = onHudContainer(panel);
+        const lowX = screen ? Math.min(0, -parent.left) : 0;
+        const lowY = screen ? Math.min(0, -parent.top) : 0;
+        const highX = (screen ? Math.max(parent.width, window.innerWidth - parent.left) : parent.width) - panel.root.offsetWidth;
+        const highY = (screen ? Math.max(parent.height, window.innerHeight - parent.top) : parent.height) - panel.root.offsetHeight;
+
         return {
-            x: Math.round(clamp(x, 0, Math.max(0, parent.width - panel.root.offsetWidth))),
-            y: Math.round(clamp(y, 0, Math.max(0, parent.height - panel.root.offsetHeight)))
+            x: Math.round(clamp(x, lowX, Math.max(lowX, highX))),
+            y: Math.round(clamp(y, lowY, Math.max(lowY, highY)))
         };
     };
 

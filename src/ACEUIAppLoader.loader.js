@@ -137,6 +137,10 @@ ACEUIAppLoader.loader = (function () {
         packs: [],          // { name, title, apps, listed }: the packs looked into on this page
         // how long the apps took to load on this page (2026-12-27: 25 apps took 5.2 s on the HUD, one after another)
         timing: { started: 0, ms: 0, frames: 0, longest: 0, last: 0, counting: false, apps: [] },
+        // the experiment of adding every app's scripts to the page at once (see planTogether): its plan while it runs, else null
+        together: null,
+        appTexts: Object.create(null),      // app.json texts the plan asked for itself (a pack's members), by address
+        memberMemo: Object.create(null),    // what a pack lists, worked out by the plan, so it is said in the log once
         current: null,      // the entry whose scripts are running right now
         source: "",         // "presets" (the game answered) | "none" (no engine or no answer)
         filtering: false,   // engine.on wrapped, stock handlers never see markers
@@ -431,7 +435,28 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /** addScript, saying which of the three it was: `onAnswer(SCRIPT_LOADED | SCRIPT_FAILED | SCRIPT_SILENT)`. */
-    const watchScript = function (url, onAnswer, timeoutMs) {
+    const watchScript = function (url, onAnswer, timeoutMs, ofAnApp) {
+        // only for an app's own scripts in their turn (loadScripts): `addScript` is anyone's, and adds as it always did
+        const plan = ofAnApp === true ? state.together : null;
+        const queued = plan ? plan.queue[url] : null;
+
+        // the experiment (planTogether): the script is on the page already
+        if (queued && !queued.taken) {
+            queued.taken = true;
+            queued.finish = answerOnce(url, timeoutMs, SCRIPT_SILENT, function (answer) {
+                // with no load event for one, nothing says where the scripts after it are: the apps after it may be credited wrongly
+                if (answer === SCRIPT_SILENT) { tripTogether("no load event for " + url); }
+
+                onAnswer(answer);
+            });
+
+            if (queued.answer) { queued.finish(queued.answer); }
+
+            return;
+        }
+
+        if (plan && plan.left > 0) { tripTogether("a script that was not planned was asked for (" + url + ") while planned ones are still to run"); }
+
         const script = document.createElement("script");
         const finish = answerOnce(url, timeoutMs, SCRIPT_SILENT, onAnswer);
 
@@ -439,6 +464,294 @@ ACEUIAppLoader.loader = (function () {
         script.onload = function () { finish(SCRIPT_LOADED); };
         script.onerror = function () { finish(SCRIPT_FAILED); };
         document.body.appendChild(script);
+    };
+
+    // ---- the experiment: every app's scripts added to the page at once -------------------
+
+    /**
+     * OFF unless asked for (`setTogether(true)`), and then only an experiment (2026-12-27).
+     *
+     * Each script the loader adds is handed over with a frame of the page, and the HUD draws a
+     * frame every 130 to 500 ms while a session loads: 36 scripts took 5 s (in game, three
+     * sessions). Scripts added together arrive in one frame, in the order they were added, each
+     * one's load event before the next runs, each seeing its own address, whatever their sizes
+     * and with one among them throwing or refused (Capabilities Probe, three rows, same day).
+     *
+     * So only the adding is brought forward. Everything else is done as it always was, in the
+     * same order, by the same code, at the same moments: an app's turn (its entry, stylesheets,
+     * root, the log lines, whose script is running) still begins in the load event of the script
+     * before it, which is before its own first script runs. For that the plan has to know, before
+     * anything is added, exactly which scripts will be asked for:
+     *   - every app.json is read first, a pack's members too (kept, so the turn does not wait)
+     *   - an app is planned by the same rules its turn applies (plannedScripts); should the two
+     *     ever disagree, that is said and the experiment switches itself off
+     *   - every script is asked for as text first: if one cannot be read, or one is listed twice, or
+     *     what will load changed meanwhile, nothing is added and the page loads as it always did
+     *
+     * A script cannot be taken back once it is added, so there is no falling back half way.
+     * What is watched for instead (tripTogether): a load event out of turn or before the app's
+     * turn, a script with no load event or that fails after it was read, a script asked for that
+     * was not planned, one that was added and never asked for. Any of them is logged and switches the experiment off from
+     * the next page on.
+     */
+    const tripTogether = function (reason) {
+        const plan = state.together;
+
+        if (!plan || plan.tripped) { return; }
+
+        plan.tripped = true;
+        log("[together] out of step: " + reason + ". Apps load one after another again from the next page on");
+        ACEUIAppLoader.safely("[together] switching off", function () { setTogether(false, reason); });
+    };
+
+    /** A slot's text when it has it, without taking the turn's place in the queue for it. */
+    const whenSlot = function (slot, onText) {
+        if (slot.done) { onText(slot.text); return; }
+
+        const before = slot.waiting;
+
+        slot.waiting = function (text) {
+            if (before) { before(text); }
+
+            onText(text);
+        };
+    };
+
+    const quietJson = function (text) {
+        try {
+            return text === null ? null : JSON.parse(text);
+        } catch (ignore) { /* said when its turn comes */ }
+
+        return null;
+    };
+
+    /** The scripts an app's turn will ask for, by the rules of loadApp: their addresses in order, or none when it will not load. */
+    const plannedScripts = function (item, info) {
+        if (!info || isPack(info)) { return []; }
+
+        const styles = listOf(info.styles);
+        const scripts = listOf(info.scripts);
+
+        // Whether it is switched off is asked as its turn asks it: with its entry in the list. The drawer reads from the
+        // entry that an app is a developer tool, which are off with the developer switch; without the entry a tool that
+        // is off was planned, added and run (caught by the pack test on a menu page, the day this was written)
+        const stub = { name: item.name, info: info, status: "pending" };
+        let skipped = false;
+
+        state.apps.push(stub);
+
+        try {
+            skipped = skippedHere(item.name);
+        } finally {
+            state.apps.splice(state.apps.indexOf(stub), 1);
+        }
+
+        if (!styles.concat(scripts).every(isFileName) || (info.name && info.name !== item.name) || !wantsPage(info) || skipped
+            || (info.root !== false && idTaken(item.name))) { return []; }
+
+        return scripts.map(function (file) { return item.root + item.name + "/" + file; });
+    };
+
+    /**
+     * Read everything, decide, ask for every script as text, add the ones that are there: then
+     * `go()`, which is the loading as it always was. `wanted` and `slots` are loadApps' own and
+     * are not changed.
+     */
+    const planTogether = function (wanted, slots, go) {
+        const started = Date.now();
+        const plan = { queue: Object.create(null), order: [], next: 0, left: 0, names: Object.create(null), tripped: false };
+        const list = wanted.map(function (item, index) { return { name: item.name, root: item.root, pack: item.pack || "", text: null, slot: slots[index] }; });
+        let gone = false;
+        // without the experiment, as it always was: nothing has been added, so this is free. Once, whoever calls
+        const plain = function (why, off) {
+            if (gone) { return; }
+
+            gone = true;
+            log("[together] not used on this page: " + why);
+
+            if (off) { ACEUIAppLoader.safely("[together] switching off", function () { setTogether(false, why); }); }
+
+            go();
+        };
+        // every step of the plan runs in the answer to a request: a throw there would leave the page with no apps at all
+        const guarded = function (what, fn) {
+            return function (a, b2) {
+                try {
+                    fn(a, b2);
+                } catch (e) {
+                    plain("planning (" + what + ") threw: " + ACEUIAppLoader.errorText(e), true);
+                }
+            };
+        };
+        const decided = function () {
+            return list.map(function (item) {
+                return { name: item.name, urls: plannedScripts(item, quietJson(item.text)) };
+            }).filter(function (app) { return app.urls.length > 0; });
+        };
+        const add = function (apps) {
+            // Decided again at the last moment, and only added when nothing changed meanwhile: the scripts were read as
+            // text in between, which took a frame or more, and a switch that arrived in that time (the game's storage
+            // filling on a menu page) decides an app's turn differently from the plan
+            const now = decided();
+            const same = now.length === apps.length && now.every(function (app, index) {
+                return app.name === apps[index].name && app.urls.join("|") === apps[index].urls.join("|");
+            });
+
+            if (!same) { plain("what will load changed while the scripts were being read", false); return; }
+
+            apps.forEach(function (app) {
+                plan.names[nameKey(app.name)] = true;
+                app.urls.forEach(function (url) {
+                    plan.queue[url] = { answer: null, taken: false, finish: null };
+                    plan.order.push(url);
+                    plan.left += 1;
+                });
+            });
+            // A few at a time, not all in one go: added all at once the scripts and each app's own start fell into one
+            // frame of half a second (in game, 2026-12-28: the longest wait for a frame after loading 460 to 509 ms, against
+            // 64 to 78 ms loaded one after another). The next few are added in the load event of the last of the few before.
+            const size = togetherGroup();
+            let added = 0;
+            const some = function () {
+                const upTo = Math.min(plan.order.length, added + (size > 0 ? size : plan.order.length));
+
+                for (let at = added; at < upTo; at += 1) { one(plan.order[at], at); }
+
+                added = upTo;
+            };
+            const one = function (url, at) {
+                const queued = plan.queue[url];
+                const script = document.createElement("script");
+
+                // in a browser this is what keeps scripts added together in the order they were added
+                script.async = false;
+                script.src = url;
+                script.onload = function () {
+                    plan.left -= 1;
+
+                    if (at !== plan.next) { tripTogether("the load event of " + url + " came out of turn (place " + (at + 1) + ", expected " + (plan.next + 1) + ")"); }
+
+                    // its app's turn asks for it before it can run: a load event nobody is waiting for is a script that ran ahead
+                    if (!queued.taken) { tripTogether(url + " ran before its app's turn"); }
+
+                    plan.next = at + 1;
+                    queued.answer = SCRIPT_LOADED;
+
+                    if (queued.finish) { queued.finish(SCRIPT_LOADED); }
+
+                    // after its app's turn has gone on (and is waiting for the next script): the next few
+                    if (at + 1 === added && added < plan.order.length) { some(); }
+                };
+                script.onerror = function () {
+                    // it was there a moment ago: whatever this is, the scripts after it of its app run all the same, under the next app's turn
+                    tripTogether(url + " did not load although it was there when it was read");
+                    plan.left -= 1;
+                    plan.next = at + 1;
+                    queued.answer = SCRIPT_FAILED;
+
+                    if (queued.finish) { queued.finish(SCRIPT_FAILED); }
+
+                    if (at + 1 === added && added < plan.order.length) { some(); }
+                };
+                document.body.appendChild(script);
+            };
+
+            some();
+            state.together = plan;
+            state.timing.planned = Date.now() - started;
+            log("[together] " + plan.order.length + " script(s) of " + Object.keys(plan.names).length + " app(s) added " + (added < plan.order.length ? size + " at a time" : "at once")
+                + ", planned in " + state.timing.planned + " ms");
+            gone = true;
+            go();
+        };
+        const prefetch = function (apps) {
+            const all = [];
+            const seen = Object.create(null);
+            let twice = "";
+            let left = 0;
+
+            apps.forEach(function (app) {
+                app.urls.forEach(function (url) {
+                    if (seen[url]) { twice = url; }
+
+                    seen[url] = true;
+                    all.push(url);
+                });
+            });
+            left = all.length;
+
+            if (!left) { plain("no app with a script", false); return; }
+
+            // one file listed twice: the two could not be told apart by their address
+            if (twice) { plain(twice + " is listed twice", false); return; }
+
+            let missing = "";
+
+            all.forEach(function (url) {
+                fetchText(url, guarded("reading the scripts", function (text) {
+                    if (text === null && !missing) { missing = url; }
+
+                    left -= 1;
+
+                    if (left > 0) { return; }
+
+                    // An app with a file that is not there fails in a way of its own (the files after it are not run), and
+                    // a file read as empty cannot be told from one that is not there: both are left to the loading as it was
+                    if (missing) { plain(missing + " could not be read", false); return; }
+
+                    add(apps);
+                }));
+            });
+        };
+        const decide = guarded("deciding", function () { prefetch(decided()); });
+        // a pack's members come into the list after the pack, as loadApps puts them there
+        const expand = guarded("the packs", function (index) {
+            if (index >= list.length) { decide(); return; }
+
+            const item = list[index];
+            const info = quietJson(item.text);
+
+            if (!isPack(info) || item.pack || (info.name && info.name !== item.name)) { expand(index + 1); return; }
+
+            const known = Object.create(null);
+
+            list.forEach(function (other) { known[nameKey(other.name)] = true; });
+
+            const members = packMembers(item.name, info);
+            const fresh = members.filter(function (member) { return !known[nameKey(member)]; }).map(function (member) {
+                return { name: member, root: item.root, pack: item.name, text: null, slot: null };
+            });
+            let left = fresh.length;
+
+            state.memberMemo[item.name] = members;
+            Array.prototype.splice.apply(list, [index + 1, 0].concat(fresh));
+
+            if (!left) { expand(index + 1); return; }
+
+            fresh.forEach(function (member) {
+                const url = member.root + member.name + "/" + APP_FILE;
+
+                fetchText(url, function (text) {
+                    member.text = text;
+                    state.appTexts[url] = { text: text };
+                    left -= 1;
+
+                    if (left === 0) { expand(index + 1); }
+                });
+            });
+        });
+        let waiting = list.length;
+
+        if (!waiting) { go(); return; }
+
+        list.forEach(function (item) {
+            whenSlot(item.slot, function (text) {
+                item.text = text;
+                waiting -= 1;
+
+                if (waiting === 0) { expand(0); }
+            });
+        });
     };
 
     /** An app.json list field: the array itself, or empty when absent (optional keys). */
@@ -469,7 +782,7 @@ ACEUIAppLoader.loader = (function () {
             if (answer === SCRIPT_FAILED) { log("failed to load " + base + files[index]); onDone(false, wasSilent === true); return; }
 
             loadScripts(base, files, index + 1, onDone, timeoutMs, wasSilent === true || answer === SCRIPT_SILENT);
-        }, timeoutMs);
+        }, timeoutMs, true);
     };
 
     /**
@@ -1394,6 +1707,10 @@ ACEUIAppLoader.loader = (function () {
     const fetchAppFiles = function (wanted) {
         return wanted.map(function (item) {
             const slot = { done: false, text: null, waiting: null };
+            const had = state.appTexts[item.root + item.name + "/" + APP_FILE];
+
+            // read already by the experiment's plan: there at once, so the app's turn does not wait a frame for it
+            if (had) { return { done: true, text: had.text, waiting: null }; }
 
             fetchText(item.root + item.name + "/" + APP_FILE, function (text) {
                 const waiting = slot.waiting;
@@ -1463,6 +1780,9 @@ ACEUIAppLoader.loader = (function () {
 
     /** The names a pack may load, in its order, each once; what is left out is said in the log. */
     const packMembers = function (name, info) {
+        // worked out already by the experiment's plan (and what it leaves out said in the log then)
+        if (state.memberMemo[name]) { return state.memberMemo[name].slice(); }
+
         const seen = Object.create(null);
         const members = [];
         let over = false;
@@ -1695,6 +2015,38 @@ ACEUIAppLoader.loader = (function () {
             + timing.longest + " ms; slowest: " + slowest.join(", "));
     };
 
+    /**
+     * The moments after the apps have loaded: how many frames the page drew and the longest it
+     * waited for one. Loaded one after another, the apps' own first work is spread over seconds;
+     * added together it falls into one frame, which is felt as a stall (player, 2026-12-28: "a
+     * hang for like a second" coming back from the pause menu with the experiment on). One line,
+     * the same either way, so the two can be compared.
+     */
+    const TIMING_AFTER_MS = 3000;
+
+    const countAfter = function () {
+        const after = { frames: 0, longest: 0, last: Date.now(), on: true };
+        const tick = function () {
+            if (!after.on) { return; }
+
+            const now = Date.now();
+
+            after.frames += 1;
+            after.longest = Math.max(after.longest, now - after.last);
+            after.last = now;
+            window.requestAnimationFrame(tick);
+        };
+
+        if (typeof window.requestAnimationFrame !== "function" || !state.timing.apps.length) { return; }
+
+        state.timing.after = after;
+        window.requestAnimationFrame(tick);
+        window.setTimeout(function () {
+            after.on = false;
+            log("load times, the " + (TIMING_AFTER_MS / MS_PER_S) + " s after: " + after.frames + " frame(s), the longest wait for a frame " + after.longest + " ms");
+        }, TIMING_AFTER_MS);
+    };
+
     const loadApps = function (wanted, index, slots) {
         if (index === 0) { countFrames(); }
 
@@ -1702,6 +2054,15 @@ ACEUIAppLoader.loader = (function () {
             const waiting = state.readyCallbacks;
 
             ACEUIAppLoader.safely("load times", logTiming);
+            ACEUIAppLoader.safely("load times after", countAfter);
+
+            // the experiment is over with the last app: what is added from here on is added as it always was
+            if (state.together) {
+                if (state.together.left > 0) { tripTogether(state.together.left + " script(s) that were added were never asked for by an app's turn"); }
+
+                state.together = null;
+            }
+
             state.done = true;
             state.readyCallbacks = [];
             // each on its own: one app's callback that throws must not cost the others theirs, nor the page its app drawer
@@ -1860,6 +2221,42 @@ ACEUIAppLoader.loader = (function () {
         if (persist.storeLoaded()) { persist.writeStore(OPTIONS_STORE_KEY, options); }
 
         return options.updateBar;
+    };
+
+    /** The experiment of adding every app's scripts at once (planTogether): on only when it was switched on, and not known is off. */
+    const togetherOn = function () {
+        const local = ACEUIAppLoader.persist.readLocal(OPTIONS_LOCAL_KEY);
+
+        // switched off in this session (by hand, or by itself) and the game's storage not written yet: off
+        if (local && local.together === false) { return false; }
+
+        return storedOptions().together === true;
+    };
+
+    /** How many scripts the experiment adds at a time: what was asked for with `setTogether(true, n)`, else TOGETHER_GROUP; 0 is all at once. */
+    const TOGETHER_GROUP = 6;
+
+    const togetherGroup = function () {
+        const asked = storedOptions().togetherGroup;
+
+        return typeof asked === "number" && asked >= 0 && isFinite(asked) ? Math.floor(asked) : TOGETHER_GROUP;
+    };
+
+    /**
+     * Switch the experiment on or off, from the next page on. Off: `why`, when it switched itself off, is kept beside
+     * it. On: a number in its place is how many scripts are added at a time (0: all at once); none given, as it was.
+     */
+    const setTogether = function (on, why) {
+        const persist = ACEUIAppLoader.persist;
+        const options = Object.assign({}, storedOptions(), { together: Boolean(on), togetherOff: on ? "" : String(why || "") });
+
+        if (on && typeof why === "number") { options.togetherGroup = why; }
+
+        persist.writeLocal(OPTIONS_LOCAL_KEY, options);
+
+        if (persist.storeLoaded()) { persist.writeStore(OPTIONS_STORE_KEY, options); }
+
+        return options.together;
     };
 
     /** The option can be read for real: this session's copy is there, or the game's storage has loaded (or does not exist). */
@@ -2055,7 +2452,16 @@ ACEUIAppLoader.loader = (function () {
             // asked for now, not after the wait for the switches: the answers are there by the time the first app is due
             const slots = fetchAppFiles(wanted);
 
-            whenSwitchesKnown(function () { loadApps(wanted, 0, slots); });
+            whenSwitchesKnown(function () {
+                // an experiment, off unless switched on; read here, where the stores it is kept in have been waited for
+                if (ACEUIAppLoader.safely("[together] the option", togetherOn) === true) {
+                    planTogether(wanted, slots, function () { loadApps(wanted, 0, slots); });
+
+                    return;
+                }
+
+                loadApps(wanted, 0, slots);
+            });
         };
 
         bundled(function (list) {
@@ -2130,6 +2536,9 @@ ACEUIAppLoader.loader = (function () {
         apps: state.apps,
         packs: state.packs,
         timing: state.timing,
+        togetherOn: togetherOn,
+        setTogether: setTogether,
+        togetherGroup: togetherGroup,
         PACK_MAX: PACK_MAX,
         app: app,
         adoptRemembered: adoptRemembered,

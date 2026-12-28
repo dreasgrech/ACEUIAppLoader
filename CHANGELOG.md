@@ -11,6 +11,10 @@
 - `drawer.gameWidgetOn`, `setGameWidget`, `toggleGameWidget`, `GAME_WIDGETS`.
 - `drawer.theme(values)` and `resetTheme()` give the drawer colours and a font of one's own; `drawer.onRow(fn)` is told of every row. Only the drawer changes.
 - App drawer: every part has a class name and says its state in attributes (`drawer.PART`, `drawer.ATTR`); its look is unchanged.
+- An experiment, off unless switched on with `loader.setTogether(true)`: every app's scripts are added to the page at once, in the same order, so that a slow page does not load them one frame at a time. It adds them six at a time (`setTogether(true, n)` for another number), and switches itself off when anything is out of step.
+- Capabilities Probe: the rows that make script errors on purpose run only on Re-run, no longer every time the HUD comes back.
+- ACE UI Dev Console: Escape is the console's only while a box is really being typed in; with the console open the pause menu could not be left.
+- On the HUD a panel can be dragged to the top and the bottom of the screen; it stopped at the game's container, 2 rem short of each.
 - The log says how long the apps took to load on a page: the total, the frames it took and the five slowest. `loader.timing` has every app's.
 - App drawer: after a pause, the drawer comes back open when its own options were open; the red zone shows only while the pointer is on a setting that concerns it. `settings.pointed(app)` says which setting the pointer is on.
 - Capabilities Probe: a row that times four ways of loading scripts, with a fixture that is in no package.

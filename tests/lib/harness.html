@@ -1641,6 +1641,59 @@ document.addEventListener("DOMContentLoaded", function () {
         ACEUIAppLoader.panel.detach(p.panel); root.remove();
     });
 
+    t("panel: on the HUD a panel can be dragged to the edges of the screen, past the game's container that stops short of them", function () {
+        window.HUD = null; localStorage.clear();
+        const hadClass = document.body.className, hadStyle = center.style.cssText;
+        // the game's container on the HUD: `body.hud .absolutecenter { margin: 0; top: 2rem; bottom: 2rem }`, here 40 px
+        center.style.cssText = "position:absolute;margin:0;left:0;right:0;top:40px;bottom:40px;width:auto;height:auto";
+        const p = makePanel(); const root = p.root;
+
+        try {
+            root.style.left = "100px"; root.style.top = "100px"; root.style.bottom = "auto";
+            const c = center.getBoundingClientRect();
+            const drag = function (x, y) {
+                const r = root.getBoundingClientRect();
+
+                mouse("mousedown", r.left + 10, r.top + 10, root); mouse("mousemove", x, y); mouse("mouseup", 0, 0);
+            };
+
+            eq(Math.round(c.top), 40, "the container stops short of the top"); eq(Math.round(window.innerHeight - c.bottom), 40, "and of the bottom");
+
+            // not the HUD: kept inside the container, as always
+            drag(99999, 99999);
+            eq(parseInt(root.style.top, 10), Math.round(c.height - root.offsetHeight), "the container's bottom");
+            drag(-99999, -99999);
+            eq(root.style.top, "0px", "the container's top");
+
+            // the HUD: the screen is the limit, 40 px further each way
+            document.body.classList.add("hud");
+            drag(99999, 99999);
+            eq(parseInt(root.style.top, 10), Math.round(window.innerHeight - c.top - root.offsetHeight), "the bottom of the screen");
+            eq(Math.round(root.getBoundingClientRect().bottom), window.innerHeight);
+            eq(parseInt(root.style.left, 10), Math.round(c.width - root.offsetWidth), "the right edge is the container's already");
+            const saved = JSON.parse(localStorage.getItem(KEY));
+
+            ok(saved.fy > (c.height - root.offsetHeight) / c.height, "stored past the container's own range: " + saved.fy);
+            drag(-99999, -99999);
+            eq(root.style.top, "-40px", "the top of the screen"); eq(Math.round(root.getBoundingClientRect().top), 0); eq(root.style.left, "0px");
+
+            // and a spot stored down there is where it comes back to
+            drag(300, window.innerHeight - 5);
+            const low = root.style.top;
+
+            ACEUIAppLoader.panel.detach(p.panel); root.remove();
+            const again = makePanel();
+
+            ACEUIAppLoader.panel.update(again.panel, 16);
+            eq(again.root.style.top, low, "restored below the container's bottom");
+            eq(Math.round(again.root.getBoundingClientRect().bottom), window.innerHeight);
+            ACEUIAppLoader.panel.detach(again.panel); again.root.remove();
+        } finally {
+            document.body.className = hadClass; center.style.cssText = hadStyle;
+            if (root.parentNode) { root.remove(); }
+        }
+    });
+
     t("panel: data-nodrag descendants do not start a drag; onSaved fires with the HUD store written", function () {
         window.HUD = makeHud(); localStorage.clear();
         let savedPos = null;

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import headless  # noqa: E402
 
 HARNESS = os.path.join(ROOT, "tests", "lib", "harness.html")
-MIN_CASES = 331
+MIN_CASES = 332
 # the library loading on a fresh page, twice over: after Escape and resume (localStorage full,
 # no HUD store yet) and after a game restart (localStorage empty, the HUD store arriving later);
 # module state is per page, so these cannot be played inside the one big harness
@@ -84,7 +84,37 @@ class LibraryBrowserTests(unittest.TestCase):
         headless.check_harness(self, PAGES, PAGES_MIN_CASES)
 
     def test_apps_that_do_not_load_end_with_a_status_and_a_log_line_and_stop_nothing(self):
-        headless.check_harness(self, APP_FAILURES, 14)
+        headless.check_harness(self, APP_FAILURES, 15)
+
+    def together(self, page, min_cases, expect="added", group=None):
+        """The same page with the experiment of adding every script at once switched on: every case as it stands."""
+        with open(page, encoding="utf-8") as handle:
+            text = handle.read()
+        mark = '<script src="doubles.js"></script>'
+        options = "{ together: true }" if group is None else "{ together: true, togetherGroup: %d }" % group
+        said = "" if group is None else " window.__togetherGroup = %d;" % group
+        self.assertEqual(text.count(mark), 1, page)
+        on = mark + '\n<script>localStorage.setItem("aceloader.options", JSON.stringify(' + options + ')); window.__together = "' + expect + '";' + said + '</script>'
+        copy = os.path.join(os.path.dirname(page), "_together-" + os.path.basename(page))
+        try:
+            with open(copy, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text.replace(mark, on))
+            headless.check_harness(self, copy, min_cases)
+        finally:
+            if os.path.exists(copy):
+                os.remove(copy)
+
+    def test_with_every_script_added_at_once_apps_that_do_not_load_end_exactly_as_they_do_one_after_another(self):
+        # (one of its apps lists a script that is not there: then nothing is added and the page loads as it always did)
+        self.together(APP_FAILURES, 15, "plain")
+
+    def test_with_every_script_added_at_once_a_pack_loads_exactly_as_it_does_one_after_another(self):
+        self.together(PACKS, 9)
+
+    def test_with_the_scripts_added_two_at_a_time_or_all_at_once_a_pack_loads_the_same(self):
+        for group in (1, 2, 0):
+            with self.subTest(group=group):
+                self.together(PACKS, 9, group=group)
 
     def test_the_library_tells_a_stand_in_under_its_name_from_itself(self):
         headless.check_harness(self, STANDIN_CORE, 8)
@@ -96,10 +126,13 @@ class LibraryBrowserTests(unittest.TestCase):
         headless.check_harness(self, NAV, NAV_MIN_CASES)
 
     def test_a_pack_is_one_marker_for_several_apps(self):
-        headless.check_harness(self, PACKS, 8)
+        headless.check_harness(self, PACKS, 9)
 
     def test_a_packs_own_switch_never_hides_its_apps(self):
-        headless.check_harness(self, PACKS_MENU, 3)
+        headless.check_harness(self, PACKS_MENU, 4)
+
+    def test_with_every_script_added_at_once_an_app_that_is_switched_off_is_not_run(self):
+        self.together(PACKS_MENU, 4)
 
     def test_an_app_asks_in_the_games_dialog(self):
         headless.check_harness(self, DIALOG, DIALOG_MIN_CASES)
