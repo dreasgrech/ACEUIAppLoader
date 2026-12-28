@@ -25,6 +25,10 @@ Open the newest file in `%USERPROFILE%\Saved Games\ACE\Logs` and search it for `
 
 **Lines found:** the loader ran. Read on.
 
+## The drawer works but Settings has no UI APPS tab
+
+The loader got into the car but not into the menus: the game used its own copy of one of the loader's two files. Another mod, or a tool that changes the game's files, moved the order. Delete `mods\ACEUIAppLoader.kspkg` and install the `-alternate` zip.
+
 ## The drawer is there but will not open
 
 - Check the HUD is not hidden.

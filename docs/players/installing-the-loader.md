@@ -46,11 +46,14 @@ The loader works by giving the game a replacement for two of its own files. The 
 
 With many other mods installed, once in a few thousand combinations the game's own file lands ahead of the loader's.
 
+A tool that changes the game's own files changes that order too, and more often. In our tests the loader still ran, but in some cases only in the car: the UI APPS tab and the apps for the menus were missing.
+
 The `-alternate` zip is the same loader, packed so that it sorts differently. In testing over eight thousand mod folders, the two never both lost in the same folder.
 
 1. Install the normal zip.
 2. If the drawer never appears, and the newest log in `Saved Games\ACE\Logs` has no `ACEUIAppLoader` lines, delete `mods\ACEUIAppLoader.kspkg` and install the alternate zip the same way.
-3. If the drawer disappears again after you install another mod, swap back.
+3. If the drawer works in the car but Settings has no UI APPS tab, do the same: the alternate zip.
+4. If the drawer disappears again after you install another mod, swap back.
 
 Apps, options and everything else work the same with either.
 
