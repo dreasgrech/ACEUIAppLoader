@@ -4,6 +4,7 @@ The harness fakes requestAnimationFrame, localStorage and the stock HUD store, a
 exercises ACEUIAppLoader.core/console/persist/panel/loop/loader deterministically. See
 tools/headless.py for the runner and its process hygiene.
 """
+import json
 import os
 import sys
 import unittest
@@ -86,7 +87,7 @@ class LibraryBrowserTests(unittest.TestCase):
     def test_apps_that_do_not_load_end_with_a_status_and_a_log_line_and_stop_nothing(self):
         headless.check_harness(self, APP_FAILURES, 15)
 
-    def together(self, page, min_cases, expect="added", group=None):
+    def together(self, page, min_cases, expect="added", group=None, without=(), skip=()):
         """The same page with the experiment of adding every script at once switched on: every case as it stands."""
         with open(page, encoding="utf-8") as handle:
             text = handle.read()
@@ -94,6 +95,12 @@ class LibraryBrowserTests(unittest.TestCase):
         options = "{ together: true }" if group is None else "{ together: true, togetherGroup: %d }" % group
         said = "" if group is None else " window.__togetherGroup = %d;" % group
         self.assertEqual(text.count(mark), 1, page)
+        for name in without:
+            listed = '"ACEUIAppLoader-%s"' % name
+            self.assertEqual(text.count(listed), 1, name)
+            text = text.replace(listed + ", ", "").replace(", " + listed, "").replace(listed, "")
+        if skip:
+            said += " window.__withoutCases = %s;" % json.dumps(list(skip))
         on = mark + '\n<script>localStorage.setItem("aceloader.options", JSON.stringify(' + options + ')); window.__together = "' + expect + '";' + said + '</script>'
         copy = os.path.join(os.path.dirname(page), "_together-" + os.path.basename(page))
         try:
@@ -107,6 +114,13 @@ class LibraryBrowserTests(unittest.TestCase):
     def test_with_every_script_added_at_once_apps_that_do_not_load_end_exactly_as_they_do_one_after_another(self):
         # (one of its apps lists a script that is not there: then nothing is added and the page loads as it always did)
         self.together(APP_FAILURES, 15, "plain")
+
+    def test_with_every_script_added_at_once_a_script_that_is_refused_or_throws_ends_its_app_exactly_as_it_does_one_after_another(self):
+        """The same page without its three apps that have a file missing, so that the scripts are added together: the
+        apps whose script the engine refuses, or that throws as it runs, among good ones, with every case about them."""
+        self.together(APP_FAILURES, 10, "added", without=("a-noscript", "a-twoscripts", "a-syntax-nofile"),
+                      skip=("every app the game listed", "how long the loading took", "each failure is one line", "a script that fails to load",
+                            "an app of several scripts"))
 
     def test_with_every_script_added_at_once_a_pack_loads_exactly_as_it_does_one_after_another(self):
         self.together(PACKS, 9)

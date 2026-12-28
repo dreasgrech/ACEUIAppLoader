@@ -100,7 +100,7 @@ GROUPS = (
         ("surfaces/the-app-drawers-own-options.md", "The app drawer's own options"),
         ("surfaces/how-the-drawer-opens.md", "How the drawer opens"),
         ("surfaces/highlighting-your-app-from-the-drawer.md", "Highlighting your app from the drawer"),
-        ("surfaces/the-games-widgets-in-the-drawer.md", "The game's widgets in the drawer"),
+        ("surfaces/the-games-apps-in-the-drawer.md", "The game's apps in the drawer"),
         ("surfaces/names-on-the-drawers-parts.md", "Names on the drawer's parts"),
         ("surfaces/making-the-drawer-your-own.md", "Making the drawer your own"),
         ("surfaces/apps-on-the-racing-and-free-roam-huds.md", "Apps on the racing and free roam HUDs"),

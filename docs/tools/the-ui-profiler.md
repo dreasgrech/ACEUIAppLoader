@@ -4,7 +4,7 @@ A panel that shows what each app, and the game's own HUD, costs every frame: a g
 
 ![The UI Profiler on the HUD: a stacked graph of frame times above a table of apps](https://github.com/user-attachments/assets/dcac9bed-6c51-4f1e-89f9-4045464cae2f)
 
-Switch on DEVELOPER APPS in the drawer, switch on the Profiler, and press F11. See [The built-in tools](the-built-in-tools.md).
+Switch developer apps on in the drawer, switch on the Profiler, and press F11. See [The built-in tools](the-built-in-tools.md).
 
 ## Using it
 

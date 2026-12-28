@@ -9,7 +9,7 @@ Part of the [Glossary](glossary.md).
 - **Loader.** ACE UI App Loader: the mod that finds the installed apps and starts them on each of the game's pages. It does nothing visible alone, apart from the drawer and the UI APPS tab.
 - **App.** A piece of interface that the loader loads: a folder holding an `app.json` and the files it lists. An app replaces none of the game's files, so many apps work side by side.
 - **Player app.** An app meant for playing: a pedal graph, a delta bar. It is listed in the drawer for everyone.
-- **Developer app.** An app meant for people who write apps. It stays hidden until DEVELOPER APPS is switched on, at the foot of the drawer.
+- **Developer app.** An app meant for people who write apps. It stays hidden until developer apps are switched on in the drawer.
 - **Built-in tool.** A developer app that comes inside the loader: the Dev Console, the Capabilities Probe and the UI Profiler.
 - **Pack.** Several apps shipped together under one marker. A pack is a folder with an `app.json` that lists its apps; each app keeps its own folder.
 

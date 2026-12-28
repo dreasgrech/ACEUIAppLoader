@@ -850,11 +850,11 @@ document.addEventListener("DOMContentLoaded", function () {
             empty: "ace-drawer-empty",
             group: "ace-drawer-group", groupHead: "ace-drawer-group-head", groupMark: "ace-drawer-group-mark", groupTitle: "ace-drawer-group-title",
             groupCount: "ace-drawer-group-count", groupBody: "ace-drawer-group-body", edge: "ace-drawer-edge", zone: "ace-drawer-zone",
-            widget: "ace-drawer-widget", note: "ace-drawer-note"
+            gameApp: "ace-drawer-game-app", note: "ace-drawer-note"
         });
         pinned(d.ATTR, {
             app: "data-drawer-app", on: "data-on", developer: "data-developer", status: "data-status", group: "data-group", folded: "data-folded",
-            open: "data-open", pinned: "data-pinned", side: "data-side", widget: "data-widget"
+            open: "data-open", pinned: "data-pinned", side: "data-side", gameApp: "data-game-app"
         });
         eq(typeof d.setFolded, "function");
 
@@ -869,14 +869,14 @@ document.addEventListener("DOMContentLoaded", function () {
         d.build([]);
     });
 
-    t("contract: the game's own widgets, asked of the drawer: the list, and null where there is no HUD", function () {
+    t("contract: the game's own apps, asked of the drawer: the list, and null where there is no HUD", function () {
         const d = A.drawer;
 
-        eq(d.GAME_WIDGETS.map(function (w) { return w.id; }).join(" "), "damage delta laptime laptime radar sessionbanner speedoradial trackmap minimap tyres chat");
-        d.GAME_WIDGETS.forEach(function (w) { eq(typeof w.label, "string"); eq(typeof w.title, "string"); ok(Array.isArray(w.huds) && w.huds.length > 0, w.id); });
+        eq(d.GAME_APPS.map(function (w) { return w.id; }).join(" "), "damage delta laptime laptime radar sessionbanner speedoradial trackmap minimap tyres chat");
+        d.GAME_APPS.forEach(function (w) { eq(typeof w.label, "string"); eq(typeof w.title, "string"); ok(Array.isArray(w.huds) && w.huds.length > 0, w.id); });
         // this page is not the HUD: nothing to ask, nothing switched, and nothing thrown
-        eq(d.gameWidgetOn("tyres"), null); eq(d.setGameWidget("tyres", false), null); eq(d.toggleGameWidget("tyres"), null);
-        eq(d.gameWidgetOn("no-such-widget"), null);
+        eq(d.gameAppOn("tyres"), null); eq(d.setGameApp("tyres", false), null); eq(d.toggleGameApp("tyres"), null);
+        eq(d.gameAppOn("no-such-widget"), null);
     });
 
     t("contract: the drawer's theme and its row hook", function () {

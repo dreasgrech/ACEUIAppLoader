@@ -534,6 +534,14 @@ const DevConsole = (function () {
     const tick = function (state, now) {
         paintBackdrop(state);
 
+        // A typing mark with no typing behind it (a blur that never came) is taken off here as well as when a Back
+        // arrives: while it is on a box the game's menu gets no arrow and no Enter either, and those ask nobody
+        if (state.typing && Date.now() - Math.max(state.typingLeft, state.typingBack) > TYPING_GRACE_MS) {
+            [state.input, state.search].forEach(function (box) {
+                if (box !== document.activeElement && box.classList.contains(CLASS.typing)) { box.classList.remove(CLASS.typing); }
+            });
+        }
+
         if (!state.dirty || ACEUIAppLoader.hudHidden()) { return; }
 
         state.dirty = false;

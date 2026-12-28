@@ -6,12 +6,12 @@
 - `app.json`: optional `author` (also in a pack's file, for its apps). The loader remembers who each name belonged to and tells the player once, with a notification and on the UI APPS tab, when a different author's app arrives under it. New `ACEUIAppLoader.names`.
 - UI APPS tab: a pack's apps stand together under the pack's title.
 - App drawer: a pack's apps are listed under the pack's title, which folds them away; the apps of no pack stay where they were.
-- App drawer: the game's own HUD widgets are listed under GAME WIDGETS, each a switch; they are the game's own switches, as in its Settings. "List the game's own widgets" in the drawer's options turns the group off. They are listed by name.
+- App drawer: the game's own HUD widgets are listed under GAME APPS, each a switch; they are the game's own switches, as in its Settings. "List the game's own apps" in the drawer's options turns the group off. They are listed by name.
 - App drawer: the developer tools are listed under a title of their own, always the last of the list. The switch at the drawer's foot is now "Show developer apps" in the drawer's options; the choice is kept where it was.
-- `drawer.gameWidgetOn`, `setGameWidget`, `toggleGameWidget`, `GAME_WIDGETS`.
+- `drawer.gameAppOn`, `setGameApp`, `toggleGameApp`, `GAME_APPS`.
 - `drawer.theme(values)` and `resetTheme()` give the drawer colours and a font of one's own; `drawer.onRow(fn)` is told of every row. Only the drawer changes.
 - App drawer: every part has a class name and says its state in attributes (`drawer.PART`, `drawer.ATTR`); its look is unchanged.
-- An experiment, off unless switched on with `loader.setTogether(true)`: every app's scripts are added to the page at once, in the same order, so that a slow page does not load them one frame at a time. It adds them six at a time (`setTogether(true, n)` for another number), and switches itself off when anything is out of step.
+- An experiment, off unless switched on with `loader.setTogether(true)`: every app's scripts are added to the page at once, in the same order, so that a slow page does not load them one frame at a time. It adds them twelve at a time (`setTogether(true, n)` for another number), and switches itself off when anything is out of step.
 - Capabilities Probe: the rows that make script errors on purpose run only on Re-run, no longer every time the HUD comes back.
 - ACE UI Dev Console: Escape is the console's only while a box is really being typed in; with the console open the pause menu could not be left.
 - On the HUD a panel can be dragged to the top and the bottom of the screen; it stopped at the game's container, 2 rem short of each.

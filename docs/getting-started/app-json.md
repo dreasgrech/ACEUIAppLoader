@@ -19,7 +19,7 @@ The one file that describes an app. It holds only what cannot be worked out from
 | `files` | other files the app fetches itself, such as a `.wasm`. Read by the install tool only: the loader ignores it | none |
 | `show` | where the app shows until the player chooses: `"on"`, `"off"`, `"racing"`, `"freeroam"`; see [the two HUDs](../surfaces/apps-on-the-racing-and-free-roam-huds.md) | `"on"` |
 | `root` | `false` for no root element | a root is made |
-| `developer` | `true` for a tool, shown only with DEVELOPER APPS on | `false` |
+| `developer` | `true` for a tool, shown only with developer apps switched on | `false` |
 | `apps` | a list of app names: makes the folder [a pack of apps](a-pack-of-apps.md), not an app | |
 | `name` | must equal the folder's name if given; see [Naming your app](naming-your-app.md) | the folder's name |
 

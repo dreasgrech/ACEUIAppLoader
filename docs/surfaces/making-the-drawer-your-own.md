@@ -27,6 +27,7 @@ The drawer is built again with them at once. `theme()` with nothing given return
 | `hoverBg`, `border` | the row under the pointer, and the lines between rows |
 | `edge` | the line at the screen edge |
 | `highlightBg`, `highlightBorder`, `highlightLabelBg` | the outline on an app pointed at |
+| `zoneBg`, `zoneBorder` | the zone, drawn while one of its options is pointed at |
 | `font` | the font |
 
 Each value is a text, as CSS writes it. The two `Rgb` keys are three numbers, because the player's Opacity option supplies the fourth.
@@ -45,13 +46,13 @@ The function is told of every row there now, and of each one made later. The dra
 
 | Field | What it is |
 | --- | --- |
-| `kind` | `"app"`, or `"widget"` for one of the game's |
-| `name` | the app's name, or the game widget's id |
+| `kind` | `"app"`, or `"game"` for one of the game's |
+| `name` | the app's name, or the game app's id |
 | `title` | the text on the row |
 | `developer` | whether it is a developer tool |
 | `holder`, `row`, `box`, `label` | the row's elements |
 
-`onRow` returns a function that stops the telling.
+`onRow` returns a function that stops the telling. Call it when your app is stopped, and `resetTheme()` if your app set one.
 
 Leave the box's and the label's colours alone here. The drawer paints them again at every switch; they are `theme()`'s.
 

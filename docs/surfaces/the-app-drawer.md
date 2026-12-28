@@ -11,7 +11,7 @@ Every app shows up in the app drawer: a panel that lives off one edge of the scr
 - **An app that failed to load still gets a row**, saying why. It does not vanish silently.
 - **An OPTIONS button** on a row opens that app's options window.
 - **A DEVELOPER APPS switch** at the foot. From loader 0.31.0 (not released yet) the switch is "Show developer apps" in the drawer's options, and the tools are listed under a title of their own, always the last.
-- **The game's own widgets under GAME WIDGETS**, from loader 0.31.0 (not released yet). See [The game's widgets in the drawer](the-games-widgets-in-the-drawer.md).
+- **The game's own apps under GAME APPS**, from loader 0.31.0 (not released yet). See [The game's apps in the drawer](the-games-apps-in-the-drawer.md).
 - **A pack's apps under the pack's title**, from loader 0.31.0 (not released yet). A click on the title folds them away. The apps of no pack stay first.
 
 The drawer is part of the loader, not an app, because the loader is the only thing that knows what is installed.
@@ -49,7 +49,7 @@ If the opener throws, the failure is logged and the rest of the drawer keeps wor
 
 ## DEVELOPER APPS
 
-An app whose `app.json` says `"developer": true` is listed only while this switch is on. It is off by default. The profiler, the dev console and the capabilities probe ship with the loader as developer apps.
+An app whose `app.json` says `"developer": true` is listed only while the developer switch is on. It is off by default. The profiler, the dev console and the capabilities probe ship with the loader as developer apps.
 
 - **It is a master switch, not a filter.** An app it hides is stopped as well.
 - **A hidden developer app cannot be brought back** by its own hotkey or by `app().show(true)`. Both say so in the log.

@@ -13,7 +13,7 @@ The loader comes with three tools for people who write apps. They are in the loa
 They are hidden until asked for.
 
 1. In the car, open the app drawer at the right edge of the screen.
-2. At its foot, switch on **DEVELOPER APPS**.
+2. At its foot, switch on **DEVELOPER APPS**. From loader 0.31.0 (not released yet): click OPTIONS in its header and switch on **Show developer apps**.
 3. Switch on the tool you want, like any app.
 
 In the menus the same switches are on **Settings > Gameplay > UI APPS**, under DEVELOPER APPS.

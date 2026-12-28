@@ -6468,7 +6468,7 @@ document.addEventListener("DOMContentLoaded", function () {
             return function () { ACEUIAppLoader.page = was.page; window.ModelUIState = was.ui; };
         };
 
-        t("drawer: the game's own widgets are listed under a title of their own, and a row switches one as the game's Settings does", function () {
+        t("drawer: the game's own apps are listed under a title of their own, and a row switches one as the game's Settings does", function () {
             const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist, S = ACEUIAppLoader.settings;
             const had = { hud: window.HUD, engine: window.engine };
             const made = [];
@@ -6493,9 +6493,9 @@ document.addEventListener("DOMContentLoaded", function () {
             };
             let back = onHud("timing");
             let panel = null;
-            const group = function () { return panel.querySelector(".ace-drawer-group[data-group=\"game widgets\"]"); };
-            const row = function (id) { return group().querySelector(".ace-drawer-widget[data-widget=\"" + id + "\"]"); };
-            const ids = function () { return Array.prototype.map.call(group().querySelectorAll(".ace-drawer-group-body > .ace-drawer-widget"), function (node) { return node.getAttribute("data-widget"); }).join(" "); };
+            const group = function () { return panel.querySelector(".ace-drawer-group[data-group=\"game apps\"]"); };
+            const row = function (id) { return group().querySelector(".ace-drawer-game-app[data-game-app=\"" + id + "\"]"); };
+            const ids = function () { return Array.prototype.map.call(group().querySelectorAll(".ace-drawer-group-body > .ace-drawer-game-app"), function (node) { return node.getAttribute("data-game-app"); }).join(" "); };
             const labelOf = function (id) { return row(id).querySelector(".ace-drawer-label").textContent; };
             const noteShown = function (id) { return row(id).querySelector(".ace-drawer-note").style.display !== "none"; };
             const elements = function () { return window.HUD.StoredData.layouts.default.elements; };
@@ -6517,7 +6517,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 // the racing HUD's nine, by the name on the row, after the apps; the game's text where it gives one
                 eq(panel.querySelector(".ace-drawer-list").lastChild, group(), "the last of the list, with no developer tools");
-                eq(group().querySelector(".ace-drawer-group-title").textContent, "GAME WIDGETS");
+                eq(group().querySelector(".ace-drawer-group-title").textContent, "GAME APPS");
                 eq(group().querySelector(".ace-drawer-group-count").textContent, "9");
                 eq(ids(), "damage delta laptime chat radar sessionbanner speedoradial trackmap tyres", "by the name on the row: Damage, Delta, Lap time, Le chat, Radar...");
                 eq(labelOf("tyres"), "Tyres Status", "written as the apps' rows are, not in capitals"); eq(labelOf("chat"), "Le chat");
@@ -6554,7 +6554,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 d.close();
                 eq(row("tyres").getAttribute("data-on"), "false"); eq(row("radar").getAttribute("data-on"), "false");
                 eq(row("damage").getAttribute("data-on"), "true", "no record: on, as the game's Settings shows it");
-                eq(d.gameWidgetOn("tyres"), false); eq(d.gameWidgetOn("damage"), true);
+                eq(d.gameAppOn("tyres"), false); eq(d.gameAppOn("damage"), true);
 
                 // they are the game's, not apps: no app row, not counted, nothing of them in the drawer's own switches
                 eq(d.state.apps.length, 1); eq(d.state.count.textContent, "1 loaded");
@@ -6568,17 +6568,17 @@ document.addEventListener("DOMContentLoaded", function () {
                 row("tyres").querySelector(".ace-drawer-row").click();
                 eq(tyres.visible, false); eq(tyres.classList.contains("hidden"), true); eq(tyres.settings.mode, "optionOff");
                 eq(row("tyres").getAttribute("data-on"), "false");
-                eq(d.setGameWidget("tyres", true), true); eq(d.toggleGameWidget("tyres"), false);
+                eq(d.setGameApp("tyres", true), true); eq(d.toggleGameApp("tyres"), false);
 
                 // a widget that is not on the page now: its record alone, kept whole but for the two fields
-                eq(d.setGameWidget("delta", false), false);
+                eq(d.setGameApp("delta", false), false);
                 eq(JSON.stringify(elements().hud_delta), "{\"x\":9,\"y\":8,\"settings\":{\"visible\":false,\"align\":\"top\",\"mode\":\"optionOff\"}}");
-                eq(d.setGameWidget("chat", false), false);
+                eq(d.setGameApp("chat", false), false);
                 eq(JSON.stringify(elements().hud_chat), "{\"settings\":{\"visible\":false,\"mode\":\"optionOff\"}}");
-                eq(row("chat").getAttribute("data-on"), "false"); d.setGameWidget("chat", true);
+                eq(row("chat").getAttribute("data-on"), "false"); d.setGameApp("chat", true);
                 eq(row("chat").getAttribute("data-on"), "true");
-                d.setGameWidget("delta", true); eq(noteShown("delta"), false, "nothing to say of one the game makes only at times"); d.setGameWidget("delta", false);
-                d.setGameWidget("chat", false);
+                d.setGameApp("delta", true); eq(noteShown("delta"), false, "nothing to say of one the game makes only at times"); d.setGameApp("delta", false);
+                d.setGameApp("chat", false);
 
                 // the chat shows itself on its own events, hidden or not, and Enter opens its text box: switched off it is not drawn
                 // at all and its key is let go; switched on, both are back at once
@@ -6592,19 +6592,19 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 chat.appendChild(box); box.focus();
                 eq(document.activeElement, box, "typing in the chat");
-                eq(d.setGameWidget("chat", false), false);
+                eq(d.setGameApp("chat", false), false);
                 ok(document.activeElement !== box, "let go of first");
                 ok(chat.parentNode, "still on the page"); eq(chat.style.display, "none"); eq(chat.settings.mode, "optionOff");
                 enterKey(); eq(enters, 1, "and no longer hears Enter");
-                eq(d.setGameWidget("chat", true), true);
+                eq(d.setGameApp("chat", true), true);
                 eq(chat.style.display, ""); eq(noteShown("chat"), false, "back at once: nothing to wait for");
                 enterKey(); eq(enters, 2, "hears it again, once");
-                d.setGameWidget("chat", true); enterKey(); eq(enters, 3, "switched on twice, still once a press");
-                d.setGameWidget("chat", false);
+                d.setGameApp("chat", true); enterKey(); eq(enters, 3, "switched on twice, still once a press");
+                d.setGameApp("chat", false);
                 window.removeEventListener("keydown", chat.inputListenerBound);
                 chat.remove();
                 // a widget that hides by its switch alone stays on the page
-                eq(d.setGameWidget("tyres", false), false); eq(tyres.style.display, "", "tyres is hidden by its switch alone");
+                eq(d.setGameApp("tyres", false), false); eq(tyres.style.display, "", "tyres is hidden by its switch alone");
 
                 // the delta holds the record it found when it started and goes by it: that one is written as well
                 const held = { x: 4, y: 4, settings: { visible: false, mode: "optionOff" } };
@@ -6613,10 +6613,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 const delta = widget("delta", "ks-delta");
 
                 delta.visible = false;
-                eq(d.setGameWidget("delta", true), true);
+                eq(d.setGameApp("delta", true), true);
                 ok(elements().hud_delta !== held, "the widget put a new record in its place");
                 eq(held.settings.visible, true, "and the one it holds says the same"); eq(held.settings.mode, "optionOn");
-                eq(d.setGameWidget("delta", false), false);
+                eq(d.setGameApp("delta", false), false);
                 eq(elements().hud_delta.settings.visible, false);
                 delta.remove();
                 elements().hud_delta = { x: 9, y: 8, settings: { visible: false, align: "top", mode: "optionOff" } };
@@ -6626,12 +6626,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 mine.id = "sessionbanner"; mine.settings = {}; mine.storeSettings = function () { throw new Error("not the game's"); };
                 center.appendChild(mine); made.push(mine);
-                eq(d.setGameWidget("sessionbanner", false), false);
+                eq(d.setGameApp("sessionbanner", false), false);
                 eq(elements().hud_sessionbanner.settings.visible, false);
                 // and the game's own, made after it, is found behind it
                 const banner = widget("sessionbanner", "ks-sessionbanner");
 
-                eq(d.setGameWidget("sessionbanner", true), true);
+                eq(d.setGameApp("sessionbanner", true), true);
                 eq(banner.settings.mode, "optionOn", "the game's widget took it");
                 banner.remove();
 
@@ -6649,42 +6649,42 @@ document.addEventListener("DOMContentLoaded", function () {
                 d.syncGameGroup();
                 eq(noteShown("radar"), false, "and it is there");
                 // switched off while on the page it is not drawn at all, as the chat: a rule of the game's shows its side signs although it is hidden
-                eq(d.setGameWidget("radar", false), false); eq(radar.style.display, "none"); ok(radar.parentNode);
-                eq(d.setGameWidget("radar", true), true); eq(radar.style.display, ""); eq(noteShown("radar"), false);
+                eq(d.setGameApp("radar", false), false); eq(radar.style.display, "none"); ok(radar.parentNode);
+                eq(d.setGameApp("radar", true), true); eq(radar.style.display, ""); eq(noteShown("radar"), false);
 
                 // the track map: three states in its record, and it shows itself from the record
                 let loads = 0;
                 const map = widget("trackmap", "ks-hudtrackmap", { isFullMap: true, loadFromStorage: function () { loads += 1; } });
 
-                eq(d.setGameWidget("trackmap", false), false);
+                eq(d.setGameApp("trackmap", false), false);
                 eq(map.settings.mode, "optionOff"); eq(map.visible, false); eq(loads, 1);
-                eq(d.setGameWidget("trackmap", true), true);
+                eq(d.setGameApp("trackmap", true), true);
                 eq(map.settings.mode, "optionFull", "the size it has, when its record never said"); eq(loads, 2);
                 map.isFullMap = false; d.state.mapMode = ""; map.settings.mode = null; map.storeSettings();
-                d.setGameWidget("trackmap", false); d.setGameWidget("trackmap", true);
+                d.setGameApp("trackmap", false); d.setGameApp("trackmap", true);
                 eq(map.settings.mode, "optionZoomed");
                 // the size its record gave is the one it comes back at, on the page or not
                 map.settings.mode = "optionFull"; map.storeSettings();
-                d.setGameWidget("trackmap", false); eq(map.settings.mode, "optionOff");
-                d.setGameWidget("trackmap", true); eq(map.settings.mode, "optionFull", "although the map itself says zoomed by now");
+                d.setGameApp("trackmap", false); eq(map.settings.mode, "optionOff");
+                d.setGameApp("trackmap", true); eq(map.settings.mode, "optionFull", "although the map itself says zoomed by now");
                 map.remove();
-                d.setGameWidget("trackmap", false); eq(elements().hud_trackmap.settings.mode, "optionOff");
-                d.setGameWidget("trackmap", true); eq(elements().hud_trackmap.settings.mode, "optionFull");
+                d.setGameApp("trackmap", false); eq(elements().hud_trackmap.settings.mode, "optionOff");
+                d.setGameApp("trackmap", true); eq(elements().hud_trackmap.settings.mode, "optionFull");
                 center.appendChild(map);
 
                 // a record that is not what the game writes is not copied letter by letter
                 elements().hud_chat = "junk";
-                eq(d.setGameWidget("chat", false), false);
+                eq(d.setGameApp("chat", false), false);
                 eq(JSON.stringify(elements().hud_chat), "{\"settings\":{\"visible\":false,\"mode\":\"optionOff\"}}");
                 elements().hud_chat = { x: 3, settings: "junk" };
-                d.setGameWidget("chat", false);
+                d.setGameApp("chat", false);
                 eq(JSON.stringify(elements().hud_chat), "{\"x\":3,\"settings\":{\"visible\":false,\"mode\":\"optionOff\"}}");
                 elements().hud_trackmap = { settings: { visible: true, mode: "optionOff" } };
-                eq(d.gameWidgetOn("trackmap"), false, "off by its mode alone, as the game's Settings reads it");
+                eq(d.gameAppOn("trackmap"), false, "off by its mode alone, as the game's Settings reads it");
                 elements().hud_trackmap = { settings: { visible: true, mode: "optionHidden" } };
-                eq(d.gameWidgetOn("trackmap"), false);
+                eq(d.gameAppOn("trackmap"), false);
                 elements().hud_damage = { settings: { visible: true, mode: "optionOff" } };
-                eq(d.gameWidgetOn("damage"), true, "an on/off widget goes by visible alone, as the game's Settings reads it");
+                eq(d.gameAppOn("damage"), true, "an on/off widget goes by visible alone, as the game's Settings reads it");
 
                 // switched in the game's Settings meanwhile: the rows say what the record says when the drawer opens
                 elements().hud_damage = { settings: { visible: false } };
@@ -6706,27 +6706,27 @@ document.addEventListener("DOMContentLoaded", function () {
                 // the player's option: off, the group is gone; back on (or Reset to defaults), it is there again
                 const groups = d.state.groups.length;
 
-                S.set(d.DRAWER_APP, "gameWidgets", false);
+                S.set(d.DRAWER_APP, "gameApps", false);
                 eq(group(), null); eq(d.state.groups.length, groups - 1);
-                eq(d.setGameWidget("tyres", true), true, "the call still switches: it is the list the option is about");
+                eq(d.setGameApp("tyres", true), true, "the call still switches: it is the list the option is about");
                 d.resetSettings();
                 ok(group(), "listed again"); eq(d.state.groups.length, groups);
                 eq(row("tyres").getAttribute("data-on"), "true");
-                eq(d.DEFAULTS.gameWidgets, true, "listed unless switched off");
+                eq(d.DEFAULTS.gameApps, true, "listed unless switched off");
 
                 // the free roam HUD has its own nine: the mini map and the activity timer, no track map
                 back(); back = onHud("freeroam");
                 panel = d.build(list);
                 eq(ids(), "laptime damage delta chat minimap radar sessionbanner speedoradial tyres", "Activity timer first");
                 eq(labelOf("laptime"), "Activity timer"); eq(labelOf("minimap"), "Mini map");
-                eq(d.setGameWidget("trackmap", false), null, "not a widget of this HUD"); eq(d.gameWidgetOn("trackmap"), null);
+                eq(d.setGameApp("trackmap", false), null, "not a widget of this HUD"); eq(d.gameAppOn("trackmap"), null);
 
                 // a HUD whose layout is not there yet: no group; it is built when the drawer next opens with the layout there
                 const hud = window.HUD;
 
                 window.HUD = undefined;
                 panel = d.build(list);
-                eq(group(), null); eq(d.gameWidgetOn("tyres"), null); eq(d.setGameWidget("tyres", false), null); eq(d.toggleGameWidget("tyres"), null);
+                eq(group(), null); eq(d.gameAppOn("tyres"), null); eq(d.setGameApp("tyres", false), null); eq(d.toggleGameApp("tyres"), null);
                 window.HUD = hud;
                 d.open();
                 ok(group(), "built on opening"); eq(ids().split(" ").length, 9);
@@ -6737,13 +6737,13 @@ document.addEventListener("DOMContentLoaded", function () {
                 const order = function () { return Array.prototype.map.call(panel.querySelectorAll(".ace-drawer-list > .ace-drawer-group"), function (node) { return node.getAttribute("data-group"); }).join(", "); };
 
                 panel = d.build(withTool);
-                eq(order(), "game widgets, developer apps");
+                eq(order(), "game apps, developer apps");
                 window.HUD = undefined;
                 panel = d.build(withTool);
                 eq(order(), "developer apps");
                 window.HUD = hud;
                 d.open(); d.close();
-                eq(order(), "game widgets, developer apps");
+                eq(order(), "game apps, developer apps");
 
                 // a pinned drawer is never opened again: the group follows when the layout is there
                 window.HUD = undefined;
@@ -6767,7 +6767,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 // and no HUD at all (a menu, a page with apps): never
                 back(); back = function () {};
                 panel = d.build(list);
-                eq(group(), null); eq(d.gameWidgetOn("tyres"), null);
+                eq(group(), null); eq(d.gameAppOn("tyres"), null);
             } finally {
                 made.forEach(function (node) { node.remove(); });
                 back();
@@ -6848,9 +6848,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 window.engine = undefined;
                 window.HUD = makeHud({});
                 panel = d.build(list.concat([{ name: "devtool", info: { title: "Dev Tool", developer: true }, status: "loaded" }]));
-                eq(told.join(" "), "app:alpha app:beta app:devtool widget:damage widget:delta widget:laptime widget:radar widget:sessionbanner widget:speedoradial widget:minimap widget:tyres widget:chat",
+                eq(told.join(" "), "app:alpha app:beta app:devtool game:damage game:delta game:laptime game:radar game:sessionbanner game:speedoradial game:minimap game:tyres game:chat",
                     "told of each although another hook throws");
-                ok(panel.querySelector("[data-widget=\"tyres\"]").classList.contains("mine-widget"));
+                ok(panel.querySelector("[data-game-app=\"tyres\"]").classList.contains("mine-game"));
                 ok(window.__log.some(function (l) { return l.indexOf("[drawer] onRow alpha failed") >= 0; }), "the throw is in the log");
                 // what it is told: the title on the row, and whether it is a developer tool
                 let seen = null;
@@ -6870,6 +6870,59 @@ document.addEventListener("DOMContentLoaded", function () {
                 eq(told.length, 0);
                 eq(other.slice(0, 2).join(" "), "alpha beta", "stopping one twice stops no other"); eq(other.length, 11);
                 eq(typeof d.onRow("not a function"), "function", "nothing to tell, and nothing thrown");
+
+                // only what the drawer draws with, and a colour triple that is one
+                from = window.__log.length;
+                const kept = d.theme({ white: "red", controlBg: "red", headerBg: "red", panelRgb: "#000", headerRgb: "1, 2", zoneBg: "rgba(1, 2, 3, 0.5)" });
+
+                eq(kept.panelRgb, "0, 0, 0", "not three numbers: left"); eq("white" in kept, false, "the library's other colours are not the drawer's");
+                ok(logged(from)[0].indexOf("not taken (no such key, or not a text): white, controlBg, headerBg, panelRgb, headerRgb") > 0, logged(from)[0]);
+                eq(document.querySelector(".ace-drawer-zone").style.background, "rgba(1, 2, 3, 0.5)", "the zone is the drawer's too");
+
+                // an open drawer stays open when its theme changes
+                d.open(); eq(d.state.open, true);
+                d.theme({ on: "rgb(20, 30, 40)" });
+                eq(d.state.open, true, "not shut under the pointer"); eq(d.state.panel.getAttribute("data-open"), "true");
+                d.close();
+
+                // the same function asked for twice is told once
+                const once = [];
+                const same = function (row) { once.push(row.name); };
+                const stopA = d.onRow(same), stopB = d.onRow(same);
+
+                eq(once.slice(0, 2).join(" "), "alpha beta"); eq(once.length, 11, "told once of each row there, the game's nine too");
+                stopB(); once.length = 0;
+                d.build(list);
+                eq(once.length, 0, "and stopped by either");
+                stopA();
+
+                // a hook that changes the theme while the rows are made: the drawer is built once more, whole, and there is one drawer
+                let turns = 0;
+                const restyle = d.onRow(function (row) { if (row.name === "beta" && turns < 1) { turns += 1; d.theme({ ink: "rgb(90, 91, 92)" }); } });
+
+                eq(document.querySelectorAll(".ace-drawer").length, 1, "one drawer"); eq(d.state.apps.length, 2, "each app once");
+                eq(d.state.panel.querySelector("[data-drawer-app=\"alpha\"] .ace-drawer-label").style.color, "rgb(90, 91, 92)", "the row made before the change has the new colour too");
+                eq(d.state.building, false);
+                restyle();
+                // two hooks that each want another colour do not go on for ever
+                const tug = [d.onRow(function () { d.theme({ inkDim: "rgb(1, 1, 1)" }); }), d.onRow(function () { d.theme({ inkDim: "rgb(2, 2, 2)" }); })];
+
+                from = window.__log.length;
+                d.build(list);
+                ok(window.__log.slice(from).some(function (l) { return l.indexOf("a row's hook still changes it: left as it is") > 0; }), "given up, and said");
+                eq(window.__log.slice(from).filter(function (l) { return l.indexOf("[drawer] built: ") > 0; }).length, 3, "after three goes");
+                eq(document.querySelectorAll(".ace-drawer").length, 1); eq(d.state.building, false);
+                tug.forEach(function (stop) { stop(); });
+                // a build asked for from inside one waits for its end
+                let nested = -1;
+                const again = d.onRow(function (row) { if (row.name === "alpha" && nested === 0) { nested += 1; d.build([list[0]]); } });
+
+                nested = 0;
+                d.build(list);
+                eq(nested, 1, "asked for from inside the build");
+                eq(d.state.apps.length, 1, "built with what the inner call asked for, once the outer was done"); eq(document.querySelectorAll(".ace-drawer").length, 1);
+                again();
+                d.build(list);
 
                 // put back as it came
                 const reset = d.resetTheme();
@@ -7404,7 +7457,7 @@ document.addEventListener("DOMContentLoaded", function () {
             eq(shown[0].style.pointerEvents, "none", "and takes no clicks");
             eq(shown[0].label.textContent, "tinted", "named (by its title when it has a row)");
 
-            // the tint follows the widget: nothing has to tell it that something moved
+            // the tint follows the game: nothing has to tell it that something moved
             root.style.left = "150px";
             tick();
             eq(Math.round(boxes()[0].getBoundingClientRect().left), Math.round(root.getBoundingClientRect().left), "dragged: the next tick has the box over it again");

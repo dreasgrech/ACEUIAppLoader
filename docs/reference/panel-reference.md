@@ -13,7 +13,7 @@ Most apps do not call it directly: `me.panel(root, onFrame)` does it for you.
 | `detach(panel)` | takes the listeners off and shows the root |
 | `moveTo(panel, x, y)` | places it at a point of the screen, in pixels, kept fully on screen; returns the `{ x, y }` it wrote |
 | `savePosition(panel, dragged)` | stores where it is and returns it; `dragged` true marks a spot the player chose |
-| `currentPosition(panel)` | where it is: `{ fx, fy }` as fractions of the screen, with `x` and `y` as written |
+| `currentPosition(panel)` | where it is: `{ fx, fy }` as fractions of its container, with `x` and `y` as written |
 | `isPosition(value)` | whether a stored value is a position |
 | `attached()` | every panel attached now: `[{ root, hudId, owner, window }]` |
 | `leftHeld()` | whether the left button is held anywhere on the page |

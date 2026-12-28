@@ -6,7 +6,7 @@ A tool that answers one question before you build on it: what can JavaScript rea
 
 The game's engine is not a browser. It has no WebAssembly, no Web Audio and no video, and some things a browser does it quietly ignores. The probe runs its checks in the real engine and says yes, no, or partly for each.
 
-Switch on DEVELOPER APPS in the drawer, then switch on the Capabilities Probe. See [The built-in tools](the-built-in-tools.md).
+Switch developer apps on in the drawer, then switch on the Capabilities Probe. See [The built-in tools](the-built-in-tools.md).
 
 ## What it checks
 

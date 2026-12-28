@@ -92,7 +92,7 @@ ACEUIAppLoader.page = "blank.html";
             } else {
                 ok(/^\[ACEUIAppLoader\] \[together\] \d+ script\(s\) of \d+ app\(s\) added (at once|\d+ at a time), planned in \d+ ms$/.test(lines[0]), lines[0]);
                 eq(lines[0].indexOf(" at a time") > 0, L.togetherGroup() > 0 && Number(lines[0].split(" script(s)")[0].split("] ").pop()) > L.togetherGroup(), "a few at a time when there are more than a few");
-                eq(L.togetherGroup(), window.__togetherGroup === undefined ? 6 : window.__togetherGroup);
+                eq(L.togetherGroup(), window.__togetherGroup === undefined ? 12 : window.__togetherGroup);
             }
 
             eq(L.togetherOn(), true, "still on: it did not switch itself off");

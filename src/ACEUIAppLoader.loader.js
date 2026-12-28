@@ -2048,7 +2048,7 @@ ACEUIAppLoader.loader = (function () {
     };
 
     const loadApps = function (wanted, index, slots) {
-        if (index === 0) { countFrames(); }
+        if (index === 0) { ACEUIAppLoader.safely("load times", countFrames); }
 
         if (index >= wanted.length) {
             const waiting = state.readyCallbacks;
@@ -2065,6 +2065,8 @@ ACEUIAppLoader.loader = (function () {
 
             state.done = true;
             state.readyCallbacks = [];
+            const readyAt = Date.now();
+
             // each on its own: one app's callback that throws must not cost the others theirs, nor the page its app drawer
             waiting.forEach(function (cb) {
                 try {
@@ -2074,6 +2076,12 @@ ACEUIAppLoader.loader = (function () {
                     log("a ready callback failed: " + ACEUIAppLoader.errorText(e) + thrownAt(e));
                 }
             });
+
+            // what is done once every app has loaded (the drawer is built here) is one piece of work in one frame: how long
+            if (state.timing.apps.length) {
+                state.timing.ready = Date.now() - readyAt;
+                log("load times, what waited for every app (" + waiting.length + " callback(s), the app drawer among them): " + state.timing.ready + " ms");
+            }
             ACEUIAppLoader.safely("name check", nameStillOurs);
 
             return;
@@ -2234,7 +2242,11 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /** How many scripts the experiment adds at a time: what was asked for with `setTogether(true, n)`, else TOGETHER_GROUP; 0 is all at once. */
-    const TOGETHER_GROUP = 6;
+    // Twelve: measured in game (2026-12-28, 36 scripts on the HUD) 3 at a time took 2.07 s, 6 took 1.18 s, 12 took 0.63 s and
+    // all at once 0.27 s, and the longest wait for a frame was 330 to 360 ms with 3 and with 6 alike: the page draws that
+    // slowly as a session comes back whatever is added, so a smaller group buys nothing and costs a slow frame each. All at
+    // once put the scripts' own work (140 ms) on top of one such frame, which was felt.
+    const TOGETHER_GROUP = 12;
 
     const togetherGroup = function () {
         const asked = storedOptions().togetherGroup;

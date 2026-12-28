@@ -11,7 +11,7 @@ In the car, move the mouse to the **right edge of the screen**. The drawer slide
 - **Click a row's switch** to show or hide that app. It happens at once.
 - **Point at a row** and that app is outlined in red on the screen, so you can tell which is which.
 - **Click OPTIONS on a row** to open that app's options.
-- **GAME WIDGETS**, from loader 0.31.0 (not released yet), lists the game's own speedometer, tyres, map and the rest below your apps. They are the same switches as in the game's Settings.
+- **GAME APPS**, from loader 0.31.0 (not released yet), lists the game's own speedometer, tyres, map and the rest below your apps. They are the same switches as in the game's Settings.
 
 ## Moving an app
 
@@ -57,7 +57,7 @@ Every option is listed on [The app drawer's own options](../surfaces/the-app-dra
 - **The drawer needs a mouse.** A controller alone cannot open it yet.
 - **The drawer does not open over a hidden HUD.**
 - **Options are shared between racing and free roam.** Positions are kept for each; an app you have not moved on one starts where it is on the other.
-- **Developer tools are hidden** until you switch on DEVELOPER APPS, at the foot of the drawer.
+- **Developer tools are hidden** until you switch developer apps on in the drawer. See [The built-in tools](../tools/the-built-in-tools.md).
 
 ## See also
 

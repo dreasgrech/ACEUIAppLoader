@@ -585,6 +585,18 @@ console.warn("early warning");
             input.classList.add("dc-typing");
             eq(made[0].options.onAction("menu"), false); eq(input.classList.contains("dc-typing"), false);
             eq(window.__log.slice(before).filter(function (l) { return l.indexOf("a typing mark was left") >= 0; }).length, 1, "and not again");
+            // and it is taken off between keys too: while it is on a box the game's menu gets no arrow and no Enter
+            input.classList.add("dc-typing");
+            DevConsole.tick(state, 0);
+            eq(input.classList.contains("dc-typing"), false, "swept with the frame");
+            input.focus(); input.classList.add("dc-typing");
+            DevConsole.tick(state, 0);
+            eq(input.classList.contains("dc-typing"), true, "not from a box that has the focus");
+            input.blur(); state.typingLeft = Date.now();
+            input.classList.add("dc-typing");
+            DevConsole.tick(state, 0);
+            eq(input.classList.contains("dc-typing"), true, "nor within the moment after it left");
+            input.classList.remove("dc-typing"); state.typingLeft = Date.now() - DevConsole.TYPING_GRACE_MS - 1;
             eq(root.querySelectorAll(".ace-devconsole .dc-typing").length, 0, "nothing typed into: the section has no element, so it takes nothing");
 
             window.setTimeout = function (fn, ms) { timers.push({ fn: fn, ms: ms, gone: false }); return timers.length; };
