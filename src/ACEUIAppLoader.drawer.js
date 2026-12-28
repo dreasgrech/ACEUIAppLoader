@@ -134,7 +134,7 @@ ACEUIAppLoader.drawer = (function () {
         toggleKey: "toggleKey", pinned: "pinned", hint: "hint",
         side: "side", triple: "triple", offset: "offset", width: "width", top: "top", bottom: "bottom",
         scale: "scale", opacity: "opacity", motion: "motion",
-        rightClick: "rightClick", highlight: "highlight", updateBar: "updateBar", gameApps: "gameApps", developer: "developer"
+        rightClick: "rightClick", highlight: "highlight", updateBar: "updateBar", gameApps: "gameApps", developer: "developer", fastLoad: "fastLoad"
     };
 
     const SIDE_RIGHT = "right";
@@ -452,7 +452,10 @@ ACEUIAppLoader.drawer = (function () {
         // the loader's own option, kept in its own store and shown on Settings > Gameplay > UI APPS as well:
         // this row mirrors that value (syncUpdateBar), it is not a second copy of the choice
         { key: KEY.updateBar, type: "toggle", label: "Game update warning", value: true,
-            hint: "after a big game update, a red bar in the car says the loader needs updating; small patches never show it. Off: no red bar after any update. The same switch as in Settings > Gameplay > UI APPS" }
+            hint: "after a big game update, a red bar in the car says the loader needs updating; small patches never show it. Off: no red bar after any update. The same switch as in Settings > Gameplay > UI APPS" },
+        // another of the loader's own options, mirrored the same way (syncUpdateBar)
+        { key: KEY.fastLoad, type: "toggle", label: "Load apps faster (experimental)", value: false,
+            hint: "apps are handed to the game a few at a time, so they are all there sooner when a session starts; from the next screen on. Switch it off if an app misbehaves. The same switch as in Settings > Gameplay > UI APPS" }
     ];
 
     /** Defaults by key, read from SPECS so there is one copy of each. */
@@ -2647,6 +2650,13 @@ ACEUIAppLoader.drawer = (function () {
             settings.set(DRAWER_APP, KEY.updateBar, on);
             state.barSyncing = false;
         }
+
+        // the loader's other option, shown the same way
+        if (typeof loader.togetherOn === "function" && settings.get(DRAWER_APP, KEY.fastLoad) !== loader.togetherOn()) {
+            state.barSyncing = true;
+            settings.set(DRAWER_APP, KEY.fastLoad, loader.togetherOn());
+            state.barSyncing = false;
+        }
     };
 
     const onSettingChange = function (key) {
@@ -2675,6 +2685,16 @@ ACEUIAppLoader.drawer = (function () {
 
             // switched off while the bar is on the screen: it goes now, not at the next reload
             if (loader && !on && typeof loader.hideMoved === "function") { loader.hideMoved(); }
+        }
+
+        if (key === KEY.fastLoad && !state.barSyncing && state.barSynced) {
+            const loader = ACEUIAppLoader.loader;
+            const on = ACEUIAppLoader.settings.get(DRAWER_APP, KEY.fastLoad) === true;
+
+            if (loader && typeof loader.togetherOn === "function" && loader.togetherOn() !== on) {
+                loader.setTogether(on, on ? undefined : "switched off in the drawer's options");
+                ACEUIAppLoader.log("[drawer] load apps faster " + (on ? "on" : "off") + ", from the next screen on");
+            }
         }
 
         // pinned means on the screen, now and after every reload, not "stays once you open it". Unpinned

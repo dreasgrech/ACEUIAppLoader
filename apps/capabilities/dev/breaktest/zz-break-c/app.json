@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "title": "ZZ BREAK C",
+  "root": false,
+  "scripts": [
+    "zz-break-c.js"
+  ]
+}

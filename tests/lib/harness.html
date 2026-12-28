@@ -6786,6 +6786,33 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
+        t("drawer: its options have the loader's switch for loading apps faster, which says what the loader says and writes to it", function () {
+            const d = ACEUIAppLoader.drawer, S = ACEUIAppLoader.settings, L = ACEUIAppLoader.loader, A = d.DRAWER_APP;
+            const was = L.togetherOn();
+
+            try {
+                d.syncUpdateBar();
+                eq(d.SPECS.filter(function (spec) { return spec.key === "fastLoad"; })[0].label, "Load apps faster (experimental)");
+                eq(S.get(A, "fastLoad"), L.togetherOn(), "filled from the loader's own option");
+                // the player flips the row: that is the loader's option, from the next screen on
+                S.set(A, "fastLoad", true);
+                eq(L.togetherOn(), true);
+                ok(window.__log.some(function (l) { return l.indexOf("[drawer] load apps faster on, from the next screen on") >= 0; }));
+                S.set(A, "fastLoad", false);
+                eq(L.togetherOn(), false); eq(L.togetherWhy(), "switched off in the drawer's options");
+                // changed elsewhere (the UI APPS tab, or by itself): the row follows when it is next filled in
+                L.setTogether(true);
+                d.syncUpdateBar();
+                eq(S.get(A, "fastLoad"), true);
+                // Reset to defaults puts it where a player who never touched it has it
+                d.resetSettings();
+                eq(L.togetherOn(), L.TOGETHER_DEFAULT);
+            } finally {
+                L.setTogether(was);
+                d.syncUpdateBar();
+            }
+        });
+
         t("drawer: theme() gives the drawer colours of one's own and nothing else, and onRow() is told of every row, now and later", function () {
             const d = ACEUIAppLoader.drawer, T = ACEUIAppLoader.dom.THEME;
             const had = { hud: window.HUD, engine: window.engine };

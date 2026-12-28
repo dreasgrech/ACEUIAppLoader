@@ -37,6 +37,13 @@ ACEUIAppLoader.uiapps = (function () {
         on: "On: after a big game update, a red bar in the car says the loader needs updating. Small patches never show it",
         off: "Off: no red bar after any game update. The line below still says which game version the loader is for"
     };
+    /** The loader's other option: its apps' scripts handed to the game a few at a time (loader.js, planTogether). */
+    const FAST_LABEL = "Load apps faster (experimental)";
+    const FAST_HINTS = {
+        on: "On: apps are handed to the game a few at a time, so they are all there sooner when a session starts. From the next screen on. Switch it off if an app misbehaves",
+        off: "Off: apps load one after another, as they always did"
+    };
+    const FAST_WHY = ". It switched itself off: ";
     /** The version line when the game has been updated since this loader was built: the stock amber, so it is seen. */
     const BEHIND_COLOUR = "#fabc3c";
     const DEV_LABEL = "Show developer apps";
@@ -360,6 +367,39 @@ ACEUIAppLoader.uiapps = (function () {
             bar.now = bar.was;
             pages.setToggle(built.barToggle, bar.was);
         });
+
+        // and whether its apps are handed to the game a few at a time; a loader without the call has no such switch
+        if (typeof loader.togetherOn === "function") {
+            const fast = { was: loader.togetherOn(), now: loader.togetherOn() };
+            const fastHint = function () {
+                const why = fast.now ? "" : loader.togetherWhy();
+
+                return fast.now ? FAST_HINTS.on : FAST_HINTS.off + (why ? FAST_WHY + why : "");
+            };
+
+            built.fastToggle = pages.toggle({
+                label: FAST_LABEL,
+                tooltip: fastHint,
+                value: fast.now,
+                owner: OWNER,
+                onChange: function (on) {
+                    fast.now = on;
+                    pages.showTooltip(fastHint());
+                    ctx.markDirty();
+                }
+            });
+            body.appendChild(built.fastToggle);
+            ctx.onApply(function () {
+                if (fast.now === fast.was) { return; }
+
+                fast.was = loader.setTogether(fast.now, fast.now ? undefined : "switched off in UI APPS");
+                log("applied: load apps faster " + (fast.was ? "on" : "off"));
+            });
+            ctx.onCancel(function () {
+                fast.now = fast.was;
+                pages.setToggle(built.fastToggle, fast.was);
+            });
+        }
 
         ctx.onApply(function () {
             const changed = Object.keys(pending.apps);

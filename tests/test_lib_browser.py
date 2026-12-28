@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import headless  # noqa: E402
 
 HARNESS = os.path.join(ROOT, "tests", "lib", "harness.html")
-MIN_CASES = 333
+MIN_CASES = 334
 # the library loading on a fresh page, twice over: after Escape and resume (localStorage full,
 # no HUD store yet) and after a game restart (localStorage empty, the HUD store arriving later);
 # module state is per page, so these cannot be played inside the one big harness
@@ -30,7 +30,7 @@ FIRST_PANEL = os.path.join(ROOT, "tests", "lib", "first-panel.html")
 # ACEUIAppLoader.pages against stand-in stock components: it registers ks-* tags and patches
 # their methods, which the big harness must not have
 PAGES = os.path.join(ROOT, "tests", "lib", "pages.html")
-PAGES_MIN_CASES = 39
+PAGES_MIN_CASES = 40
 # what apps written by other people call, and the behaviour they rely on: see the page's own header
 CONTRACT = os.path.join(ROOT, "tests", "lib", "contract.html")
 CONTRACT_MIN_CASES = 41

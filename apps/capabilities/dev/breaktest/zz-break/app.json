@@ -1,0 +1,8 @@
+{
+  "title": "ZZ Break test",
+  "apps": [
+    "zz-break-a",
+    "zz-break-b",
+    "zz-break-c"
+  ]
+}

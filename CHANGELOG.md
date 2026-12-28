@@ -14,11 +14,12 @@
 - `drawer.theme(values)` and `resetTheme()` give the drawer colours and a font of one's own; `drawer.onRow(fn)` is told of every row. Only the drawer changes.
 - App drawer: the red highlight is drawn above what it highlights, whatever layer that is on; on the Dev Console only its edge showed.
 - App drawer: every part has a class name and says its state in attributes (`drawer.PART`, `drawer.ATTR`); its look is unchanged.
-- An experiment, off unless switched on with `loader.setTogether(true)`: every app's scripts are added to the page at once, in the same order, so that a slow page does not load them one frame at a time. It adds them twelve at a time (`setTogether(true, n)` for another number), and switches itself off when anything is out of step.
+- An experiment, off unless switched on with `loader.setTogether(true)`: every app's scripts are added to the page at once, in the same order, so that a slow page does not load them one frame at a time. It adds them twelve at a time (`setTogether(true, n)` for another number), and switches itself off when anything is out of step. It has a switch, "Load apps faster (experimental)", on the UI APPS tab and in the drawer's options.
 - Capabilities Probe: the rows that make script errors on purpose run only on Re-run, no longer every time the HUD comes back.
 - ACE UI Dev Console: Escape is the console's only while a box is really being typed in; with the console open the pause menu could not be left.
 - On the HUD a panel can be dragged to the top and the bottom of the screen; it stopped at the game's container, 2 rem short of each.
 - Tools: `sturdy_layout.py` looks for a release padding that also holds when the game's package changes and beside packages that replace game files, and `pair_check.py` compares the two downloads folder by folder. Measured for this game version: none beats the build's own, so none is recorded and the builds are unchanged.
+- Tests: three apps written to break faster loading on purpose (`apps/capabilities/dev/breaktest`, in no package): one that puts work off, one that needs it done, one that says what of the game is there when it starts.
 - Tests: made-up sets of apps are loaded one after another and with their scripts added together, and what comes of each is held side by side.
 - The log says how long the apps took to load on a page: the total, the frames it took and the five slowest. `loader.timing` has every app's.
 - App drawer: after a pause, the drawer comes back open when its own options were open; the red zone shows only while the pointer is on a setting that concerns it. `settings.pointed(app)` says which setting the pointer is on.

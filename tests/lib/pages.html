@@ -298,7 +298,7 @@ component("ks-page-settings-gameplay-hud",
         const body = document.createElement("div"); document.body.appendChild(body);
         const built = U.fill(body, fakeCtx(), list, packs);
         const seen = ACEUIAppLoader.toArray(body.querySelectorAll(".header-label, ks-slider [slot=name]")).map(function (n) { return n.classList.contains("header-label") ? "[" + n.textContent + "]" : n.firstChild.textContent; });
-        eq(seen.join(","), "Alpha,Solo,[B PACK],One,[RINGMATE],Laps,Tyres,[" + U.DEV_TITLE + "],Show developer apps,Tool,[" + U.LOADER_TITLE + "],Game update warning",
+        eq(seen.join(","), "Alpha,Solo,[B PACK],One,[RINGMATE],Laps,Tyres,[" + U.DEV_TITLE + "],Show developer apps,Tool,[" + U.LOADER_TITLE + "],Game update warning,Load apps faster (experimental)",
             "loose apps first; packs by title; a member by the pack's list whatever the case and whether the pack loaded it; a developer app stays with the developer apps; an app in two packs is in the first; a pack with nothing installed has no heading");
         ok(built.toggles["RM-Laps"] && built.toggles.solo, "every app still has its own switch under its own name");
         eq(U.grouped(list.slice(0, 2), null).length, 1, "no packs: one group");
@@ -313,7 +313,7 @@ component("ks-page-settings-gameplay-hud",
         listCtx = fakeCtx();
         listed = U.fill(listBody, listCtx, entries);
         const labels = ACEUIAppLoader.toArray(listBody.querySelectorAll("ks-slider [slot=name]")).map(function (n) { return n.firstChild.textContent; });
-        eq(labels.join(","), "Alpha Menus,Zeta Graph,Show developer apps,A Tool,Game update warning", "players by title, the developer switch and its apps, then the loader's own option");
+        eq(labels.join(","), "Alpha Menus,Zeta Graph,Show developer apps,A Tool,Game update warning,Load apps faster (experimental)", "players by title, the developer switch and its apps, then the loader's own option");
         ok(listBody.textContent.indexOf("Broken App \u2014 " + U.PROBLEMS.invalid) >= 0, "a broken app says why");
         ok(listBody.textContent.indexOf("gone \u2014 " + U.PROBLEMS.missing) >= 0, "one with no app.json by its name");
         ok(listBody.textContent.indexOf("Stopped App \u2014 did not start: its script stopped with an error") >= 0, "one whose script stopped, in the loader's own words");
@@ -405,6 +405,45 @@ component("ks-page-settings-gameplay-hud",
             eq(got.dev, true);
             D.setSwitches = had;
         });
+        t("uiapps: the switch for loading apps faster waits for Apply, Cancel puts it back, and it says why when it switched itself off", function () {
+            const L = ACEUIAppLoader.loader;
+            const was = L.togetherOn();
+            const flip = function (on) {
+                listed.fastToggle.dispatchEvent(new CustomEvent("onSliderValueChanged", { detail: { value: on ? "optionOn" : "optionOff", index: on ? 1 : 0 } }));
+            };
+
+            eq(L.TOGETHER_DEFAULT, false, "off for a player who never touched it, while it is an experiment");
+            eq(was, false);
+            flip(true);
+            eq(L.togetherOn(), false, "nothing written yet");
+            listed.fastToggle.quietValue = "unset";
+            listCtx.cancel.forEach(function (fn) { fn(); });
+            eq(listed.fastToggle.quietValue, "optionOff", "Cancel puts the switch on screen back");
+            listCtx.apply.forEach(function (fn) { fn(); });
+            eq(L.togetherOn(), false, "cancelled: Apply afterwards changes nothing");
+            eq(window.__log.filter(function (l) { return l.indexOf("applied: load apps faster") >= 0; }).length, 0, "and writes nothing");
+            flip(true);
+            listCtx.apply.forEach(function (fn) { fn(); });
+            eq(L.togetherOn(), true, "applied");
+            ok(window.__log.some(function (l) { return l.indexOf("applied: load apps faster on") >= 0; }));
+            flip(false);
+            listCtx.apply.forEach(function (fn) { fn(); });
+            eq(L.togetherOn(), false, "and off again");
+            eq(L.togetherWhy(), "switched off in UI APPS", "with where it was switched off");
+            // switched off by itself: the reason is kept for whoever shows the switch
+            L.setTogether(true);
+            eq(L.togetherWhy(), "", "on: nothing to say");
+            L.setTogether(false, "the load event of x.js came out of turn");
+            eq(L.togetherWhy(), "the load event of x.js came out of turn");
+            ACEUIAppLoader.persist.writeLocal("aceloader.options", { together: true, togetherOff: "from before" });
+            eq(L.togetherWhy(), "", "switched on since: the old reason is not shown");
+            // never touched: the default; a value that is not a yes or a no is no choice
+            ACEUIAppLoader.persist.writeLocal("aceloader.options", { together: "yes" });
+            eq(L.togetherOn(), L.TOGETHER_DEFAULT);
+            ACEUIAppLoader.persist.writeLocal("aceloader.options", {});
+            eq(L.togetherOn(), L.TOGETHER_DEFAULT); eq(L.togetherWhy(), "");
+        });
+
         t("uiapps: the game update warning switch waits for Apply like the others, and Cancel puts it back", function () {
             const L = ACEUIAppLoader.loader;
             const was = L.updateBarOn();

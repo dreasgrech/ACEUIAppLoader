@@ -2242,13 +2242,24 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /** The experiment of adding every app's scripts at once (planTogether): on only when it was switched on, and not known is off. */
+    /** What it is for a player who has never touched the switch. Off, while it is an experiment. */
+    const TOGETHER_DEFAULT = false;
+
     const togetherOn = function () {
         const local = ACEUIAppLoader.persist.readLocal(OPTIONS_LOCAL_KEY);
+        const stored = storedOptions().together;
 
         // switched off in this session (by hand, or by itself) and the game's storage not written yet: off
         if (local && local.together === false) { return false; }
 
-        return storedOptions().together === true;
+        return typeof stored === "boolean" ? stored : TOGETHER_DEFAULT;
+    };
+
+    /** Why it switched itself off, when it did (what was out of step), or "": for whoever shows the switch. */
+    const togetherWhy = function () {
+        const options = storedOptions();
+
+        return options.together === false && typeof options.togetherOff === "string" ? options.togetherOff : "";
     };
 
     /** How many scripts the experiment adds at a time: what was asked for with `setTogether(true, n)`, else TOGETHER_GROUP; 0 is all at once. */
@@ -2561,6 +2572,8 @@ ACEUIAppLoader.loader = (function () {
         togetherOn: togetherOn,
         setTogether: setTogether,
         togetherGroup: togetherGroup,
+        togetherWhy: togetherWhy,
+        TOGETHER_DEFAULT: TOGETHER_DEFAULT,
         PACK_MAX: PACK_MAX,
         app: app,
         adoptRemembered: adoptRemembered,
