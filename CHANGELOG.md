@@ -19,6 +19,7 @@
 - ACE UI Dev Console: Escape is the console's only while a box is really being typed in; with the console open the pause menu could not be left.
 - On the HUD a panel can be dragged to the top and the bottom of the screen; it stopped at the game's container, 2 rem short of each.
 - Tools: `sturdy_layout.py` looks for a release padding that also holds when the game's package changes and beside packages that replace game files, and `pair_check.py` compares the two downloads folder by folder. Measured for this game version: none beats the build's own, so none is recorded and the builds are unchanged.
+- Tests: made-up sets of apps are loaded one after another and with their scripts added together, and what comes of each is held side by side.
 - The log says how long the apps took to load on a page: the total, the frames it took and the five slowest. `loader.timing` has every app's.
 - App drawer: after a pause, the drawer comes back open when its own options were open; the red zone shows only while the pointer is on a setting that concerns it. `settings.pointed(app)` says which setting the pointer is on.
 - Capabilities Probe: a row that times four ways of loading scripts, with a fixture that is in no package.

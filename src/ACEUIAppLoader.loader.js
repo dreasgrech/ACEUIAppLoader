@@ -717,13 +717,12 @@ ACEUIAppLoader.loader = (function () {
 
             list.forEach(function (other) { known[nameKey(other.name)] = true; });
 
-            const members = packMembers(item.name, info);
+            const members = packMembers(item.name, info, true);
             const fresh = members.filter(function (member) { return !known[nameKey(member)]; }).map(function (member) {
                 return { name: member, root: item.root, pack: item.name, text: null, slot: null };
             });
             let left = fresh.length;
 
-            state.memberMemo[item.name] = members;
             Array.prototype.splice.apply(list, [index + 1, 0].concat(fresh));
 
             if (!left) { expand(index + 1); return; }
@@ -1779,9 +1778,18 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /** The names a pack may load, in its order, each once; what is left out is said in the log. */
-    const packMembers = function (name, info) {
-        // worked out already by the experiment's plan (and what it leaves out said in the log then)
-        if (state.memberMemo[name]) { return state.memberMemo[name].slice(); }
+    const packMembers = function (name, info, quiet) {
+        // Worked out already by the experiment's plan, which says nothing (`quiet`): what the pack leaves out is said
+        // here, at the pack's turn, as it always was
+        const memo = state.memberMemo[name];
+        const kept = [];
+        const say = quiet ? function (line) { kept.push(line); } : log;
+
+        if (memo && !quiet) {
+            memo.said.forEach(function (line) { log(line); });
+
+            return memo.members.slice();
+        }
 
         const seen = Object.create(null);
         const members = [];
@@ -1792,7 +1800,7 @@ ACEUIAppLoader.loader = (function () {
             const where = "pack " + name + ": entry " + (index + 1) + " ";
 
             if (members.length >= PACK_MAX) {
-                if (!over) { log("pack " + name + ": more than " + PACK_MAX + " apps listed, the rest left out"); }
+                if (!over) { say("pack " + name + ": more than " + PACK_MAX + " apps listed, the rest left out"); }
 
                 over = true;
 
@@ -1800,13 +1808,13 @@ ACEUIAppLoader.loader = (function () {
             }
 
             if (!isAppName(item) || item.charAt(item.length - 1) === ".") {
-                log(where + "left out: " + (typeof item === "string" ? "\"" + item + "\" is not a name an app may have" : "not a name"));
+                say(where + "left out: " + (typeof item === "string" ? "\"" + item + "\" is not a name an app may have" : "not a name"));
 
                 return;
             }
 
             if (seen[nameKey(item)]) {
-                log(where + "left out: \"" + item + "\" is " + (nameKey(item) === nameKey(name) ? "the pack itself" : "listed twice"));
+                say(where + "left out: \"" + item + "\" is " + (nameKey(item) === nameKey(name) ? "the pack itself" : "listed twice"));
 
                 return;
             }
@@ -1814,6 +1822,8 @@ ACEUIAppLoader.loader = (function () {
             seen[nameKey(item)] = true;
             members.push(item);
         });
+
+        if (quiet) { state.memberMemo[name] = { members: members.slice(), said: kept }; }
 
         return members;
     };
