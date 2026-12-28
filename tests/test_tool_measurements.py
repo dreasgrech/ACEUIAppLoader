@@ -22,6 +22,7 @@ import absorb_app  # noqa: E402
 import build_loader as bl  # noqa: E402
 import pack_kspkg as pk  # noqa: E402
 import post_update  # noqa: E402
+import sturdy_layout as sl  # noqa: E402
 import tune_dups as td  # noqa: E402
 import validate_override as vo  # noqa: E402
 
@@ -227,6 +228,234 @@ class TuneDupsTests(unittest.TestCase):
             stream.assert_called_once_with(3)
             self.assertEqual(result["population"], "validation stream rows 0-8")
             self.assertIn("from the validation stream", printed)
+
+
+class SturdyLayoutTests(unittest.TestCase):
+    """tools/sturdy_layout.py: the padding chosen by measurement. The lookup is the real replay over a small base."""
+    NAME = "ACEUIAppLoader.kspkg"
+
+    def setUp(self):
+        self.base = sorted([HOST, PAGE] + [pk.path_hash("content/stock%d.bin" % i) for i in range(500)])
+        self.core = [HOST, PAGE] + [HOST] * 3 + [PAGE] * 3 + [pk.path_hash("uiresources/new%d.js" % i) for i in range(5)]
+
+    def test_changed_packages_are_the_games_records_plus_new_ones_the_same_every_time(self):
+        a = sl.changed_bases(self.base, (3, 20), 2, seed=7)
+        self.assertEqual([label for label, _ in a], ["+3 #0", "+3 #1", "+20 #0", "+20 #1"])
+        self.assertEqual([len(h) - len(self.base) for _, h in a], [3, 3, 20, 20], "exactly that many more, none of them a record the game had")
+        self.assertTrue(all(set(self.base) <= set(h) and h == sorted(h) and len(set(h)) == len(h) for _, h in a))
+        self.assertEqual(a, sl.changed_bases(self.base, (3, 20), 2, seed=7), "seeded: a measurement says which packages it was taken on")
+        self.assertNotEqual(a[0][1], a[1][1], "each its own")
+        self.assertNotEqual(a, sl.changed_bases(self.base, (3, 20), 2, seed=8), "and another seed gives others: the ones kept back")
+
+    def test_a_padding_is_named_by_its_folder_and_count_as_the_packer_writes_it(self):
+        names = pk.lookup_sim.pad_names
+        for layout in ((0, 0), (0, 85), (1, 102), (12, 3)):
+            self.assertEqual(sl.layout_of(names(layout[1], layout[0])), layout if layout[1] else (0, 0))
+        self.assertEqual(len(sl.hashes_of(self.core, (2, 7))), len(self.core) + 8, "the package's records and the padding's: a parent and seven")
+        self.assertEqual(sl.hashes_of(self.core, (0, 0)), self.core)
+
+    def test_the_paddings_that_win_are_found_by_the_replay_in_the_builds_own_order(self):
+        targets = [HOST, PAGE]
+        found = sl.winning_layouts(self.base, self.core, targets, self.NAME, 2, 30)
+        self.assertEqual(found, sorted(found), "folder by folder, count by count: the first is the one the build takes")
+        for layout in [(s, c) for s in range(3) for c in range(31)]:
+            both = all(sl.wins_alone(self.base, sl.hashes_of(self.core, layout), targets, self.NAME))
+            self.assertEqual(layout in found, both, "listed exactly when both overrides win: %r" % (layout,))
+        self.assertTrue(found and len(found) < 93, "this base has some that win and some that do not")
+
+    def test_the_screen_counts_packages_with_a_way_in_and_single_wins_and_the_shortlist_leaves_the_builds_own_out(self):
+        changed = sl.changed_bases(self.base, (5, 50), 3, seed=1)
+        layouts = [(0, 1), (0, 2), (1, 4)]
+        got = sl.screen(layouts, changed, self.core, [HOST, PAGE], self.NAME)
+        for layout in layouts:
+            either = single = 0
+            for _, base in changed:
+                won = sl.wins_alone(base, sl.hashes_of(self.core, layout), [HOST, PAGE], self.NAME)
+                either += any(won); single += sum(won)
+            self.assertEqual(got[layout], (either, single))
+        scores = {(0, 5): (6, 9), (0, 6): (6, 11), (0, 7): (5, 12), (1, 2): (6, 11), (0, 9): (6, 12)}
+        self.assertEqual(sl.shortlist(scores, (0, 9), 3), [(0, 6), (1, 2), (0, 5)], "most packages with a way in, then single wins, then the build's order; never the build's own")
+        self.assertEqual(sl.shortlist(scores, (0, 9), 10), [(0, 6), (1, 2), (0, 5), (0, 7)])
+
+    def test_the_guard_refuses_anything_worse_on_an_unchanged_game_for_any_override(self):
+        first = {"sets": 400, "per": [399, 398], "of": 400}
+        self.assertTrue(sl.passes_guard({"sets": 400, "per": [399, 398], "of": 400}, first), "as good")
+        self.assertTrue(sl.passes_guard({"sets": 400, "per": [400, 399], "of": 400}, first), "better")
+        self.assertFalse(sl.passes_guard({"sets": 400, "per": [398, 400], "of": 400}, first), "one folder fewer for the menus, however many more for the HUD page")
+        self.assertFalse(sl.passes_guard({"sets": 400, "per": [399, 391], "of": 400}, first), "fewer for the HUD page")
+        self.assertFalse(sl.passes_guard({"sets": 399, "per": [399, 398], "of": 400}, first), "a folder with no way in at all")
+
+    def test_beside_a_package_that_replaces_game_files_both_are_scored_and_a_padding_worse_there_is_refused(self):
+        targets = [HOST, PAGE]
+        theirs = [pk.path_hash("content/stock%d.bin" % i) for i in (3, 4)]
+        other = ("Other.kspkg", theirs + [pk.path_hash("sounds/new%d.bank" % i) for i in range(40)], sorted(theirs))
+        sets = [[]] + td.population([], 3, seed=5)
+        for layout in ((0, 1), (0, 9), (1, 4)):
+            hashes = sl.hashes_of(self.core, layout)
+            got = sl.beside(self.base, hashes, targets, sets, self.NAME, other)
+            wins = per0 = per1 = kept = 0
+            for others in sets:
+                packages = sorted([(self.NAME, hashes), (other[0], other[1])] + list(others), key=lambda p: p[0].upper())
+                vector = pk.lookup_sim.merged(self.base, packages)
+                owner = pk.lookup_sim.resolve(vector, targets + theirs)
+                wins += any(owner[h] == self.NAME for h in targets)
+                per0 += owner[HOST] == self.NAME; per1 += owner[PAGE] == self.NAME
+                kept += all(owner[h] == other[0] for h in theirs)
+            self.assertEqual(got, {"sets": wins, "per": [per0, per1], "of": 4, "theirs": kept}, "the replay, with the neighbour in every folder")
+        first = {"sets": 1, "per": [1, 0], "of": 1, "theirs": 1}
+        self.assertTrue(sl.passes_beside({"sets": 1, "per": [1, 0], "of": 1, "theirs": 1}, first), "as good")
+        self.assertTrue(sl.passes_beside({"sets": 1, "per": [1, 1], "of": 1, "theirs": 1}, first), "better")
+        self.assertFalse(sl.passes_beside({"sets": 1, "per": [0, 1], "of": 1, "theirs": 1}, first),
+                         "the menus lost where the build's own keeps them: what count 135 did beside ACEDOOM's sound package")
+        self.assertFalse(sl.passes_beside({"sets": 1, "per": [1, 1], "of": 1, "theirs": 0}, first), "the neighbour loses a file of its own")
+
+    def test_the_pair_check_counts_folder_by_folder_where_the_normal_loses_and_whether_the_alternate_has_it(self):
+        import pair_check as pc
+        targets = [HOST, PAGE]
+        sets = [[]] + td.population([], 5, seed=11)
+        packs = {"normal": sl.hashes_of(self.core, (0, 1)), "before": sl.hashes_of(self.core, (0, 2)), "alternate": sl.hashes_of(self.core[:2] + self.core[8:], (0, 3))}
+        got = pc.tally(self.base, packs, targets, sets, self.NAME)
+        ways = {label: [pc.won(self.base, hashes, targets, others, self.NAME) for others in sets] for label, hashes in packs.items()}
+        for label in packs:
+            self.assertEqual(got["lost"][label], [sum(1 for w in ways[label] if not w[i]) for i in range(2)], label)
+            self.assertEqual(got["none"][label], sum(1 for w in ways[label] if not any(w)))
+        for i in range(2):
+            lost = [n for n, w in enumerate(ways["normal"]) if not w[i]]
+            self.assertEqual(got["normal_lost_alternate_has"][i], sum(1 for n in lost if ways["alternate"][n][i]))
+            self.assertEqual(got["both_lost_same"][i], sum(1 for n in lost if not ways["alternate"][n][i]))
+        dead = [n for n, w in enumerate(ways["normal"]) if not any(w)]
+        self.assertEqual(got["normal_lost_all_alternate_runs"], sum(1 for n in dead if any(ways["alternate"][n])))
+        self.assertEqual(got["both_lost_all"], sum(1 for n in dead if not any(ways["alternate"][n])))
+        self.assertEqual(got["of"], 6)
+        twice = pc.merge(got, got)
+        self.assertEqual(twice["of"], 12)
+        self.assertEqual(twice["lost"]["normal"], [2 * x for x in got["lost"]["normal"]])
+        self.assertEqual(twice["both_lost_all"], 2 * got["both_lost_all"])
+        self.assertEqual(pc.merge(None, got), got)
+        # each way a package wins is the replay's own answer
+        for others in sets:
+            vector = pk.lookup_sim.merged(self.base, sorted([(self.NAME, packs["normal"])] + list(others), key=lambda p: p[0].upper()))
+            owner = pk.lookup_sim.resolve(vector, targets)
+            self.assertEqual(pc.won(self.base, packs["normal"], targets, others, self.NAME), [owner[h] == self.NAME for h in targets])
+
+    def test_the_sturdiest_that_passed_is_chosen_only_when_it_beats_the_builds_own_under_change(self):
+        first, a, b, c = (0, 85), (0, 88), (0, 89), (1, 102)
+        stock = {first: {"sets": 400, "per": [399, 398]}, a: {"sets": 400, "per": [399, 399]}, b: {"sets": 400, "per": [398, 391]}, c: {"sets": 400, "per": [400, 398]}}
+        under = {first: {"sets": 350, "per": [300, 340]}, a: {"sets": 358, "per": [350, 350]}, b: {"sets": 360, "per": [359, 359]}, c: {"sets": 358, "per": [351, 350]}}
+        self.assertEqual(sl.choose(first, stock, under), c, "b is the sturdiest and is refused by the guard; of the two that pass, the one with more single wins")
+        self.assertEqual(sl.choose(first, stock, {first: under[first], b: under[b]}), None, "nothing passed the guard: the build is left as it is")
+        tie = {first: {"sets": 358, "per": [351, 350]}, a: under[a], c: under[c]}
+        self.assertEqual(sl.choose(first, stock, tie), None, "no better than the build's own under change: the build's own is kept")
+        worse = {first: {"sets": 360, "per": [360, 360]}, a: under[a], c: under[c]}
+        self.assertEqual(sl.choose(first, stock, worse), None)
+        self.assertTrue(sl.better({"sets": 5, "per": [1, 1]}, {"sets": 4, "per": [9, 9]}), "folders with a way in come first")
+        self.assertTrue(sl.better({"sets": 5, "per": [3, 1]}, {"sets": 5, "per": [1, 2]}))
+        self.assertFalse(sl.better({"sets": 5, "per": [2, 1]}, {"sets": 5, "per": [1, 2]}), "a tie is not better")
+
+    def test_a_measurement_on_folders_is_tune_dups_own_score_and_under_change_is_summed(self):
+        sets = td.population([], 4, seed=3)
+        hashes = sl.hashes_of(self.core, (0, 3))
+        got = sl.measure(self.base, hashes, [HOST, PAGE], sets, self.NAME)
+        wins, per = td.score(self.base, hashes, [HOST, PAGE], sets, self.NAME, "any")
+        self.assertEqual(got, {"sets": wins, "per": list(per), "of": 4})
+        changed = sl.changed_bases(self.base, (10,), 2, seed=2)
+        total = sl.measure_changed(changed, hashes, [HOST, PAGE], sets, self.NAME)
+        parts = [sl.measure(base, hashes, [HOST, PAGE], sets, self.NAME) for _, base in changed]
+        self.assertEqual(total, {"sets": sum(p["sets"] for p in parts), "per": [sum(p["per"][i] for p in parts) for i in range(2)], "of": 8})
+
+    def test_the_record_goes_under_the_releases_entry_and_a_run_that_chooses_nothing_takes_an_old_one_away(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = os.path.join(tmp, "dups.json")
+            release = {"dups": 96, "fingerprint": "f", "scenarios": 200}
+            with open(book, "w", encoding="utf-8") as f:
+                json.dump({"release": release, "alternate": {"dups": 32, "fingerprint": "f"}, "machine": {"dups": 64}}, f)
+            sl.record(release, (0, 89), {"game": "0.10.2+release.122", "first": {"salt": 0, "pad": 85}}, book)
+            with open(book, encoding="utf-8") as f:
+                text = f.read()
+            got = json.loads(text)
+            self.assertEqual(got["release"]["layout"], {"salt": 0, "pad": 89})
+            self.assertEqual(got["release"]["sturdy"]["first"], {"salt": 0, "pad": 85}, "with what it was measured against")
+            self.assertEqual({k: got["release"][k] for k in release}, release, "the count's own measurement is untouched")
+            self.assertEqual((got["alternate"], got["machine"]), ({"dups": 32, "fingerprint": "f"}, {"dups": 64}), "and so are the other modes")
+            self.assertTrue(text.endswith("\n") and "\r" not in text)
+            with mock.patch.object(bl, "DUPS_FILE", book):
+                self.assertEqual(quiet(bl.recorded_layout, release=True, game="0.10.2+release.122")[0], (0, 89), "what the build then reads")
+
+            sl.record(got["release"], None, {"game": "0.10.2+release.122"}, book)
+            with open(book, encoding="utf-8") as f:
+                again = json.load(f)
+            self.assertNotIn("layout", again["release"], "nothing chosen: the build searches as always")
+            self.assertEqual(again["release"]["sturdy"], {"game": "0.10.2+release.122"}, "and the file says it was measured")
+
+            # a new measurement of the count replaces the whole entry, and the padding goes with it
+            td.record({"dups": 64, "fingerprint": "g"}, "release", book)
+            with open(book, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["release"], {"dups": 64, "fingerprint": "g"})
+
+    def test_it_measures_only_for_the_file_set_the_releases_count_was_measured_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build = os.path.join(tmp, "build")
+            write(os.path.join(build, "uiresources", "js", "cohtml.js"), b"x")
+            write(os.path.join(build, "uiresources", "hud.html"), b"y")
+            book = os.path.join(tmp, "dups.json")
+            targets = [bl.HOST_PATH, bl.PAGE_PATH]
+            with self.assertRaises(SystemExit) as stop:
+                sl.recorded_release(build, targets, book)
+            self.assertIn("tune_dups.py --release --write", str(stop.exception))
+            with open(book, "w", encoding="utf-8") as f:
+                json.dump({"machine": {"dups": 64}}, f)
+            with self.assertRaises(SystemExit):
+                sl.recorded_release(build, targets, book)
+            with open(book, "w", encoding="utf-8") as f:
+                json.dump({"release": {"dups": 96, "fingerprint": "0000000000000000"}}, f)
+            with self.assertRaises(SystemExit) as stop:
+                sl.recorded_release(build, targets, book)
+            self.assertIn("another set of files", str(stop.exception))
+            mark = post_update.fingerprint_of(build, targets)
+            with open(book, "w", encoding="utf-8") as f:
+                json.dump({"release": {"dups": 96, "fingerprint": mark}}, f)
+            self.assertEqual(sl.recorded_release(build, targets, book)["dups"], 96)
+
+    def test_a_whole_run_over_a_small_game_keeps_the_builds_own_padding_unless_one_passes_the_guard_and_is_sturdier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build = os.path.join(tmp, "build")
+            write(os.path.join(build, "uiresources", "js", "cohtml.js"), b"x")
+            write(os.path.join(build, "uiresources", "hud.html"), b"y")
+            rows = (td.population([], 6, seed=1), td.population([], 6, seed=2), td.population([], 6, seed=3))
+            said = []
+            with mock.patch.object(sl.lookup_sim, "find_base_package", return_value="content.kspkg"), \
+                    mock.patch.object(sl.lookup_sim, "read_base_hashes", return_value=list(self.base)), \
+                    mock.patch.object(pk.lookup_sim, "find_base_package", return_value="content.kspkg"), \
+                    mock.patch.object(pk.lookup_sim, "read_base_hashes", return_value=list(self.base)), \
+                    mock.patch.object(pk, "installed_packages", return_value=[]), \
+                    mock.patch.object(sl.td, "stream_populations", return_value=rows), \
+                    mock.patch.object(sl.build_loader, "game_version", return_value="0.10.2+release.122"):
+                chosen, measured, hashes, dups = sl.run(build, [bl.HOST_PATH, bl.PAGE_PATH], {"dups": 8}, 6, (5, 40), 2, 4, 2, 24, 3, say=said.append)
+                first = (measured["first"]["salt"], measured["first"]["pad"])
+                self.assertEqual(dups, 8)
+                # the build's own padding is what the packer's search finds, on the same base
+                files, dirs = pk.collect(build)
+                pad, _ = pk.plan_padding(files, dirs + [pk.DECOY_PARENT], None, tmp, self.NAME, dups=8, dup_targets=[pk.normalize(bl.HOST_PATH), pk.normalize(bl.PAGE_PATH)])
+                self.assertEqual(sl.layout_of(pad), first)
+            key = "%d/%d" % first
+            self.assertIn(key, measured["stock"], "the build's own padding is always measured: it is what a candidate must match")
+            self.assertEqual(measured["stock"][key]["of"], 12, "on both selection populations")
+            self.assertEqual((measured["stream"], measured["changed"], measured["bases"], measured["folders"], measured["game"]), (6, [5, 40], 2, 4, "0.10.2+release.122"))
+            for name, stock in measured["stock"].items():
+                layout = tuple(int(n) for n in name.split("/"))
+                if layout != first and name in measured["under_change"]:
+                    self.assertTrue(sl.passes_guard(stock, measured["stock"][key]), "only what passed the guard was measured under change")
+            if chosen is None:
+                self.assertIsNone(hashes)
+                self.assertNotIn("unseen", measured)
+                self.assertTrue(any("no padding recorded" in line for line in said))
+            else:
+                self.assertNotEqual(chosen, first)
+                self.assertTrue(sl.passes_guard(measured["stock"]["%d/%d" % chosen], measured["stock"][key]))
+                self.assertTrue(sl.better(measured["under_change"]["%d/%d" % chosen], measured["under_change"][key]))
+                self.assertEqual(sorted(hashes), sorted(sl.hashes_of(td.candidate_hashes([rel for rel, _ in files] + list(dirs) + [pk.DECOY_PARENT],
+                                 [pk.normalize(bl.HOST_PATH), pk.normalize(bl.PAGE_PATH)], 8, []), chosen)))
+                self.assertEqual(sorted(measured["unseen"]), sorted(["%d/%d" % first, "%d/%d" % chosen]), "both on what neither was chosen on")
 
 
 class ValidateOverrideTests(unittest.TestCase):

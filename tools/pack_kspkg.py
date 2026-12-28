@@ -209,12 +209,40 @@ def installed_packages(mods_dir, exclude_name):
     return found
 
 
-def plan_padding(files, dirs, game_dir=None, mods_dir=None, package_name="mod", dups=1, dup_targets=()):
+def layout_wins(base, mod_paths, overrides, others, package_name, layout):
+    """
+    Whether one named padding, `layout` = (salt, count), makes every override resolve to this
+    package with every installed package's own overrides still resolving to it: what
+    lookup_sim.find_padding asks of each padding it tries, asked of one.
+    Returns (pad_paths, winners, ok).
+    """
+    salt, count = layout
+    pad = lookup_sim.pad_names(count, salt)
+    base_set = set(base)
+    mod_hashes = [path_hash(p) for p in list(mod_paths) + pad]
+    by_name = {name: hashes for name, hashes, _ in others}
+    by_name[package_name] = mod_hashes
+    order = lookup_sim.scan_order([package_name] + [name for name, _, _ in others])
+    vector = lookup_sim.merged(base, [(name, by_name[name]) for name in order])
+    protected = [(name, [h for h in keep if h in base_set]) for name, _, keep in others]
+    winners = lookup_sim.resolve(vector, mod_hashes + [h for _, hs in protected for h in hs])
+    ours = all(winners[path_hash(p)] == package_name for p in overrides)
+    theirs = all(winners[h] == name for name, hs in protected for h in hs)
+    return pad, winners, ours and theirs
+
+
+def plan_padding(files, dirs, game_dir=None, mods_dir=None, package_name="mod", dups=1, dup_targets=(), layout=None):
     """
     Decide which dummy directory entries to add so that every file that also
     exists in the game's base package resolves to OUR copy (see lookup_sim), with
     every other installed package's overrides still winning too.
     Returns (pad_paths, report_lines). Raises SystemExit if no layout wins.
+
+    `layout`, a (salt, count) pair, names the padding outright: the search is not run, and the
+    padding named is used if it wins and refused if it does not. It is how a padding chosen by
+    measurement (tools/sturdy_layout.py: the first padding that wins is the edge of a short run
+    of paddings that win, and the edge is the first to go when the game's own package changes)
+    reaches the build. Without it everything is as it always was: the smallest padding that wins.
 
     `dups`/`dup_targets` must describe the duplicate records the package will actually
     carry: they are part of its hash set, so a layout searched without them predicts a
@@ -249,11 +277,22 @@ def plan_padding(files, dirs, game_dir=None, mods_dir=None, package_name="mod", 
     # files -- the loader gaining its bundled apps did exactly this -- can need a padding
     # count the quick search never reaches. The wide pass costs a minute or so and is far
     # better than shipping a package the game ignores.
-    pad, win = lookup_sim.find_padding(base, mod_paths, overrides, path_hash, others=others, mod_name=package_name)
-    if pad is None:
-        lines.append(f"no layout in the quick search ({QUICK_PAD} x {QUICK_SALT + 1}); searching wider")
-        pad, win = lookup_sim.find_padding(base, mod_paths, overrides, path_hash, others=others,
-                                           mod_name=package_name, max_pad=WIDE_PAD, max_salt=WIDE_SALT)
+    if layout is not None:
+        salt, count = int(layout[0]), int(layout[1])
+        pad, win, ok = layout_wins(base, mod_paths, overrides, others, package_name, (salt, count))
+        if not ok:
+            lines.append(f"the padding named for this build (salt {salt}, count {count}) does NOT make every override win here")
+            for rel in overrides:
+                lines.append(f"  {rel}: resolves to {win[path_hash(rel)]}")
+            raise SystemExit("\n".join(lines) + "\nRefusing to build a package the game would ignore. The padding was "
+                             "measured for another set of files, game or packages: measure it again.")
+        lines.append(f"padding named for this build: salt {salt}, count {count} (chosen by measurement, not the first that wins)")
+    else:
+        pad, win = lookup_sim.find_padding(base, mod_paths, overrides, path_hash, others=others, mod_name=package_name)
+        if pad is None:
+            lines.append(f"no layout in the quick search ({QUICK_PAD} x {QUICK_SALT + 1}); searching wider")
+            pad, win = lookup_sim.find_padding(base, mod_paths, overrides, path_hash, others=others,
+                                               mod_name=package_name, max_pad=WIDE_PAD, max_salt=WIDE_SALT)
     for name, hashes, file_list in others:
         # Distinct hashes, not records: a package that carries duplicate records for its
         # override has many records for one file, and counting records would report a mod
@@ -277,7 +316,7 @@ def plan_padding(files, dirs, game_dir=None, mods_dir=None, package_name="mod", 
 
 
 def pack(source_dir: str, out_path: str, encrypt: bool = False, pad: bool = True, game_dir=None, mods_dir=None,
-         dups: int = 1, dup_targets=()) -> list:
+         dups: int = 1, dup_targets=(), layout=None) -> list:
     files, dirs = collect(source_dir)
     if not files:
         raise SystemExit(f"no files found under {source_dir}")
@@ -295,8 +334,10 @@ def pack(source_dir: str, out_path: str, encrypt: bool = False, pad: bool = True
     if pad:
         if mods_dir is None:
             mods_dir = default_mods_dir()
+        # `layout` is only handed on when one was named: a caller's stand-in for plan_padding that predates it still fits
+        named = {"layout": layout} if layout is not None else {}
         pad_paths, report = plan_padding(files, dirs, game_dir, mods_dir, os.path.basename(out_path),
-                                         dups=dups, dup_targets=dup_targets)
+                                         dups=dups, dup_targets=dup_targets, **named)
         for line in report:
             print("  " + line)
 

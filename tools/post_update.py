@@ -177,7 +177,7 @@ def main(argv):
         print("release build: padding planned for a stock install, not this machine's mods folder")
     try:
         written = pk.pack(build, bl.OUT, dups=dups, dup_targets=targets if dups > 1 else [],
-                          mods_dir=mods_dir)
+                          mods_dir=mods_dir, layout=bl.recorded_layout(release=release))
         pk.verify(bl.OUT, written, dups=dups, dup_targets=targets if dups > 1 else [])
     finally:
         for path in temporary:

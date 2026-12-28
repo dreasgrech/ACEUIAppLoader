@@ -2,11 +2,14 @@
 
 Run:  python -m unittest discover -s tests -v
 """
+import contextlib
+import io
 import os
 import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -344,6 +347,91 @@ class PaddingSearchTests(unittest.TestCase):
 
     def test_a_plain_build_searches_one_record_per_file(self):
         self.assertEqual(self.plan().count(self.TARGET), 1)
+
+
+class NamedPaddingTests(unittest.TestCase):
+    """
+    A padding chosen by measurement is named to the packer outright (tools/sturdy_layout.py). It is checked before it is
+    used, exactly as the search checks each padding it tries, and the search itself is as it always was without one.
+    The lookup here is the real replay, over a base small enough to run in a moment.
+    """
+    TARGET = "uiresources\\js\\cohtml.js"
+    NAME = "Loader.kspkg"
+
+    def setUp(self):
+        self.base = sorted([pk.path_hash(self.TARGET)] + [pk.path_hash("content\\stock%d.bin" % i) for i in range(400)])
+        self.real = (pk.lookup_sim.find_base_package, pk.lookup_sim.read_base_hashes, pk.installed_packages)
+        self.others = []
+        pk.lookup_sim.find_base_package = lambda game_dir=None: "fake-content.kspkg"
+        pk.lookup_sim.read_base_hashes = lambda path: list(self.base)
+        pk.installed_packages = lambda mods_dir, exclude: list(self.others)
+        self.files = [(self.TARGET, "ignored"), ("uiresources\\loader\\new.js", "ignored")]
+        self.dirs = ["uiresources", "uiresources\\js", "uiresources\\loader"]
+
+    def tearDown(self):
+        (pk.lookup_sim.find_base_package, pk.lookup_sim.read_base_hashes, pk.installed_packages) = self.real
+
+    def wins(self, layout):
+        mod_paths = [rel for rel, _ in self.files] + self.dirs
+        return pk.layout_wins(self.base, mod_paths, [self.TARGET], self.others, self.NAME, layout)[2]
+
+    def split(self):
+        """One padding that wins here and one that does not, found by the replay itself."""
+        tried = [(salt, count) for salt in range(3) for count in range(40)]
+        won = [layout for layout in tried if self.wins(layout)]
+        lost = [layout for layout in tried if not self.wins(layout)]
+        self.assertTrue(won and lost, "this base must have paddings of both kinds for the test to mean anything")
+        return won, lost
+
+    def test_a_named_padding_that_wins_is_the_one_used_and_the_search_is_not_run(self):
+        won, _ = self.split()
+        layout = won[-1]
+        with unittest.mock.patch.object(pk.lookup_sim, "find_padding", side_effect=AssertionError("the search must not run")):
+            pad, lines = pk.plan_padding(self.files, self.dirs, game_dir="x", mods_dir=None, package_name=self.NAME, layout=layout)
+        self.assertEqual(pad, pk.lookup_sim.pad_names(layout[1], layout[0]), "exactly the padding named: its folder and its count")
+        self.assertTrue(any("chosen by measurement" in line for line in lines), "and the build's output says it was named, not found")
+
+    def test_a_named_padding_that_does_not_win_stops_the_build(self):
+        _, lost = self.split()
+        with self.assertRaises(SystemExit) as stop:
+            pk.plan_padding(self.files, self.dirs, game_dir="x", mods_dir=None, package_name=self.NAME, layout=lost[0])
+        self.assertIn("does NOT make every override win", str(stop.exception))
+        self.assertIn("measure it again", str(stop.exception))
+
+    def test_without_a_named_padding_the_search_finds_what_it_always_found(self):
+        won, _ = self.split()
+        pad, _ = pk.plan_padding(self.files, self.dirs, game_dir="x", mods_dir=None, package_name=self.NAME)
+        first = [layout for layout in sorted(won) if layout[0] == 0]
+        self.assertEqual(pad, pk.lookup_sim.pad_names(first[0][1], 0) if first else pad, "the smallest that wins")
+        self.assertEqual(pk.plan_padding(self.files, self.dirs, "x", None, self.NAME, 1, ())[0], pad, "called as every caller before called it")
+
+    def test_a_named_padding_must_leave_another_packages_override_winning_too(self):
+        other = "content\\stock7.bin"
+        self.others = [("Other.kspkg", [pk.path_hash(other)] + [pk.path_hash("x\\o%d" % i) for i in range(30)], [pk.path_hash(other)])]
+        tried = [(salt, count) for salt in range(3) for count in range(40)]
+        mod_paths = [rel for rel, _ in self.files] + self.dirs
+        for layout in tried:
+            pad, winners, ok = pk.layout_wins(self.base, mod_paths, [self.TARGET], self.others, self.NAME, layout)
+            ours = winners[pk.path_hash(self.TARGET)] == self.NAME
+            theirs = winners[pk.path_hash(other)] == "Other.kspkg"
+            self.assertEqual(ok, ours and theirs, "a padding is good only when both hold: %r" % (layout,))
+
+    def test_pack_hands_a_named_padding_on_and_nothing_when_none_is_named(self):
+        seen = []
+
+        def plan(files, dirs, game_dir, mods_dir, name, dups=1, dup_targets=(), **more):
+            seen.append(more)
+            return [], []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "src")
+            os.makedirs(os.path.join(src, "uiresources"))
+            with open(os.path.join(src, "uiresources", "a.txt"), "wb") as f:
+                f.write(b"a")
+            with unittest.mock.patch.object(pk, "plan_padding", side_effect=plan), contextlib.redirect_stdout(io.StringIO()):
+                pk.pack(src, os.path.join(tmp, "one.kspkg"), mods_dir=tmp)
+                pk.pack(src, os.path.join(tmp, "two.kspkg"), mods_dir=tmp, layout=(1, 9))
+        self.assertEqual(seen, [{}, {"layout": (1, 9)}], "an older stand-in for the search, which takes no layout, still fits a build that names none")
 
 
 @unittest.skipUnless(os.environ.get("ACE_SDK_SAMPLE"), "set ACE_SDK_SAMPLE=1 to check against the SDK sample package")

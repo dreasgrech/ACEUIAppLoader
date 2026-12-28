@@ -386,6 +386,40 @@ class BuildLoaderDupsTests(unittest.TestCase):
                 self.assertIn("96 per override, measured for a stock install (199/200 unseen package sets)", printed)
 
 
+    def test_a_recorded_padding_is_taken_for_the_normal_release_alone_and_only_on_the_game_it_was_measured_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = os.path.join(tmp, "dups.json")
+            entry = {"fingerprint": "f", "dups": 96, "scenarios": 200, "layout": {"salt": 0, "pad": 89}, "sturdy": {"game": "0.10.2+release.122"}}
+
+            def put(release, alternate=None, machine=None):
+                with open(book, "w", encoding="utf-8") as f:
+                    json.dump({k: v for k, v in (("release", release), ("alternate", alternate), ("machine", machine)) if v is not None}, f)
+
+            with mock.patch.object(bl, "DUPS_FILE", book):
+                self.assertIsNone(bl.recorded_layout(release=True, game="0.10.2+release.122"), "no file: the search, as always")
+
+                put(entry, alternate=dict(entry), machine=dict(entry))
+                got, printed = quiet(bl.recorded_layout, release=True, game="0.10.2+release.122")
+                self.assertEqual(got, (0, 89), "folder and count, for the packer")
+                self.assertIn("folder 0, count 89, chosen by measurement", printed)
+                self.assertIsNone(bl.recorded_layout(release=False, game="0.10.2+release.122"), "a machine build plans against this machine's packages")
+                self.assertIsNone(bl.recorded_layout(release=True, alternate=True, game="0.10.2+release.122"), "the alternate package is not measured this way")
+
+                got, printed = quiet(bl.recorded_layout, release=True, game="0.11.0+release.130")
+                self.assertIsNone(got, "measured on another game: how sturdy it is there is not known")
+                self.assertIn("was measured on game 0.10.2+release.122, this is 0.11.0+release.130", printed)
+                self.assertIn("sturdy_layout.py --write", printed)
+
+                for broken in ({"salt": 0}, {"salt": "0", "pad": 89}, {"salt": 0, "pad": 8.5}, [0, 89], "0/89", None):
+                    put(dict(entry, layout=broken))
+                    self.assertIsNone(bl.recorded_layout(release=True, game="0.10.2+release.122"), "not a padding: %r" % (broken,))
+                without = {k: v for k, v in entry.items() if k != "layout"}
+                put(without)
+                self.assertIsNone(bl.recorded_layout(release=True, game="0.10.2+release.122"), "a measurement that names none")
+                put(dict(entry, sturdy=None))
+                self.assertIsNone(quiet(bl.recorded_layout, release=True, game="0.10.2+release.122")[0], "one that does not say what game it was measured on")
+
+
 class InstallAppListTests(unittest.TestCase):
     def test_the_list_says_which_apps_are_whole_and_which_have_only_a_folder_or_only_a_marker(self):
         with tempfile.TemporaryDirectory() as tmp:

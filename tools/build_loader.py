@@ -465,6 +465,34 @@ def recorded_dups(build_dir, targets, release=False, alternate=False):
     return int(recorded["dups"])
 
 
+def recorded_layout(release=False, alternate=False, game=None):
+    """
+    The padding tools/sturdy_layout.py chose for the release package, as (salt, count), or None.
+
+    None is "search as always": the smallest padding that wins. It is the answer for a machine
+    build and for the alternate package, which that tool does not measure, for a dups.json
+    that names no padding, and for one whose padding was measured on another game build than
+    the one installed (how sturdy a padding is was measured against that game's package).
+    Called after recorded_dups, which has already refused an entry for another file set; the
+    packer refuses a padding that does not win.
+    """
+    if not release or alternate or not os.path.exists(DUPS_FILE):
+        return None
+    with open(DUPS_FILE, encoding="utf-8") as f:
+        recorded = json.load(f).get("release") or {}
+    layout = recorded.get("layout")
+    if not isinstance(layout, dict) or not isinstance(layout.get("salt"), int) or not isinstance(layout.get("pad"), int):
+        return None
+    measured_on = (recorded.get("sturdy") or {}).get("game")
+    game = game_version(None) if game is None else game
+    if measured_on != game:
+        print(f"padding: the one recorded was measured on game {measured_on}, this is {game}: searching as always "
+              "(python tools/sturdy_layout.py --write measures it again)")
+        return None
+    print(f"padding: folder {layout['salt']}, count {layout['pad']}, chosen by measurement (tools/sturdy_layout.py)")
+    return (layout["salt"], layout["pad"])
+
+
 KNOWN_FLAGS = {"--install", "--no-verify", "--no-apps", "--no-host", "--release", "--alternate"}
 VALUED_FLAGS = ("--dups=",)
 
@@ -500,8 +528,10 @@ if __name__ == "__main__":
     mods_dir = release_mods_dir(temporary) if release else None
     if release:
         print("release build: padding planned for a stock install, not this machine's mods folder")
+    # a padding chosen by measurement belongs to the count it was measured with: only with --dups=auto
+    layout = recorded_layout(release=release, alternate=alternate) if asked == "auto" and with_host else None
     try:
-        written = pk.pack(build, OUT, dups=dups, dup_targets=targets, mods_dir=mods_dir)
+        written = pk.pack(build, OUT, dups=dups, dup_targets=targets, mods_dir=mods_dir, layout=layout)
         if "--no-verify" not in flags:
             pk.verify(OUT, written, dups=dups, dup_targets=targets)
     finally:
