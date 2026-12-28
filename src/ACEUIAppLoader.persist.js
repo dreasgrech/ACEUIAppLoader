@@ -46,6 +46,13 @@ ACEUIAppLoader.persist = (function () {
         return layout && layout.elements ? layout.elements : null;
     };
 
+    /** The name of the container the stock HUD keeps its layout in ("hudlayout" in a race, "freeroam_hudlayout" in free roam), or "". */
+    const hudContainer = function () {
+        const hud = window.HUD;
+
+        return hud && typeof hud.storageKey === "string" ? hud.storageKey : "";
+    };
+
     const hudAvailable = function () {
         return hudElements() !== null;
     };
@@ -549,6 +556,7 @@ ACEUIAppLoader.persist = (function () {
     return {
         hudElements: hudElements,
         hudAvailable: hudAvailable,
+        hudContainer: hudContainer,
         whenHudReady: whenHudReady,
         whenTrue: whenTrue,
         whenStoreReady: whenStoreReady,

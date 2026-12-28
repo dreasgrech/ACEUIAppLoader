@@ -9,6 +9,8 @@ They are the game's switches, not the loader's. The same ones are in the game's 
 
 ## Which ones
 
+The list is the game's own: the drawer reads the rows the game's Settings offers, so one the game adds is listed without a loader update. If that list cannot be read, the drawer uses the one it was built with.
+
 | On the racing HUD | On the free roam HUD |
 | --- | --- |
 | damage, delta, lap time, radar, session banner | damage, delta, activity timer, radar, session banner |
@@ -36,7 +38,8 @@ The drawer's options have **List the game's own apps**. Off, the group is gone; 
 | `drawer.gameAppOn(id)` | whether the game has it on; `null` off the HUD, or for one this HUD does not have |
 | `drawer.setGameApp(id, on)` | switches it as the game's Settings would; returns whether it is on, or `null` |
 | `drawer.toggleGameApp(id)` | flips it; returns the same |
-| `drawer.GAME_APPS` | the list: `id`, the game's `label`, a `title`, and the `huds` it is on |
+| `drawer.gameApps()` | the list in use: `id`, the game's `label`, a `title`, and the `huds` it is on |
+| `drawer.GAME_APPS` | the list the drawer was built with, used when the game's cannot be read |
 
 ```js
 const drawer = ACEUIAppLoader.drawer;

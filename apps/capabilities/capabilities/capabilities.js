@@ -1632,6 +1632,57 @@ const CapabilitiesProbe = (function () {
     };
 
     /**
+     * The list of HUD apps the game's own Settings offers a switch for, read from the game and not
+     * written out by hand (2026-12-28): the drawer lists them from a list of its own, which would
+     * miss one the game adds. The Settings page is a component of the game's script, which is
+     * loaded on every page: one is made, never put on the page, and its markup is read for the
+     * rows that carry `data-widget`: the id, which HUD each is for (the row's classes), the text
+     * id of its name, and whether it has more than on and off. Compared with the drawer's own.
+     * A read only: the component is never attached, so it never starts.
+     */
+    const SETTINGS_HUD_TAG = "ks-page-settings-gameplay-hud";
+    const SETTINGS_ROW = new RegExp("<ks-slider([^>]*)data-widget=\\\\?\"([^\"\\\\]+)\\\\?\"([^>]*)>\\s*<div[^>]*data-l10n-id=\\\\?\"([^\"\\\\]+)", "g");
+
+    const settingsListCheck = function (make) {
+        let page = null;
+
+        try {
+            page = (make || function () { return document.createElement(SETTINGS_HUD_TAG); })();
+        } catch (e) {
+            return { status: NO, detail: "making the game's Settings component threw: " + (e && e.message || e) };
+        }
+
+        const markup = page ? page.template : undefined;
+
+        if (typeof markup !== "string" || !markup) {
+            return { status: NO, detail: "the game's Settings component has no markup to read here (template is " + typeof markup + ")" };
+        }
+
+        const found = [];
+        let row = SETTINGS_ROW.exec(markup);
+
+        while (row) {
+            const attrs = row[1] + " " + row[3];
+
+            found.push(row[2] + " (" + ["racing", "freeroam"].filter(function (hud) { return new RegExp("class=\\\\?\"[^\"]*\\b" + hud + "\\b").test(attrs); }).join("+")
+                + ", " + row[4] + (attrs.indexOf("optionFull") >= 0 ? ", three states" : "") + ")");
+            row = SETTINGS_ROW.exec(markup);
+        }
+
+        SETTINGS_ROW.lastIndex = 0;
+
+        const drawer = ACEUIAppLoader.drawer;
+        const ours = drawer && Array.isArray(drawer.GAME_APPS) ? drawer.GAME_APPS.map(function (app) {
+            return GAME_WIDGET_STORE_PREFIX + app.id + " (" + app.huds.join("+") + ", " + app.label + (app.map ? ", three states" : "") + ")";
+        }) : null;
+        const same = ours && ours.slice().sort().join(" | ") === found.slice().sort().join(" | ");
+
+        return { status: found.length ? (ours === null || same ? YES : PARTIAL) : NO,
+            detail: found.length + " row(s) in the game's Settings: " + found.join("; ")
+                + (ours === null ? "" : (same ? "; the drawer's own list is the same" : "; THE DRAWER'S OWN LIST DIFFERS: " + ours.join("; "))) };
+    };
+
+    /**
      * One of the game's widgets switched off and on again by its own `visible` property: whether
      * the property takes, the class follows, and the engine then draws it hidden. What is drawn is
      * read a moment after each switch, not at once: a read does not make this engine lay the page
@@ -3484,6 +3535,7 @@ const CapabilitiesProbe = (function () {
             f("stock dialog: what it offers", dialogCheck),
             f("stock notifications: what the panel offers", notificationPanelCheck),
             f("game HUD widgets", gameWidgetsCheck),
+            f("game HUD apps: the list in the game's Settings", function () { return settingsListCheck(); }),
             active("scripts: one after another, or together", "eight tiny scripts loaded each of four ways, timed...", function (setResult) { loadTestProbe(setResult); }, true),
             active("scripts together: sizes, events, a missing file", "scripts of very different sizes added together, and the real apps asked for at once...", function (setResult) { loadTest2Probe(setResult); }),
             active("scripts together: errors, own address, forty at once", "eight added together of which one throws and one is refused, then forty...", function (setResult) { loadTest3Probe(setResult); }, true),
@@ -5294,6 +5346,7 @@ const CapabilitiesProbe = (function () {
         flipGameWidget: flipGameWidget,
         ruleOverInlineProbe: ruleOverInlineProbe,
         loadTestProbe: loadTestProbe,
+        settingsListCheck: settingsListCheck,
         loadTest2Probe: loadTest2Probe,
         loadTest3Probe: loadTest3Probe,
         loadTest3: loadTest3,

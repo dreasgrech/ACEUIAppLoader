@@ -6536,8 +6536,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 ok(tint && tint.style.top === "50px" && tint.style.width === "120px" && tint.style.height === "60px", "the tint is on the widget");
                 eq(tint.textContent, "Speedometer", "with the row's name");
+                eq(tint.style.zIndex, "8998", "on the tint's own layer, under the drawer");
                 leave("speedoradial");
                 eq(d.highlighted(), null);
+                // what is tinted is on a layer above that (the Dev Console is above everything): the tint goes above it
+                speedo.style.zIndex = "9600";
+                enter("speedoradial");
+                eq(tint.style.zIndex, "9601", "above what it tints, or only its edge would show");
+                leave("speedoradial");
+                speedo.style.zIndex = "";
+                enter("speedoradial"); eq(tint.style.zIndex, "8998", "and back"); leave("speedoradial");
                 // an element with no size of its own around what it draws: what it holds
                 const inner = document.createElement("div");
 
@@ -6935,6 +6943,79 @@ document.addEventListener("DOMContentLoaded", function () {
                 back();
                 window.HUD = had.hud; window.engine = had.engine;
                 d.build(list);
+            }
+        });
+
+        t("drawer: the game's apps are the game's own list where it can be read, one it adds included; and the HUD's own container says which HUD this is", function () {
+            const d = ACEUIAppLoader.drawer, P = ACEUIAppLoader.persist;
+            const had = { hud: window.HUD, engine: window.engine };
+            const list = [{ name: "alpha", info: { title: "Alpha App" }, status: "loaded" }];
+            // rows as the game's script has them (0.10.2), the line breaks included
+            const row = function (classes, id, label, values) {
+                return "<ks-slider class=\"oneline " + classes + "\" data-widget=\"" + id + "\" values='" + (values || "[\"optionOff\",\"optionOn\"]") + "'>\r\n            <div slot=\"name\" data-l10n-id=\"" + label + "\">x</div>\r\n</ks-slider>";
+            };
+            const markup = "<div class=\"hud\">" + row("toggle focusable racing freeroam", "hud_tyres", "lblHudTyresWidget") + row("toggle focusable racing freeroam", "hud_radar", "lblHudRadar")
+                + row("toggle focusable racing", "hud_laptime", "lblHudLaptime") + row("toggle focusable freeroam", "hud_laptime", "lblHudActivityTimer")
+                + row("toggle focusable racing freeroam", "hud_flags", "lblHudFlags") + row("focusable racing", "hud_bigmap", "lblHudBigMap", "[\"optionOff\",\"optionZoomed\",\"optionFull\"]")
+                + row("toggle focusable", "hud_everywhere", "lblHudEverywhere") + row("toggle racing", "other_thing", "lblOther") + "<ks-slider data-mfdpage=\"car\"></ks-slider></div>";
+            let back = onHud("timing");
+            let panel = null;
+            const ids = function () { return Array.prototype.map.call(panel.querySelectorAll(".ace-drawer-game-app"), function (node) { return node.getAttribute("data-game-app") + "=" + node.querySelector(".ace-drawer-label").textContent; }).join(", "); };
+            const said = function (from) { return window.__log.slice(from).filter(function (l) { return l.indexOf("[drawer] game apps: ") >= 0; }); };
+
+            window.engine = undefined;
+            window.HUD = makeHud({});
+
+            try {
+                // the game's list: its apps for this HUD, by name; what is known here of one is kept; a new one is listed
+                d.gameList.read = false; d.gameList.make = function () { return { template: markup }; };
+                let from = window.__log.length;
+
+                panel = d.build(list);
+                eq(ids(), "bigmap=Bigmap, everywhere=Everywhere, flags=Flags, laptime=Lap time, radar=Radar, tyres=Tyres");
+                eq(said(from).length, 1);
+                ok(said(from)[0].indexOf("game apps: 7 in the game's own Settings, new to this loader: flags, bigmap, everywhere") > 0, said(from)[0]);
+                const byId = function (id) { return d.gameApps().filter(function (app) { return app.id === id; }); };
+
+                eq(byId("radar")[0].later, true); eq(byId("radar")[0].whole, true, "how the radar is hidden is known here, and kept");
+                eq(byId("bigmap")[0].map, true, "more than on and off: read from its row"); eq(byId("flags")[0].map, undefined);
+                eq(byId("laptime").map(function (app) { return app.title + "/" + app.huds.join("+"); }).join(" "), "Lap time/racing Activity timer/freeroam", "one id, two HUDs, each its own name");
+                eq(byId("everywhere")[0].huds.join("+"), "racing+freeroam", "a row that names no HUD is for both");
+                eq(byId("thing").length + byId("other_thing").length, 0, "a row that is not a HUD app is left out");
+                // the new one is switched as most are
+                eq(d.setGameApp("flags", false), false);
+                eq(JSON.stringify(window.HUD.StoredData.layouts.default.elements.hud_flags), "{\"settings\":{\"visible\":false,\"mode\":\"optionOff\"}}");
+                // read once a page
+                from = window.__log.length;
+                panel = d.build(list);
+                eq(said(from).length, 0);
+
+                // the HUD's own container says which HUD this is, whatever the game's mode word says
+                window.HUD.storageKey = "freeroam_hudlayout";
+                panel = d.build(list);
+                eq(ids(), "laptime=Activity timer, everywhere=Everywhere, flags=Flags, radar=Radar, tyres=Tyres", "free roam's, although the mode word says a race");
+                window.HUD.storageKey = "hudlayout";
+                back(); back = onHud("freeroam");
+                panel = d.build(list);
+                ok(ids().indexOf("bigmap=Bigmap") === 0, "and the other way about");
+                back(); back = onHud("some-new-mode");
+                panel = d.build(list);
+                ok(ids().indexOf("bigmap=Bigmap") === 0, "a mode word this loader does not know: the container still says");
+
+                // a list that cannot be read: ours, and said
+                [function () { throw new Error("no such component"); }, function () { return {}; }, function () { return { template: "<div></div>" }; }, function () { return null; }].forEach(function (make) {
+                    d.gameList.read = false; d.gameList.make = make;
+                    from = window.__log.length;
+                    panel = d.build(list);
+                    eq(panel.querySelectorAll(".ace-drawer-game-app").length, 9, "the built-in nine of the racing HUD");
+                    ok(said(from)[0].indexOf("the game's own list could not be read, the built-in 11 are used") > 0, said(from)[0]);
+                });
+            } finally {
+                d.gameList.read = false; d.gameList.make = null;
+                back();
+                window.HUD = had.hud; window.engine = had.engine;
+                d.build([list[0], { name: "beta", info: { title: "Beta App" }, status: "failed" }]);
+                d.gameList.read = false;
             }
         });
 

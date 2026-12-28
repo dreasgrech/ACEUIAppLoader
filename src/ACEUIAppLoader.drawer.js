@@ -1139,7 +1139,21 @@ ACEUIAppLoader.drawer = (function () {
         return parts;
     };
 
-    /** Where those are on screen, `[{ left, top, width, height, window }]` in whole px; nothing for one hidden or with no size. */
+    /**
+     * The layer an element is drawn on (its z-index), or 0 when it has none. The tint has to be
+     * above what it tints: one drawn on a layer of its own above the drawer's (the Dev Console,
+     * which is above everything) had the tint behind it, and only its edge showed round the
+     * panel (player, 2026-12-28).
+     */
+    const layerOf = function (node) {
+        let layer = NaN;
+
+        try { layer = parseInt(window.getComputedStyle(node).zIndex, 10); } catch (ignore) { layer = NaN; }
+
+        return isFinite(layer) ? layer : 0;
+    };
+
+    /** Where those are on screen, `[{ left, top, width, height, window, above }]` in whole px; nothing for one hidden or with no size. */
     const highlightRects = function (name) {
         return highlightParts(name).map(function (part) {
             const node = part.node;
@@ -1155,7 +1169,7 @@ ACEUIAppLoader.drawer = (function () {
 
             if (part.root && (r.width >= window.innerWidth * ROOT_SPAN_MAX || r.height >= window.innerHeight * ROOT_SPAN_MAX)) { return null; }
 
-            return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), window: part.window };
+            return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), window: part.window, above: layerOf(node) };
         }).filter(Boolean);
     };
 
@@ -1215,7 +1229,9 @@ ACEUIAppLoader.drawer = (function () {
 
         rects.forEach(function (r, index) {
             const box = highlightBox(index);
-            const drawn = [r.left, r.top, r.width, r.height, r.window, title].join(",");
+            // above what it tints, whatever layer that is on
+            const layer = String(Math.max(Number(r.window ? HIGHLIGHT_WINDOW_Z_INDEX : HIGHLIGHT_Z_INDEX), r.above + 1));
+            const drawn = [r.left, r.top, r.width, r.height, layer, title].join(",");
 
             if (box.drawn === drawn) { return; }
 
@@ -1226,7 +1242,7 @@ ACEUIAppLoader.drawer = (function () {
                 width: r.width + "px",
                 height: r.height + "px",
                 // a loader window is above the drawer: its tint has to be above the window, or it is drawn behind it
-                zIndex: r.window ? HIGHLIGHT_WINDOW_Z_INDEX : HIGHLIGHT_Z_INDEX,
+                zIndex: layer,
                 visibility: "visible"
             });
             text(box.label, title);
@@ -1527,11 +1543,93 @@ ACEUIAppLoader.drawer = (function () {
         { id: "chat", label: "lblHudChatWidget", title: "Chat", huds: GAME_BOTH, later: true, whole: true }
     ];
 
+    /**
+     * The list is the game's own where it can be read (in game, 2026-12-28: it can, and it was the
+     * list above). The game's Settings page is a component of its script, loaded on every page,
+     * and its markup has a row for every HUD app it offers a switch for: the id, the HUDs it is
+     * for (the row's classes), the text id of its name, and whether it has more than on and off.
+     * One is made and never put on the page, so it never starts. An app the game adds is then
+     * listed without this file being touched; what is known here of one (GAME_APPS: a name of
+     * our own, how it is hidden) is kept, and one that is new is switched as most are, by its
+     * own `visible`. Anything amiss, and the list above is used.
+     */
+    const GAME_SETTINGS_TAG = "ks-page-settings-gameplay-hud";
+    const GAME_SETTINGS_ROW = new RegExp("<ks-slider([^>]*)data-widget=\\\\?\"([^\"\\\\]+)\\\\?\"([^>]*)>\\s*<div[^>]*data-l10n-id=\\\\?\"([^\"\\\\]+)", "g");
+    const gameList = { read: false, apps: null, make: null };
+
+    const readGameList = function () {
+        const page = gameList.make ? gameList.make() : document.createElement(GAME_SETTINGS_TAG);
+        const markup = page ? page.template : undefined;
+        const found = [];
+
+        if (typeof markup !== "string" || !markup) { return null; }
+
+        GAME_SETTINGS_ROW.lastIndex = 0;
+
+        let row = GAME_SETTINGS_ROW.exec(markup);
+
+        while (row) {
+            const attrs = row[1] + " " + row[3];
+            const huds = GAME_BOTH.filter(function (hud) { return new RegExp("class=\\\\?\"[^\"]*\\b" + hud + "\\b").test(attrs); });
+
+            if (row[2].indexOf(GAME_STORE_PREFIX) === 0) {
+                const id = row[2].slice(GAME_STORE_PREFIX.length);
+                // what is known of it here: the one of this id for the same HUD
+                const known = GAME_APPS.filter(function (app) {
+                    return app.id === id && (huds.length ? huds : GAME_BOTH).some(function (hud) { return app.huds.indexOf(hud) >= 0; });
+                })[0];
+                const app = { id: id, label: row[4], title: known ? known.title : id.charAt(0).toUpperCase() + id.slice(1), huds: huds.length ? huds : GAME_BOTH };
+
+                if (attrs.indexOf(GAME_MAP_FULL) >= 0) { app.map = true; }
+
+                if (known && known.later) { app.later = true; }
+
+                if (known && known.whole) { app.whole = true; }
+
+                found.push(app);
+            }
+
+            row = GAME_SETTINGS_ROW.exec(markup);
+        }
+
+        GAME_SETTINGS_ROW.lastIndex = 0;
+
+        return found.length ? found : null;
+    };
+
+    /** The game's HUD apps: the game's own list, read once a page, or ours when it cannot be read. */
+    const gameApps = function () {
+        if (!gameList.read) {
+            gameList.read = true;
+            gameList.apps = ACEUIAppLoader.safely("[drawer] the game's list of its HUD apps", readGameList) || null;
+
+            const added = (gameList.apps || []).filter(function (app) { return !GAME_APPS.some(function (own) { return own.id === app.id; }); });
+
+            ACEUIAppLoader.log("[drawer] game apps: " + (gameList.apps ? gameList.apps.length + " in the game's own Settings"
+                + (added.length ? ", new to this loader: " + added.map(function (app) { return app.id; }).join(", ") : "") : "the game's own list could not be read, the built-in " + GAME_APPS.length + " are used"));
+        }
+
+        return gameList.apps || GAME_APPS;
+    };
+
+    /**
+     * Which HUD this is, for the game's apps: by the container the HUD itself keeps its layout
+     * in, which is the one their records are in. The game's mode word says the same today and
+     * is the fallback; a mode this loader does not know would otherwise list none.
+     */
+    const gameHud = function () {
+        const container = persist.hudContainer();
+
+        if (container) { return container.indexOf(MODE_FREEROAM) === 0 ? MODE_FREEROAM : MODE_RACING; }
+
+        return currentMode();
+    };
+
     /** The widgets of the HUD this is, or none when this is no HUD (or which one is not known yet). */
     const gameAppsHere = function () {
-        const here = currentMode();
+        const here = ACEUIAppLoader.page === HUD_PAGE ? gameHud() : null;
 
-        return here ? GAME_APPS.filter(function (widget) { return widget.huds.indexOf(here) >= 0; }) : [];
+        return here ? gameApps().filter(function (widget) { return widget.huds.indexOf(here) >= 0; }) : [];
     };
 
     const gameAppOf = function (id) {
@@ -3299,6 +3397,8 @@ ACEUIAppLoader.drawer = (function () {
         FOLD_STORE_KEY: FOLD_STORE_KEY,
         setFolded: setFolded,
         GAME_APPS: GAME_APPS,
+        gameApps: gameApps,
+        gameList: gameList,
         GAME_GROUP: GAME_GROUP,
         DEV_GROUP: DEV_GROUP,
         gameAppOn: gameAppOn,

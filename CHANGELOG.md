@@ -8,8 +8,11 @@
 - App drawer: a pack's apps are listed under the pack's title, which folds them away; the apps of no pack stay where they were.
 - App drawer: the game's own HUD widgets are listed under GAME APPS, each a switch; they are the game's own switches, as in its Settings. "List the game's own apps" in the drawer's options turns the group off. They are listed by name.
 - App drawer: the developer tools are listed under a title of their own, always the last of the list. The switch at the drawer's foot is now "Show developer apps" in the drawer's options; the choice is kept where it was.
-- `drawer.gameAppOn`, `setGameApp`, `toggleGameApp`, `GAME_APPS`.
+- App drawer: the game's apps are read from the game's own Settings list, so one the game adds is listed by itself; which HUD this is comes from the HUD's own storage.
+- `drawer.gameAppOn`, `setGameApp`, `toggleGameApp`, `gameApps`, `GAME_APPS`.
+- Capabilities Probe: a row that reads the game's Settings list of HUD apps and holds it against the drawer's.
 - `drawer.theme(values)` and `resetTheme()` give the drawer colours and a font of one's own; `drawer.onRow(fn)` is told of every row. Only the drawer changes.
+- App drawer: the red highlight is drawn above what it highlights, whatever layer that is on; on the Dev Console only its edge showed.
 - App drawer: every part has a class name and says its state in attributes (`drawer.PART`, `drawer.ATTR`); its look is unchanged.
 - An experiment, off unless switched on with `loader.setTogether(true)`: every app's scripts are added to the page at once, in the same order, so that a slow page does not load them one frame at a time. It adds them twelve at a time (`setTogether(true, n)` for another number), and switches itself off when anything is out of step.
 - Capabilities Probe: the rows that make script errors on purpose run only on Re-run, no longer every time the HUD comes back.
