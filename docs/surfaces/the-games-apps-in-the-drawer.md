@@ -6,6 +6,8 @@ The drawer lists the game's own HUD apps under **GAME APPS**, below yours: the s
 
 They are the game's switches, not the loader's. The same ones are in the game's Settings, under Gameplay, and either place changes both.
 
+![The lower part of the drawer: a pack's apps, then GAME APPS with a switch for each of the game's own apps, then DEVELOPER APPS](../images/drawer-game-apps.jpg)
+
 ## Which ones
 
 The list is the game's own: the drawer reads the rows the game's Settings offers, so one the game adds is listed without a loader update. If that list cannot be read, the drawer uses the one it was built with.
@@ -16,6 +18,8 @@ The list is the game's own: the drawer reads the rows the game's Settings offers
 | speedometer, track map, tyres, chat | speedometer, mini map, tyres, chat |
 
 The names in the drawer are the game's own, in the player's language. Pointing at a row outlines that one in red, as it does for an app of yours.
+
+![Pointing at Speedometer under GAME APPS tints the game's speedometer red on the HUD](../images/game-app-highlight.jpg)
 
 ## What a switch does
 

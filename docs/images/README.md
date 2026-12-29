@@ -68,13 +68,16 @@ Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG
 
 | file | shown on | what is in it |
 |---|---|---|
-| `drawer-open.jpg` | The app drawer | The right half of the README's first picture: the drawer with its rows and the DEVELOPER APPS switch. |
+| `drawer-open.jpg` | The app drawer | The whole drawer, cut from a HUD screenshot: apps, a pack, GAME APPS, DEVELOPER APPS (2026-12-29). |
+| `drawer-game-apps.jpg` | The game's apps in the drawer, Using your apps | The drawer's lower part from the pack's title down, from the next screenshot (2026-12-29). |
+| `game-app-highlight.jpg` | The game's apps in the drawer | The Speedometer row pointed at and the game's speedometer tinted red (2026-12-29). |
+| `drawer-options.jpg` | The app drawer's own options | The options window with the drawer's zone tinted red at the right edge (2026-12-29). |
 | `dialog-message.jpg`, `dialog-question.jpg`, `dialog-three-choices.jpg`, `dialog-several-lines.jpg`, `dialog-games-words.jpg` | Kinds of dialog, Asking in a dialog | One dialog each, cut from HUD screenshots of a showcase app titled "My App" that ran the page's code. |
 | `notification-plain.jpg`, `notification-label.jpg`, `notification-no-label.jpg`, `notification-three.jpg` | Kinds of notification | One notification each, from the same showcase app. |
 | `dialog.jpg`, `notification.jpg` | the 0.30.0 release notes | The first pictures of a dialog and of notifications; the release notes link them. |
 | `name-notice.jpg` | When an app takes over a name | The notification, cut from a main-menu screenshot of two test apps sharing the folder `nametest` (2026-12-23). |
 | `first-app.jpg` | Your first app | The page's own code, installed as `myapp` and photographed in the car after being dragged (2026-12-24). |
-| `ui-apps-tab.jpg` | Using your apps | The UI APPS tab, cut from a settings screenshot above its pack heading (2026-12-23). |
+| `ui-apps-tab.jpg` | Using your apps, A section on the UI APPS tab | The UI APPS tab scrolled to its end: a pack, DEVELOPER APPS and LOADER (2026-12-29). |
 | `controls-panel.jpg`, `control-readout-bar.jpg`, `control-gauge.jpg`, `control-graph.jpg`, `control-button-switch.jpg` | the Building controls pages | Cut from two screenshots of the app those pages add up to, installed as `controls` (2026-12-24). |
 | `row-highlight.jpg` | Highlighting your app from the drawer | A drawer row pointed at and its app tinted red, cut from a HUD screenshot. |
 | `window.jpg` | Windows | The App drawer options window, cut from the README's drawer settings picture. |

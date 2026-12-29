@@ -13,6 +13,8 @@ In the car, move the mouse to the **right edge of the screen**. The drawer slide
 - **Click OPTIONS on a row** to open that app's options.
 - **GAME APPS**, from loader 0.31.0, lists the game's own speedometer, tyres, map and the rest below your apps. They are the same switches as in the game's Settings.
 
+![The lower part of the drawer: a pack's apps, then GAME APPS, then DEVELOPER APPS](../images/drawer-game-apps.jpg)
+
 ## Moving an app
 
 Drag it. An app stays where you leave it, and is still there after you restart the game.
@@ -23,7 +25,7 @@ Right-click the app on the screen, or click OPTIONS on its row. Right-click agai
 
 ## The UI APPS tab
 
-![The UI APPS tab in the game's settings, with a row and a slider for each app](../images/ui-apps-tab.jpg)
+![The UI APPS tab in the game's settings: a slider for each app, a pack's apps under its title, then DEVELOPER APPS and LOADER](../images/ui-apps-tab.jpg)
 
 In the menus, open **Settings > Gameplay > UI APPS**. Every app is listed with a slider. Press Apply to save.
 

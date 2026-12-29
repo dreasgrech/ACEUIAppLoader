@@ -2,7 +2,7 @@
 
 Every app shows up in the app drawer: a panel that lives off one edge of the screen and slides in when the pointer comes near that edge.
 
-![The app drawer open on the right edge of the HUD: a row and a switch for each app, and DEVELOPER APPS at its foot](../images/drawer-open.jpg)
+![The app drawer: a row and a switch for each app, a pack's apps under its title, then GAME APPS and DEVELOPER APPS](../images/drawer-open.jpg)
 
 ## What is in it
 

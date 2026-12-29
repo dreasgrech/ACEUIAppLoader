@@ -2,7 +2,7 @@
 
 OPTIONS in the drawer's header opens the drawer's own options window. Changes apply at once.
 
-![The app drawer's options window on the HUD, with the red box down the right edge showing the zone that opens the drawer](https://github.com/user-attachments/assets/dd56d4e9-b7ad-4843-81a4-cd79b44df6f2)
+![The app drawer's options window on the HUD, with the zone that opens the drawer tinted red down the right edge](../images/drawer-options.jpg)
 
 ## Opening
 
