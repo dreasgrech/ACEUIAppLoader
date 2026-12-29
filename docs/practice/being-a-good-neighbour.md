@@ -40,6 +40,7 @@ Everything on the page is shared.
 - **Check before you reach.** The game's objects are not always there: `window.ModelCurrentCar && ...`.
 - **Find the game's elements by name, and do nothing when they are gone.** A game update can move anything.
 - **Never subclass or replace one of the game's own components.**
+- **Take your root out of the game's row.** Give it `position: absolute` or `fixed` in your stylesheet, or it pushes the game's page aside. See [Where an app's root stands](../internals/where-an-apps-root-stands.md).
 
 ## Be careful with the game itself
 

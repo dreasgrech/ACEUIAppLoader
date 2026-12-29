@@ -118,14 +118,17 @@
         const listener = function (e) { heard.push(String(e && e.message)); };
         const result = function (name) { return state.results.filter(function (r) { return r && r.name === name; })[0]; };
 
-        eq(loud.join(" | "), "scripts: one after another, or together | scripts together: errors, own address, forty at once | a script that stops with an error");
+        eq(loud.join(" | "), "scripts: one after another, or together | scripts together: errors, own address, forty at once | something beside the game's page: the page gives way | a script that stops with an error");
+        // each says why it is held, in its own words
+        eq(CapabilitiesProbe.CHECKS.filter(function (check) { return check.loud; }).map(function (check) { return check.held.split(":")[1].split(",")[0].trim(); }).join(" | "),
+            "it makes script errors on purpose | it makes script errors on purpose | it moves the game's page aside for a moment | it makes script errors on purpose");
         window.addEventListener("error", listener);
 
         try {
             CapabilitiesProbe.runAll(state);
             loud.forEach(function (name) {
                 eq(result(name).status, "warn", name);
-                ok(result(name).detail.indexOf("not run by itself: it makes script errors on purpose") === 0, result(name).detail);
+                ok(result(name).detail.indexOf("not run by itself: it ") === 0, result(name).detail);
             });
             eq(heard.length, 0, "no error was made");
             ok(result("stylesheet rule over an inline style").detail.indexOf("not run by itself") < 0, "a quiet row runs as always");
@@ -1477,6 +1480,182 @@
             eq(C.settingsListCheck().status, "no");
         } finally {
             ACEUIAppLoader.drawer = hadDrawer;
+        }
+    });
+
+    t("a stylesheet added by a script, beside a script: whether its rule is at work when the script runs, asked for together and asked for first", function () {
+        const C = CapabilitiesProbe;
+        // an engine in which a stylesheet is at work `after` scripts later, and says so or does not
+        const fake = function (opts) {
+            const sheets = [];
+
+            return {
+                text: function (url, done) { done(opts.none ? null : "x"); },
+                sheet: function (url, done) {
+                    const style = document.createElement("style");
+                    // (shared: a second copy of the second stylesheet carries no rule of its own, so the rule goes with the first)
+                    const empty = opts.shared && url.indexOf("late2") > 0 && document.querySelectorAll("head style[data-late2]").length > 0;
+                    const apply = function () { if (url.indexOf("late2") > 0) { style.setAttribute("data-late2", ""); } style.textContent = empty ? "" : url.indexOf("late1") > 0 ? ".cp-late1 { width: 77px !important; }" : ".cp-late2 { width: 78px !important; }"; if (opts.says) { done("load"); } };
+
+                    document.head.appendChild(style);
+                    if (opts.slow) { sheets.push(apply); } else { apply(); }
+
+                    return style;
+                },
+                script: function (url, ordered, done) { done(true); sheets.splice(0).forEach(function (go) { go(); }); }
+            };
+        };
+        const stylesBefore = document.querySelectorAll("head style").length;
+        const play = function (opts) {
+            const said = [];
+
+            capturing(function () { C.lateStyleProbe(function (status, detail) { said.push({ status: status, detail: detail }); }, fake(opts)); });
+
+            // the probe's own waits (100 ms after the first stylesheet went, 1500 ms for a link that says nothing), as often as it takes
+            for (let round = 0; round < 6 && !said.length; round += 1) {
+                capturing(function () { captured.splice(0).filter(function (timer) { return timer.ms === 100 || timer.ms === 1500; }).forEach(function (timer) { timer.fn(); }); });
+            }
+
+            captured.splice(0);
+            eq(C.lateStyle.busy, false);
+            eq(document.querySelectorAll("head style").length, stylesBefore, "no stylesheet of the row's left on the page");
+            eq(document.querySelectorAll(".cp-late1, .cp-late2").length, 0, "nothing left on the page");
+
+            return { status: said[0].status, detail: said[0].detail.replace(/\d+ ms/g, "N ms").replace(/\d+ frame\(s\)/g, "N frame(s)") };
+        };
+
+        C.lateStyle.busy = false;
+
+        let said = play({ none: true });
+
+        eq(said.status, "warn");
+        // a stylesheet that is at work at once and says so
+        said = play({ says: true });
+        eq(said.status, "yes", said.detail);
+        eq(said.detail, "stylesheet and script asked for together: the script ran after N ms and N frame(s), the stylesheet's rule at work by then, the link had said load after N ms; "
+            + "stylesheet asked for first: the link said \"load\" (its rule at work in that moment) after N ms and N frame(s); the script asked for then ran, its rule at work by the script's load event; "
+            + "the same stylesheet a second time, the first taken off: the second said \"load\" after N ms; the rule at work before the first went, at work the moment it was gone, at work N ms later");
+        // one that is at work only after the script beside it has run, and says so: together is too early, first is in time
+        said = play({ slow: true, says: true });
+        eq(said.status, "partial");
+        ok(said.detail.indexOf("asked for together: the script ran after N ms and N frame(s), the stylesheet's rule NOT at work by then, the link had said nothing yet") > 0, said.detail);
+        ok(said.detail.indexOf("asked for first: the link said \"load\" (its rule at work in that moment) after N ms and N frame(s); the script asked for then ran, its rule at work") > 0, said.detail);
+        ok(said.detail.indexOf("the same stylesheet a second time, the first taken off: the second never said it had arrived (waited N ms)") > 0, "a second one that stays silent: " + said.detail);
+        // one that never says it has arrived: the script is asked for after the wait
+        said = play({});
+        eq(said.status, "partial");
+        ok(said.detail.indexOf("the link never said it had arrived (waited N ms for it); the script asked for then ran, its rule at work") > 0, said.detail);
+        ok(said.detail.indexOf("the second never said it had arrived (waited N ms)") > 0, said.detail);
+        // an engine in which taking the first stylesheet off takes the rule with it, second copy or not: said, as partial
+        said = play({ says: true, shared: true });
+        eq(said.status, "partial", said.detail);
+        ok(said.detail.indexOf("the rule at work before the first went, NOT at work the moment it was gone, NOT at work N ms later") > 0, said.detail);
+
+        C.lateStyle.busy = true;
+        eq(settle(function (set) { C.lateStyleProbe(set, fake({})); })[0].status, "warn");
+        C.lateStyle.busy = false;
+        captured.splice(0);
+    });
+
+    t("what stands beside the game's page: roots out of the row and empty ones take no room, one with something in it does, and the page gives way", function () {
+        const C = CapabilitiesProbe;
+        // the game's arrangement: a row, centred, the game's page one child and each app's root another
+        const row = document.createElement("div");
+        const page = document.createElement("ks-page-test");
+        const root = function (name, css, text) {
+            const node = document.createElement("div");
+
+            node.setAttribute("data-app", name);
+            node.style.cssText = css;
+            node.textContent = text;
+            row.appendChild(node);
+
+            return node;
+        };
+        const read = function () { return settle(function (set) { C.rowProbe(set, row); })[0]; };
+
+        row.style.cssText = "position: absolute; left: 0; top: 0; width: 1000px; height: 300px; display: flex; justify-content: center;";
+        page.style.cssText = "display: block; flex: 0 0 auto; width: 600px; height: 200px;";
+        row.appendChild(page);
+        document.body.appendChild(row);
+
+        try {
+            eq(settle(function (set) { C.rowProbe(set, document.createElement("div")); })[0].status, "warn", "no page of the game's");
+            let said = read();
+
+            eq(said.status, "yes");
+            eq(said.detail, "the container: display flex, justify-content center; the game's page <ks-page-test> 600x200 at 200,0, position static; 0 app root(s), 0 still in the row; taking room beside the game's page: none");
+            root("placed", "position: absolute; left: 0; top: 0; width: 50px; height: 10px;", "x");
+            root("fixed", "position: fixed; left: 0; top: 0;", "x");
+            root("off", "display: none;", "x");
+            root("empty", "", "");
+            said = read();
+            eq(said.status, "yes", said.detail);
+            ok(said.detail.indexOf("4 app root(s), 1 still in the row (empty 0x") > 0, said.detail);
+            ok(said.detail.indexOf("taking room beside the game's page: none") > 0, said.detail);
+            eq(Math.round(page.getBoundingClientRect().left), 200, "the page where it was");
+
+            const wide = root("unstyled", "width: 100px; flex: 0 0 auto;", "x");
+
+            said = read();
+            eq(said.status, "partial");
+            ok(/taking room beside the game's page: unstyled 100x\d+$/.test(said.detail), said.detail);
+            ok(said.detail.indexOf("at 150,0") > 0, "the page gave way by half the root's width: " + said.detail);
+            row.removeChild(wide);
+
+            // the same made to happen: a block put in for a moment, the page measured before, during and after
+            C.pushState.busy = false;
+
+            const fakeWatch = { pageWatch: { dx: 0 }, watchPage: function () { fakeWatch.pageWatch.dx = Math.abs(Math.round(page.getBoundingClientRect().left - 200)); } };
+            // run through with the answers collected
+            const run = function (loader, pageAt) {
+                const out = [];
+
+                C.pushState.busy = false;
+                captured.splice(0);
+                capturing(function () { C.pushProbe(function (status, detail) { out.push({ status: status, detail: detail }); }, row, loader); });
+                eq(out.length, 0, "not at once");
+                // (not settle(): it would forget the timer the first call is waiting on)
+                const second = [];
+
+                C.pushProbe(function (status) { second.push(status); }, row, loader);
+                eq(second.join(), "warn", "one at a time");
+                if (pageAt === undefined) { ok(Math.round(page.getBoundingClientRect().left) < 200, "the page is aside while the block is there"); }
+                capturing(function () { captured.splice(0).filter(function (timer) { return timer.ms === 120; }).forEach(function (timer) { timer.fn(); }); });
+                capturing(function () { captured.splice(0).filter(function (timer) { return timer.ms === 120; }).forEach(function (timer) { timer.fn(); }); });
+                captured.splice(0);
+                eq(out.length, 1);
+                eq(C.pushState.busy, false);
+                eq(row.children.length, 5, "the block is gone");
+                eq(Math.round(page.getBoundingClientRect().left), pageAt === undefined ? 200 : pageAt, "the page back where it was");
+
+                return out[0];
+            };
+
+            said = run(fakeWatch);
+            eq(said.status, "yes", said.detail);
+            ok(/^a block (\d+) px wide put beside the game's page for 120 ms: the page's left edge moved -(\d+) px and its right edge -(\d+) px; back where it was once the block was gone; the loader's watch of the page saw it \((\d+) px\)$/.test(said.detail), said.detail);
+
+            const nums = said.detail.match(/\d+/g).map(Number);
+
+            eq(nums[2], Math.round(nums[0] / 2), "pushed by half the block's width: " + said.detail);
+            eq(nums[4], nums[2], "the watch saw as much as the page moved");
+            // a watch that sees nothing is said so; a loader without one, too
+            said = run({ pageWatch: { dx: 0 }, watchPage: function () {} });
+            ok(said.detail.indexOf("the loader's watch of the page did NOT see it") > 0, said.detail);
+            said = run({});
+            ok(said.detail.indexOf("the loader's watch of the page is not in this loader") > 0, said.detail);
+            // a page that does not move (nothing lays the row out): said, as partial
+            row.style.display = "block";
+            page.style.position = "absolute";
+            said = run(fakeWatch, 0);
+            eq(said.status, "partial", said.detail);
+            ok(said.detail.indexOf("left edge moved 0 px and its right edge 0 px") > 0, said.detail);
+        } finally {
+            if (row.parentNode) { row.parentNode.removeChild(row); }
+
+            C.pushState.busy = false;
+            captured.splice(0);
         }
     });
 

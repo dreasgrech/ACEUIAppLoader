@@ -47,11 +47,13 @@ PROBLEM_KEYS = (" FAILED", "failed to load", "invalid JSON", "skipped", "could n
                 # the game's storage: a value an app tried to keep that the storage cannot
                 "NOT written to the game's storage",
                 # the experiment of adding every app's scripts at once: it found itself out of step
-                "[together] out of step")
+                "[together] out of step",
+                # an app whose root stands in the game's row and takes room: it pushes the game's own page aside
+                "take room beside the game's page")
 # Worth showing, not worth failing over: the first preset-list request going unanswered is
 # what the retry exists for (the stock UI clears the handler under us on some pages), and the
 # retry then succeeds; only the give-up line ("; no installed apps") is a failure.
-NOTE_KEYS = ("asking again",)
+NOTE_KEYS = ("asking again", "take room beside the game's page")
 # Lines about the preset-list request. Every view runs its own loader and they share one log,
 # so a view that never gets an answer (driverlabels.html) can write its give-up line while the
 # HUD is loading: by position it lands in the HUD's load, which already had its answer.

@@ -183,7 +183,9 @@ const CapabilitiesProbe = (function () {
 
     /** An active check row: a synchronous placeholder, then `probe(setResult)` settles it. */
     const active = function (name, note, probe, loud) {
-        return { name: name, run: function () { return { status: WARN, detail: note }; }, probe: probe, loud: loud === true };
+        // `loud`: true, or the words that say why the row is held back when it is not for the script errors it makes
+        return { name: name, run: function () { return { status: WARN, detail: note }; }, probe: probe, loud: loud === true || typeof loud === "string",
+            held: typeof loud === "string" ? loud : LOUD_HELD_TEXT };
     };
 
     /**
@@ -193,6 +195,7 @@ const CapabilitiesProbe = (function () {
      * runs them.
      */
     const LOUD_HELD_TEXT = "not run by itself: it makes script errors on purpose, which a console shows in red. Re-run runs it";
+    const PUSH_HELD_TEXT = "not run by itself: it moves the game's page aside for a moment, on purpose. Re-run runs it";
 
     // ---- pointer & screen ------------------------------------------------------------
 
@@ -2333,6 +2336,281 @@ const CapabilitiesProbe = (function () {
     };
 
     /**
+     * When the rules of a stylesheet added by a script are at work, beside a script added with it
+     * (2026-12-28). An app draws as its script runs; drawn before its stylesheet is at work it is
+     * an ordinary block in the game's row and pushes the game's page aside (94 px for five frames
+     * on every menu, when the loader's experiment ran scripts in the frame their stylesheet was
+     * asked for). The loader has always asked for an app's stylesheet and its script together and
+     * waited for the script: this says whether the stylesheet is at work by then, which nothing
+     * had measured. Twice over, each with a stylesheet of its own: asked for with the script, as
+     * the loader does; and asked for first, the script only once the stylesheet says it has
+     * arrived, if it ever says so. For each: whether the link told the page (load event), and
+     * whether its rule was at work when the script's load event came.
+     */
+    const lateStyle = { busy: false };
+    const LATE_WAIT_MS = 1500;
+    const LATE_AGAIN_MS = 100;
+
+    const lateStyleProbe = function (setResult, given) {
+        if (lateStyle.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        const io = given || {
+            script: loadTestIo().script,
+            text: loadTestIo().text,
+            sheet: function (url, done) {
+                const link = document.createElement("link");
+
+                link.rel = "stylesheet";
+                link.type = "text/css";
+                link.onload = function () { done("load"); };
+                link.onerror = function () { done("error"); };
+                link.href = url;
+                document.head.appendChild(link);
+
+                return link;
+            }
+        };
+        const base = LOADTEST_BASE;
+        const said = [];
+        const made = [];
+        let timer = 0;
+        let over = false;
+        const end = function (status, detail) {
+            if (over) { return; }
+
+            over = true;
+            window.clearTimeout(timer);
+            made.forEach(function (node) { if (node && node.parentNode) { node.parentNode.removeChild(node); } });
+            lateStyle.busy = false;
+            setResult(status, detail);
+        };
+        const box = function (cls) {
+            const node = document.createElement("div");
+
+            node.className = cls;
+            node.style.position = "absolute";
+            node.style.visibility = "hidden";
+            node.style.width = "10px";
+            node.style.height = "1px";
+            document.body.appendChild(node);
+            made.push(node);
+
+            return node;
+        };
+        const atWork = function (node, px) {
+            let got = NaN;
+
+            try { got = parseFloat(window.getComputedStyle(node).width); } catch (e) { got = NaN; }
+
+            return Math.round(got) === px;
+        };
+        let good = 0;
+        // The same stylesheet once more, behind the first, and the first taken off when the second says it has arrived
+        // (how the loader keeps the order of stylesheets when it has put one ahead): the rule at work all the while?
+        const again = function (node, first) {
+            const at = Date.now();
+            let done = false;
+            const finish = function (words, fine) {
+                if (done) { return; }
+
+                done = true;
+                said.push("the same stylesheet a second time, the first taken off: " + words);
+                end(good === 2 && fine ? YES : PARTIAL, said.join("; "));
+            };
+
+            made.push(io.sheet(base + "late2.css", function (what) {
+                const before = atWork(node, 78);
+                const took = Date.now() - at;
+
+                if (first && first.parentNode) { first.parentNode.removeChild(first); }
+
+                const atOnce = atWork(node, 78);
+
+                window.setTimeout(function () {
+                    const later = atWork(node, 78);
+
+                    finish("the second said \"" + what + "\" after " + took + " ms; the rule " + (before ? "at work" : "NOT at work") + " before the first went, "
+                        + (atOnce ? "at work" : "NOT at work") + " the moment it was gone, " + (later ? "at work" : "NOT at work") + " " + LATE_AGAIN_MS + " ms later", before && atOnce && later);
+                }, LATE_AGAIN_MS);
+            }));
+            window.setTimeout(function () { finish("the second never said it had arrived (waited " + LATE_WAIT_MS + " ms)", false); }, LATE_WAIT_MS);
+        };
+        const second = function () {
+            const node = box("cp-late2");
+            const at = Date.now();
+            const frame = loadTest.frames;
+            let told = "";
+            let asked = false;
+            const ask = function (why) {
+                if (asked) { return; }
+
+                asked = true;
+                io.script(base + "q2.js", false, function (ok) {
+                    const there = atWork(node, 78);
+
+                    if (there) { good += 1; }
+
+                    said.push("stylesheet asked for first: the link " + (told ? "said \"" + told + " after " + why : "never said it had arrived (" + why + ")")
+                        + "; the script asked for then " + (ok ? "ran" : "did not arrive") + ", its rule " + (there ? "at work" : "NOT at work") + " by the script's load event");
+                    again(node, first);
+                });
+            };
+
+            const onTold = function (what) {
+                told = what + "\" (its rule " + (atWork(node, 78) ? "at work" : "NOT at work") + " in that moment)";
+                ask((Date.now() - at) + " ms and " + (loadTest.frames - frame) + " frame(s)");
+            };
+            let first = null;
+            let toldAtOnce = null;
+
+            // (an engine that answers before the link is even handed back: the answer is kept until it is)
+            first = io.sheet(base + "late2.css", function (what) {
+                if (first) { onTold(what); } else { toldAtOnce = what; }
+            });
+            made.push(first);
+
+            if (toldAtOnce !== null) { onTold(toldAtOnce); }
+            window.setTimeout(function () { ask("waited " + LATE_WAIT_MS + " ms for it"); }, LATE_WAIT_MS);
+        };
+
+        lateStyle.busy = true;
+        timer = window.setTimeout(function () { end(PARTIAL, "no answer in " + LOADTEST2_TIMEOUT_MS + " ms; so far: " + (said.join("; ") || "nothing")); }, LOADTEST2_TIMEOUT_MS);
+        io.text(base + "late1.css", function (text) {
+            if (text === null) {
+                end(WARN, "the fixture is not installed (a check for developers: run apps/capabilities/dev/loadtest/make_unequal.py on " + base + ")");
+
+                return;
+            }
+
+            // as the loader does: the stylesheet and the script asked for in the same moment, the script waited for
+            const node = box("cp-late1");
+            const at = Date.now();
+            const frame = loadTest.frames;
+            let told = "";
+
+            made.push(io.sheet(base + "late1.css", function (what) { told = what + " after " + (Date.now() - at) + " ms"; }));
+            io.script(base + "q1.js", false, function (ok) {
+                const there = atWork(node, 77);
+
+                if (there) { good += 1; }
+
+                said.push("stylesheet and script asked for together: the script " + (ok ? "ran" : "did not arrive") + " after " + (Date.now() - at) + " ms and " + (loadTest.frames - frame)
+                    + " frame(s), the stylesheet's rule " + (there ? "at work" : "NOT at work") + " by then, the link " + (told ? "had said " + told : "had said nothing yet"));
+                second();
+            });
+        });
+    };
+
+    /** The game's own page in its container: the first child that is not an app's root. Null on a page without one. */
+    const gamePageOf = function (container) {
+        return container ? Array.prototype.filter.call(container.children, function (node) { return !node.hasAttribute("data-app"); })[0] || null : null;
+    };
+
+    /**
+     * What stands in the game's row beside its page (2026-12-28). The game's container lays its
+     * children out in a row, centred; the game's page is one child, and every app's root is
+     * another. A root that its stylesheet takes out of the row (position: absolute or fixed), or
+     * that is empty, takes no room. Any other does, and the game's page gives way. Listed: every
+     * app root still in the row, with its size, and which of them take room.
+     */
+    const rowProbe = function (setResult, given) {
+        const container = given || document.querySelector(".absolutecenter");
+        const page = gamePageOf(container);
+
+        if (!container || !page) { setResult(WARN, "no page of the game's in a container here"); return; }
+
+        const style = window.getComputedStyle(container);
+        const roots = Array.prototype.filter.call(container.children, function (node) { return node.hasAttribute("data-app"); });
+        const inRow = roots.filter(function (node) {
+            const own = window.getComputedStyle(node);
+
+            return own.display !== "none" && own.position !== "absolute" && own.position !== "fixed";
+        });
+        const wide = inRow.filter(function (node) { return node.getBoundingClientRect().width >= 1; });
+        const box = page.getBoundingClientRect();
+        const size = function (node) {
+            const rect = node.getBoundingClientRect();
+
+            return node.getAttribute("data-app") + " " + Math.round(rect.width) + "x" + Math.round(rect.height);
+        };
+
+        setResult(wide.length ? PARTIAL : YES, "the container: display " + style.display + ", justify-content " + style.justifyContent + "; the game's page <" + page.tagName.toLowerCase() + "> "
+            + Math.round(box.width) + "x" + Math.round(box.height) + " at " + Math.round(box.left) + "," + Math.round(box.top) + ", position " + window.getComputedStyle(page).position
+            + "; " + roots.length + " app root(s), " + inRow.length + " still in the row" + (inRow.length ? " (" + inRow.map(size).join(", ") + ")" : "")
+            + "; taking room beside the game's page: " + (wide.length ? wide.map(size).join(", ") : "none"));
+    };
+
+    /**
+     * The same, made to happen (2026-12-28): a block with a line of text, as an app drawn without
+     * its stylesheet is, put in the game's row for a moment and taken out again. How far the
+     * game's page moves, whether it comes back, and whether the loader's own watch of the page
+     * (loader.watchPage, which runs while apps load) sees the move. On every menu, a player saw
+     * the page jump 94 px to the left for five frames; this is that, on purpose and measured.
+     * Held back when the probe runs by itself: it is seen.
+     */
+    const pushState = { busy: false };
+    const PUSH_STEP_MS = 120;
+
+    const pushProbe = function (setResult, given, givenLoader) {
+        if (pushState.busy) { setResult(WARN, "the run before is still waiting: re-run in a moment"); return; }
+
+        const container = given || document.querySelector(".absolutecenter");
+        const page = gamePageOf(container);
+
+        if (!container || !page) { setResult(WARN, "no page of the game's in a container here"); return; }
+
+        const loader = givenLoader || ACEUIAppLoader.loader;
+        const watch = loader && typeof loader.watchPage === "function" && loader.pageWatch ? loader : null;
+        const block = document.createElement("div");
+        const edges = function () {
+            const box = page.getBoundingClientRect();
+
+            return { left: box.left, right: box.right };
+        };
+        const end = function (status, detail) {
+            if (block.parentNode) { block.parentNode.removeChild(block); }
+
+            pushState.busy = false;
+            setResult(status, detail);
+        };
+        const step = function (fn) {
+            return function () {
+                try { fn(); } catch (e) { end(NO, "threw: " + (e && e.message || e)); }
+            };
+        };
+        const before = edges();
+        const watched = watch ? watch.pageWatch.dx : 0;
+
+        if (watch) { watch.watchPage(); }
+
+        // not seen, but there: what is hidden this way keeps its room
+        block.style.visibility = "hidden";
+        block.style.whiteSpace = "nowrap";
+        block.textContent = "an app drawn without its stylesheet, for a moment";
+        pushState.busy = true;
+        container.appendChild(block);
+        window.setTimeout(step(function () {
+            const during = edges();
+            const width = Math.round(block.getBoundingClientRect().width);
+
+            if (watch) { watch.watchPage(); }
+
+            const saw = watch ? watch.pageWatch.dx : 0;
+
+            container.removeChild(block);
+            window.setTimeout(step(function () {
+                const after = edges();
+                const moved = [Math.round(during.left - before.left), Math.round(during.right - before.right)];
+                const back = Math.round(after.left - before.left) === 0 && Math.round(after.right - before.right) === 0;
+
+                end(moved[0] || moved[1] ? YES : PARTIAL, "a block " + width + " px wide put beside the game's page for " + PUSH_STEP_MS + " ms: the page's left edge moved " + moved[0]
+                    + " px and its right edge " + moved[1] + " px; " + (back ? "back where it was once the block was gone" : "NOT back where it was once the block was gone")
+                    + "; the loader's watch of the page " + (!watch ? "is not in this loader" : saw > watched ? "saw it (" + saw + " px)" : "did NOT see it"));
+            }), PUSH_STEP_MS);
+        }), PUSH_STEP_MS);
+    };
+
+    /**
      * FLIP_KEY, in the car: the game's speedometer switched the other way AND stored, the way its
      * own Settings stores a widget (`{ mode, visible }` in the widget's record of the HUD's layout).
      * Asked for by hand only, because it changes what the player set: it is there to see, in one
@@ -3539,6 +3817,9 @@ const CapabilitiesProbe = (function () {
             active("scripts: one after another, or together", "eight tiny scripts loaded each of four ways, timed...", function (setResult) { loadTestProbe(setResult); }, true),
             active("scripts together: sizes, events, a missing file", "scripts of very different sizes added together, and the real apps asked for at once...", function (setResult) { loadTest2Probe(setResult); }),
             active("scripts together: errors, own address, forty at once", "eight added together of which one throws and one is refused, then forty...", function (setResult) { loadTest3Probe(setResult); }, true),
+            active("stylesheet added with a script: at work when the script runs", "a stylesheet and a script asked for together, and one asked for first...", function (setResult) { lateStyleProbe(setResult); }),
+            active("app roots in the game's row", "looking at what stands beside the game's page...", function (setResult) { rowProbe(setResult); }),
+            active("something beside the game's page: the page gives way", "a block put in the game's row for a moment, the game's page measured...", function (setResult) { pushProbe(setResult); }, PUSH_HELD_TEXT),
             active("stylesheet rule over an inline style", "five parts with an inline width and a rule asking for another, read a moment apart...", ruleOverInlineProbe),
             active("game HUD widget switched off and on", "one of the game's widgets hidden and shown again, for a moment each...", gameWidgetSwitchProbe),
             f("action listener order", listenerOrderCheck),
@@ -4567,7 +4848,7 @@ const CapabilitiesProbe = (function () {
                     if (state.pending === 0) { logSummary(state, true); }
                 };
 
-                if (check.loud && asked !== true) { answer(WARN, LOUD_HELD_TEXT); return; }
+                if (check.loud && asked !== true) { answer(WARN, check.held); return; }
 
                 // a row that throws as it starts is said as that row's answer: the rows after it still run
                 try {
@@ -5349,6 +5630,11 @@ const CapabilitiesProbe = (function () {
         settingsListCheck: settingsListCheck,
         loadTest2Probe: loadTest2Probe,
         loadTest3Probe: loadTest3Probe,
+        lateStyleProbe: lateStyleProbe,
+        rowProbe: rowProbe,
+        pushProbe: pushProbe,
+        pushState: pushState,
+        lateStyle: lateStyle,
         loadTest3: loadTest3,
         loadTest2: loadTest2,
         loadTest: loadTest,

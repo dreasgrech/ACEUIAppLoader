@@ -40,6 +40,16 @@ From 0.30.0 the player is told as well:
 - When the copy that runs is the older one, it says to run the other mod's setup again, or delete the older package.
 - It goes after 30 seconds or with a click, and is not shown again in that game session.
 
+## An app that pushes the game's page
+
+From loader 0.31.0 (not released yet), three seconds after the apps have loaded:
+
+```
+[ACEUIAppLoader] [layout] 1 app(s) take room beside the game's page and push it aside: myapp (188 x 24 px)
+```
+
+- **The app's root stands in the game's row.** Give the root `position: absolute` or `fixed` in the app's stylesheet. See [Where an app's root stands](../internals/where-an-apps-root-stands.md).
+
 ## An app whose script stopped
 
 From loader 0.31.0 (not released yet), when a script of an app stops with an error while the app is loading:

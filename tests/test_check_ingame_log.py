@@ -48,6 +48,14 @@ OTHER = "loader 0.19.0 on /driverlabels.html"
 
 
 class CheckIngameLogTests(unittest.TestCase):
+    def test_an_app_that_takes_room_beside_the_games_page_is_shown_and_does_not_fail_the_run(self):
+        line = "[layout] 1 app(s) take room beside the game's page and push it aside: myapp (188 x 24 px)"
+        code, out = run(log(HUD, "presets: 1 app(s)", "bundled: 0 app(s)", "app myapp 1.0.0: loading 1 script(s), 1 stylesheet(s)", "app myapp loaded", line))
+        self.assertEqual(code, 0, out)
+        said = [shown for shown in out.splitlines() if "take room beside" in shown]
+        self.assertEqual(len(said), 1, out)
+        self.assertTrue(said[0].strip().startswith("note: "), "said, as a note: the app pushes the game's own page aside: " + said[0])
+
     def test_a_good_session_passes_and_names_what_ran_on_the_hud(self):
         code, out = run(log(
             HUD,

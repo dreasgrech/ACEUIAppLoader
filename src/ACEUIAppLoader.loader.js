@@ -140,6 +140,8 @@ ACEUIAppLoader.loader = (function () {
         // the experiment of adding every app's scripts to the page at once (see planTogether): its plan while it runs, else null
         together: null,
         appTexts: Object.create(null),      // app.json texts the plan asked for itself (a pack's members), by address
+        earlyStyles: Object.create(null),   // stylesheets the plan put on the page ahead of an app's turn: the link, by address
+        styleAgain: [],                     // of those, the ones added once more at their app's turn to keep their order (addStylesheet)
         memberMemo: Object.create(null),    // what a pack lists, worked out by the plan, so it is said in the log once
         current: null,      // the entry whose scripts are running right now
         source: "",         // "presets" (the game answered) | "none" (no engine or no answer)
@@ -411,8 +413,67 @@ ACEUIAppLoader.loader = (function () {
         ask();
     };
 
+    /**
+     * Whether a style that is not one of the plan's own stands behind this stylesheet, which the
+     * plan put ahead: an EARLIER app added it to the page while it started. One after another it
+     * would stand before this app's stylesheet, and of two rules of the same weight the later
+     * wins: the order is part of what the page looks like.
+     */
+    const overtaken = function (link) {
+        try {
+            // In the head only, where the stylesheets are: a style in the body follows every one of them whichever way
+            // the apps were loaded. By tag and not by a selector on rel, which is set as a property here.
+            const all = Array.prototype.filter.call(document.head.children, function (node) {
+                return node.tagName === "STYLE" || (node.tagName === "LINK" && String(node.rel).toLowerCase() === "stylesheet");
+            });
+            const at = all.indexOf(link);
+
+            return at >= 0 && all.slice(at + 1).some(function (node) { return !node.hasAttribute(EARLY_ATTR); });
+        } catch (e) {
+            return false;
+        }
+    };
+    /** Stylesheets the plan put ahead for an app that did not load after all: off the page again, as if never added. */
+    const dropUnusedStyles = function () {
+        Object.keys(state.earlyStyles).forEach(function (url) {
+            const link = state.earlyStyles[url];
+
+            delete state.earlyStyles[url];
+
+            if (link && link.parentNode) { link.parentNode.removeChild(link); }
+        });
+
+        if (state.styleAgain.length) {
+            log("[styles] added a second time at their app's turn, behind a style an earlier app added while starting (the order one after another has): " + state.styleAgain.join(", "));
+            state.styleAgain = [];
+        }
+    };
+
     const addStylesheet = function (url) {
+        const early = state.earlyStyles[url];
         const link = document.createElement("link");
+
+        // Put on the page already by the experiment's plan (earlyStyles), ahead of the scripts: not a second time.
+        // Unless an earlier app has added a style of its own since: then once more, here, where one after another has
+        // it. The one put ahead stays until this one has arrived (the app is never without its styles) and then goes.
+        if (early) {
+            const behind = overtaken(early);
+
+            delete state.earlyStyles[url];
+            // its app's from here on, whichever of the two happens: not one the end of loading or a later app counts as put ahead
+            early.removeAttribute(EARLY_ATTR);
+
+            if (!behind) { return; }
+
+            state.styleAgain.push(String(url).split("/").slice(-2).join("/"));
+            // A moment after it says it has arrived, not at once: in the game a stylesheet's rules are not yet at work when
+            // its link says so (Capabilities Probe, 2026-12-29: at work a frame later, in three runs of three)
+            link.onload = function () {
+                window.setTimeout(function () {
+                    if (early.parentNode) { early.parentNode.removeChild(early); }
+                }, EARLY_KEEP_MS);
+            };
+        }
 
         link.rel = "stylesheet";
         link.type = "text/css";
@@ -494,6 +555,18 @@ ACEUIAppLoader.loader = (function () {
      * was not planned, one that was added and never asked for. Any of them is logged and switches the experiment off from
      * the next page on.
      */
+    /** Marks a stylesheet the experiment's plan put on the page ahead of the scripts (earlyStyles). */
+    const EARLY_ATTR = "data-ace-early";
+
+    /** How long after the last stylesheet said it arrived the scripts are added: by then its rules are at work. */
+    const STYLES_SETTLE_MS = 30;
+
+    /** How long a stylesheet put ahead is kept once the one added in its place has said it arrived. */
+    const EARLY_KEEP_MS = 150;
+
+    /** How long the scripts wait for the apps' stylesheets, put on the page ahead of them, before they are added all the same. */
+    const STYLES_WAIT_MS = 400;
+
     const tripTogether = function (reason) {
         const plan = state.together;
 
@@ -525,9 +598,9 @@ ACEUIAppLoader.loader = (function () {
         return null;
     };
 
-    /** The scripts an app's turn will ask for, by the rules of loadApp: their addresses in order, or none when it will not load. */
+    /** The scripts an app's turn will ask for, by the rules of loadApp: their addresses in order (none, for an app without any), or null when it will not load. */
     const plannedScripts = function (item, info) {
-        if (!info || isPack(info)) { return []; }
+        if (!info || isPack(info)) { return null; }
 
         const styles = listOf(info.styles);
         const scripts = listOf(info.scripts);
@@ -547,7 +620,7 @@ ACEUIAppLoader.loader = (function () {
         }
 
         if (!styles.concat(scripts).every(isFileName) || (info.name && info.name !== item.name) || !wantsPage(info) || skipped
-            || (info.root !== false && idTaken(item.name))) { return []; }
+            || (info.root !== false && idTaken(item.name))) { return null; }
 
         return scripts.map(function (file) { return item.root + item.name + "/" + file; });
     };
@@ -585,8 +658,73 @@ ACEUIAppLoader.loader = (function () {
         };
         const decided = function () {
             return list.map(function (item) {
-                return { name: item.name, urls: plannedScripts(item, quietJson(item.text)) };
-            }).filter(function (app) { return app.urls.length > 0; });
+                const info = quietJson(item.text);
+                const urls = plannedScripts(item, info);
+
+                // an app with a stylesheet and no script is in the plan too: the stylesheets keep the order the apps have,
+                // which is the order a rule of a later app wins over an earlier one's
+                return { name: item.name, urls: urls || [], loads: urls !== null, styles: urls ? listOf(info.styles).map(function (file) { return item.root + item.name + "/" + file; }) : [] };
+            }).filter(function (app) { return app.loads; });
+        };
+        /**
+         * The apps' stylesheets go on the page first, and the scripts wait for them (a moment at most).
+         * One after another, an app's stylesheet is asked for a frame before its script runs and is there
+         * when the app draws. Added together, the script ran in the very frame its stylesheet was asked
+         * for: the app drew without its styles for a few frames. On a menu the Dev Console, drawn without
+         * them, took room beside the game's page and pushed it 94 px to the left for five frames (player's
+         * recording, 2026-12-28: "the screens shift back and forth").
+         */
+        const styled = { left: 0, at: 0, then: null, count: 0, failed: 0, said: "" };
+        const stylesIn = function (waitedEnough) {
+            if (styled.then && (styled.left <= 0 || waitedEnough === true)) {
+                const then = styled.then;
+
+                styled.then = null;
+                styled.said = !styled.count ? "" : "; " + styled.count + " stylesheet(s) put ahead of them, "
+                    + (styled.left <= 0 ? "all in after " + (Date.now() - styled.at) + " ms" : styled.left + " not in after " + (Date.now() - styled.at) + " ms: not waited for")
+                    + (styled.failed ? " (" + styled.failed + " could not be read)" : "");
+
+                // A moment more when there was a stylesheet to wait for: in the game its rules are at work a frame AFTER
+                // its link says it has arrived (Capabilities Probe, 2026-12-29), and a script must not run before that
+                if (styled.count) { window.setTimeout(then, STYLES_SETTLE_MS); } else { then(); }
+            }
+        };
+        const earlyStyles = function (apps) {
+            styled.at = Date.now();
+            apps.forEach(function (app) {
+                app.styles.forEach(function (url) {
+                    if (state.earlyStyles[url]) { return; }
+
+                    const link = document.createElement("link");
+                    let settled = false;
+                    const settle = function (failed) {
+                        if (settled) { return; }
+
+                        settled = true;
+                        styled.left -= 1;
+                        styled.failed += failed ? 1 : 0;
+                        stylesIn();
+                    };
+
+                    state.earlyStyles[url] = link;
+                    styled.left += 1;
+                    styled.count += 1;
+                    link.rel = "stylesheet";
+                    link.type = "text/css";
+                    link.setAttribute(EARLY_ATTR, "");
+                    link.onload = function () { settle(false); };
+                    link.onerror = function () { settle(true); };
+                    link.href = url;
+                    document.head.appendChild(link);
+                });
+            });
+        };
+        const whenStyled = function (then) {
+            styled.then = guarded("adding the scripts", then);
+            // an engine that tells nobody when a stylesheet has arrived: the scripts are not held up for long
+            // (told so, not left to read the clock again: a clock that stepped back would hold the scripts, and the page's apps, for good)
+            window.setTimeout(function () { stylesIn(true); }, STYLES_WAIT_MS);
+            stylesIn();
         };
         const add = function (apps) {
             // Decided again at the last moment, and only added when nothing changed meanwhile: the scripts were read as
@@ -600,7 +738,8 @@ ACEUIAppLoader.loader = (function () {
             if (!same) { plain("what will load changed while the scripts were being read", false); return; }
 
             apps.forEach(function (app) {
-                plan.names[nameKey(app.name)] = true;
+                if (app.urls.length) { plan.names[nameKey(app.name)] = true; }
+
                 app.urls.forEach(function (url) {
                     plan.queue[url] = { answer: null, taken: false, finish: null };
                     plan.order.push(url);
@@ -660,7 +799,7 @@ ACEUIAppLoader.loader = (function () {
             state.together = plan;
             state.timing.planned = Date.now() - started;
             log("[together] " + plan.order.length + " script(s) of " + Object.keys(plan.names).length + " app(s) added " + (added < plan.order.length ? size + " at a time" : "at once")
-                + ", planned in " + state.timing.planned + " ms");
+                + ", planned in " + state.timing.planned + " ms" + styled.said);
             gone = true;
             go();
         };
@@ -685,6 +824,8 @@ ACEUIAppLoader.loader = (function () {
             // one file listed twice: the two could not be told apart by their address
             if (twice) { plain(twice + " is listed twice", false); return; }
 
+            earlyStyles(apps);
+
             let missing = "";
 
             all.forEach(function (url) {
@@ -699,7 +840,7 @@ ACEUIAppLoader.loader = (function () {
                     // a file read as empty cannot be told from one that is not there: both are left to the loading as it was
                     if (missing) { plain(missing + " could not be read", false); return; }
 
-                    add(apps);
+                    whenStyled(function () { add(apps); });
                 }));
             });
         };
@@ -1984,6 +2125,65 @@ ACEUIAppLoader.loader = (function () {
      * load event comes with a frame, so a page that draws slowly (the HUD while the session is
      * still loading) loads its apps slowly, whatever their size.
      */
+    /**
+     * Whether the game's own page moved while the apps loaded, and by how much: looked at with every
+     * frame from the first app to three seconds after the last. An app that draws before its
+     * stylesheet has arrived is an ordinary block beside the game's page, and the game centres the
+     * two: the page jumps aside and back (player's recording, 2026-12-28: 94 px for five frames on
+     * every menu, with the apps' scripts added together). Nothing here stops that; it is said in the
+     * log, in numbers, so that it is seen the day it happens again and not on a recording.
+     */
+    const pageWatch = { node: null, seen: false, x: 0, y: 0, right: 0, bottom: 0, dx: 0, dy: 0 };
+
+    const watchPage = function () {
+        try {
+            const container = document.querySelector(CONTAINER_SELECTOR);
+            const page = container ? Array.prototype.filter.call(container.children, function (node) { return !node.hasAttribute(APP_ATTR); })[0] : null;
+
+            if (!page) { return; }
+
+            const box = page.getBoundingClientRect();
+
+            if (!(box.width > 0 && box.height > 0)) { return; }
+
+            // another page of the game's in its place is another thing to watch: from where it is
+            if (page !== pageWatch.node || !pageWatch.seen) {
+                pageWatch.node = page;
+                pageWatch.seen = true;
+                pageWatch.x = box.left;
+                pageWatch.y = box.top;
+                pageWatch.right = box.right;
+                pageWatch.bottom = box.bottom;
+
+                return;
+            }
+
+            // either edge: a page that cannot give way is pushed aside, one that can is squeezed, its left edge where it was
+            pageWatch.dx = Math.max(pageWatch.dx, Math.abs(Math.round(box.left - pageWatch.x)), Math.abs(Math.round(box.right - pageWatch.right)));
+            pageWatch.dy = Math.max(pageWatch.dy, Math.abs(Math.round(box.top - pageWatch.y)), Math.abs(Math.round(box.bottom - pageWatch.bottom)));
+        } catch (ignore) { /* a page with nothing to measure: nothing to say */ }
+    };
+
+    /**
+     * The apps whose root takes room in the game's row: [{ name, width, height }]. The game's
+     * container lays its children out in a row, centred, and an app's root is one of them. A root
+     * its app's stylesheet takes out of the row (position: absolute or fixed) or leaves empty takes
+     * no room; any other pushes the game's own page aside for as long as it is there.
+     */
+    const rootsInRow = function () {
+        const container = document.querySelector(CONTAINER_SELECTOR);
+
+        if (!container) { return []; }
+
+        return Array.prototype.filter.call(container.children, function (node) { return node.hasAttribute(APP_ATTR); }).map(function (node) {
+            const style = window.getComputedStyle(node);
+            const box = node.getBoundingClientRect();
+            const inRow = style.display !== "none" && style.position !== "absolute" && style.position !== "fixed";
+
+            return inRow && box.width >= 1 ? { name: node.getAttribute(APP_ATTR), width: Math.round(box.width), height: Math.round(box.height) } : null;
+        }).filter(Boolean);
+    };
+
     const countFrames = function () {
         const timing = state.timing;
 
@@ -1997,9 +2197,11 @@ ACEUIAppLoader.loader = (function () {
             timing.frames += 1;
             timing.longest = Math.max(timing.longest, now - timing.last);
             timing.last = now;
+            watchPage();
             window.requestAnimationFrame(tick);
         };
 
+        watchPage();
         timing.counting = true;
         timing.started = Date.now();
         timing.last = timing.started;
@@ -2044,6 +2246,7 @@ ACEUIAppLoader.loader = (function () {
             after.frames += 1;
             after.longest = Math.max(after.longest, now - after.last);
             after.last = now;
+            watchPage();
             window.requestAnimationFrame(tick);
         };
 
@@ -2053,17 +2256,31 @@ ACEUIAppLoader.loader = (function () {
         window.requestAnimationFrame(tick);
         window.setTimeout(function () {
             after.on = false;
-            log("load times, the " + (TIMING_AFTER_MS / MS_PER_S) + " s after: " + after.frames + " frame(s), the longest wait for a frame " + after.longest + " ms");
+            watchPage();
+            log("load times, the " + (TIMING_AFTER_MS / MS_PER_S) + " s after: " + after.frames + " frame(s), the longest wait for a frame " + after.longest + " ms"
+                + (pageWatch.seen ? "; the game's page moved " + pageWatch.dx + " px sideways and " + pageWatch.dy + " px up or down since the apps began to load" : ""));
+            ACEUIAppLoader.safely("roots in the game's row", function () {
+                const inRow = rootsInRow();
+
+                if (inRow.length) {
+                    log("[layout] " + inRow.length + " app(s) take room beside the game's page and push it aside: "
+                        + inRow.map(function (root) { return root.name + " (" + root.width + " x " + root.height + " px)"; }).join(", "));
+                }
+            });
         }, TIMING_AFTER_MS);
     };
 
     const loadApps = function (wanted, index, slots) {
         if (index === 0) { ACEUIAppLoader.safely("load times", countFrames); }
 
+        // between two apps too, not only with every frame: an engine that draws few frames while it loads still has the page looked at
+        watchPage();
+
         if (index >= wanted.length) {
             const waiting = state.readyCallbacks;
 
             ACEUIAppLoader.safely("load times", logTiming);
+            ACEUIAppLoader.safely("stylesheets put ahead", dropUnusedStyles);
             ACEUIAppLoader.safely("load times after", countAfter);
 
             // the experiment is over with the last app: what is added from here on is added as it always was
@@ -2569,6 +2786,9 @@ ACEUIAppLoader.loader = (function () {
         apps: state.apps,
         packs: state.packs,
         timing: state.timing,
+        pageWatch: pageWatch,
+        watchPage: watchPage,
+        rootsInRow: rootsInRow,
         togetherOn: togetherOn,
         setTogether: setTogether,
         togetherGroup: togetherGroup,

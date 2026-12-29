@@ -24,13 +24,14 @@ from appkit import AppTests  # noqa: E402
 
 class Tests(AppTests):
     ROOT = ROOT
-    MIN_CASES = 54
+    MIN_CASES = 56
     HOT_PATH = ("// ---- rendering", "// ---- lifecycle")
     # the storage rows write each value out as the game's own script would, to say whether it could be saved:
     # that is a measurement of the game's storage, not this app keeping something of its own
     # the game-widget rows look at the game's HUD element itself (its layout record, what its widgets offer): the
     # thing measured, not a store this app keeps something of its own in
-    ALLOW_OWN = ("JSON.stringify", "window.HUD")
+    # (getBoundingClientRect: the rows that measure where the game's own page stands)
+    ALLOW_OWN = ("JSON.stringify", "window.HUD", "getBoundingClientRect")
 
 
 class ProbeContractTests(unittest.TestCase):

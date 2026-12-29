@@ -59,6 +59,15 @@ def main(argv):
         with open(os.path.join(argv[0], "p%d.js" % i), "w", encoding="utf-8", newline="\n") as f:
             f.write(script("p%d" % i, 0))
         written += 1
+    # the stylesheet row: two stylesheets, each with one rule, and two tiny scripts to ask for beside them
+    for name, px in (("late1", 77), ("late2", 78)):
+        with open(os.path.join(argv[0], name + ".css"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("/* A fixture of the Capabilities Probe row about stylesheets added by a script. */\n.cp-%s { width: %dpx !important; }\n" % (name, px))
+        written += 1
+    for name in ("q1", "q2"):
+        with open(os.path.join(argv[0], name + ".js"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(script(name, 0))
+        written += 1
     print("wrote %d scripts to %s" % (written, argv[0]))
     return 0
 

@@ -183,6 +183,7 @@ GROUPS = (
         ("internals/the-first-measurement.md", "The first measurement"),
         ("internals/finding-the-apps.md", "Finding the apps"),
         ("internals/rules-that-cost-a-launch-to-learn.md", "Rules that cost a launch to learn"),
+        ("internals/where-an-apps-root-stands.md", "Where an app's root stands"),
         ("internals/what-the-game-provides-for-mods.md", "What the game provides for mods"),
         ("internals/when-the-game-updates.md", "When the game updates"),
         ("internals/builds-that-come-out-the-same.md", "Builds that come out the same"),

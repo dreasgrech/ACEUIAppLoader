@@ -13,6 +13,7 @@ This reads the game's logs and compares, page by page, the loads made each way:
   - what was registered with the loader's shared registry, and in what order
   - every line each app wrote while it loaded and in the moments after, numbers aside
   - the errors and warnings the page logged
+  - how far the game's own page moved while the apps loaded, which the loader watches frame by frame
 
 A line counts as a difference only when it is in every load made one way and in none made the
 other: what comes and goes between two loads made the same way is the game's own noise, and is
@@ -44,11 +45,13 @@ OUT_OF_STEP = "[ACEUIAppLoader] [together] out of step"
 AFTER = "[ACEUIAppLoader] load times, the "
 DONE = re.compile(r"^\[ACEUIAppLoader\] app (\S+) (loaded|FAILED)\s*$")
 ENDED = re.compile(r"^\[ACEUIAppLoader\] app (\S+?):? .*(skipped|not loaded on this page)\s*$")
+MOVED = re.compile(r"the game's page moved (\d+) px sideways and (\d+) px up or down")
+MOVED_BY = 2        # px of the game's page moving that is not counted: a rounding either way
 SHARED = re.compile(r"^\[ACEUIAppLoader\] \[shared\] (\S+) registered")
 TAG = re.compile(r"^\[([^\]]+)\] ")
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 # the loader's own lines about how long things took, and the probe's rows, which measure the very thing that differs
-TIMING = ("[ACEUIAppLoader] load times", "[ACEUIAppLoader] [together]", "[ACEUIAppLoader] app ",
+TIMING = ("[ACEUIAppLoader] load times", "[ACEUIAppLoader] [together]", "[ACEUIAppLoader] [styles] added a second time", "[ACEUIAppLoader] app ",
           "[ACEUIAppLoader] [drawer] highlight", "[ACEUIAppLoader] [drawer] pointer jumped", "[ACEUIAppLoader] [console] carried ")
 # The Capabilities Probe is the tool these measurements were made with: what it writes changed from one day's build to
 # the next (rows added, the rows that make errors on purpose held back), which is not a difference between the two ways
@@ -105,6 +108,7 @@ def facts(load):
         "status": sorted("%s %s" % pair for pair in finished) + ended,
         "shared": [m.group(1) for m in (SHARED.match(t) for t in texts) if m],
         "said": said,
+        "moved": next(((int(m.group(1)), int(m.group(2))) for m in (MOVED.search(t) for t in texts) if m), None),
     }
 
 
@@ -199,6 +203,16 @@ def main(argv):
             for line in sorted(only)[:show]:
                 print("      " + line[:200])
             differs = differs or bool(only)
+        # the game's own page, watched by the loader with every frame: an app drawn before its stylesheet is at work pushes it aside
+        watched = {mode: [f["moved"] for f in loads if f["moved"] is not None] for mode, loads in (("one after another", a), ("together", b))}
+        if watched["one after another"] and watched["together"]:
+            most = {mode: (max(dx for dx, _ in got), max(dy for _, dy in got)) for mode, got in watched.items()}
+            worse = most["together"][0] > most["one after another"][0] + MOVED_BY or most["together"][1] > most["one after another"][1] + MOVED_BY
+            print("   the game's page moved, at most: %d px sideways and %d px up or down one after another (%d loads), %d and %d together (%d loads)%s"
+                  % (most["one after another"] + (len(watched["one after another"]),) + most["together"] + (len(watched["together"]), "  MORE TOGETHER" if worse else "")))
+            differs = differs or worse
+        else:
+            print("   the game's page: not watched in these loads (a loader from before it was)")
         # short of every load: worth a look, not proof of anything
         for label, some, total in (("one after another", often(a, b), len(a)), ("together", often(b, a), len(b))):
             if some:
