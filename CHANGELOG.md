@@ -2,51 +2,74 @@
 
 ## Unreleased
 
-- `nav.section`: `takeOver: true` keeps the game from acting on any menu control while the app's screen shows; Back and Menu still reach the game unless the app takes them. New `onAction`, `takenOver()`, `nav.takingOver()`.
-- `app.json`: optional `author` (also in a pack's file, for its apps). The loader remembers who each name belonged to and tells the player once, with a notification and on the UI APPS tab, when a different author's app arrives under it. New `ACEUIAppLoader.names`.
-- UI APPS tab: a pack's apps stand together under the pack's title.
+### App drawer
+
 - App drawer: a pack's apps are listed under the pack's title, which folds them away; the apps of no pack stay where they were.
 - App drawer: the game's own HUD widgets are listed under GAME APPS, each a switch; they are the game's own switches, as in its Settings. "List the game's own apps" in the drawer's options turns the group off. They are listed by name.
-- App drawer: the developer tools are listed under a title of their own, always the last of the list. The switch at the drawer's foot is now "Show developer apps" in the drawer's options; the choice is kept where it was.
 - App drawer: the game's apps are read from the game's own Settings list, so one the game adds is listed by itself; which HUD this is comes from the HUD's own storage.
-- `drawer.gameAppOn`, `setGameApp`, `toggleGameApp`, `gameApps`, `GAME_APPS`.
-- Capabilities Probe: a row that reads the game's Settings list of HUD apps and holds it against the drawer's.
-- `drawer.theme(values)` and `resetTheme()` give the drawer colours and a font of one's own; `drawer.onRow(fn)` is told of every row. Only the drawer changes.
+- App drawer: the developer tools are listed under a title of their own, always the last of the list. The switch at the drawer's foot is now "Show developer apps" in the drawer's options; the choice is kept where it was.
+- App drawer: after a pause, the drawer comes back open when its own options were open; the red zone shows only while the pointer is on a setting that concerns it. `settings.pointed(app)` says which setting the pointer is on.
 - App drawer: the red highlight is drawn above what it highlights, whatever layer that is on; on the Dev Console only its edge showed.
 - App drawer: every part has a class name and says its state in attributes (`drawer.PART`, `drawer.ATTR`); its look is unchanged.
-- An experiment, off unless switched on with `loader.setTogether(true)`: every app's scripts are added to the page at once, in the same order, so that a slow page does not load them one frame at a time. It adds them twelve at a time (`setTogether(true, n)` for another number), and switches itself off when anything is out of step. It has a switch, "Load apps faster (experimental)", on the UI APPS tab and in the drawer's options. The apps' stylesheets go on the page ahead of the scripts and the scripts wait for them, so no app draws without its styles: drawn so, an app pushed every menu 94 px aside for five frames.
-- Capabilities Probe: the rows that make script errors on purpose run only on Re-run, no longer every time the HUD comes back.
-- ACE UI Dev Console: Escape is the console's only while a box is really being typed in; with the console open the pause menu could not be left.
+- `drawer.theme(values)` and `resetTheme()` give the drawer colours and a font of one's own; `drawer.onRow(fn)` is told of every row. Only the drawer changes.
+- `drawer.gameAppOn`, `setGameApp`, `toggleGameApp`, `gameApps`, `GAME_APPS`.
 - On the HUD a panel can be dragged to the top and the bottom of the screen; it stopped at the game's container, 2 rem short of each.
-- Tools: `sturdy_layout.py` looks for a release padding that also holds when the game's package changes and beside packages that replace game files, and `pair_check.py` compares the two downloads folder by folder. Measured for this game version: none beats the build's own, so none is recorded and the builds are unchanged.
-- Tests: three apps written to break faster loading on purpose (`apps/capabilities/dev/breaktest`, in no package): one that puts work off, one that needs it done, one that says what of the game is there when it starts.
-- The log says, three seconds after the apps loaded, how far the game's own page moved meanwhile, and names every app whose root takes room beside it (`[layout]`); `loader.rootsInRow()` lists them.
-- Capabilities Probe: rows for what stands beside the game's page, for a block put there on purpose (Re-run only), and for when a stylesheet added by a script is at work.
-- Tests: made-up sets of apps are loaded one after another and with their scripts added together, and what comes of each is held side by side.
+
+### UI APPS tab
+
+- UI APPS tab: a pack's apps stand together under the pack's title.
+- UI APPS tab: the slider now runs OFF, RACING ONLY, FREE ROAM ONLY, ON, so a full slider means shown everywhere; saved choices are unchanged.
+
+### Loading apps
+
+- Faster loading, an experiment that is off unless switched on: the apps' scripts are added a few at a time, in the same order, so a slow page does not load them one frame at a time. "Load apps faster (experimental)" on the UI APPS tab and in the drawer's options; `loader.setTogether(on, n)`. It switches itself off when anything is out of step.
+- An app whose script the game refuses whole, such as one declaring a name another app already declared, now says so: "did not start" on its row, with the cause. Before, it counted as loaded and showed nothing.
+- Any script error while an app loads is written to the log with the app, the file and the line; an app that ran in part stays loaded as before.
 - The log says how long the apps took to load on a page: the total, the frames it took and the five slowest. `loader.timing` has every app's.
-- App drawer: after a pause, the drawer comes back open when its own options were open; the red zone shows only while the pointer is on a setting that concerns it. `settings.pointed(app)` says which setting the pointer is on.
+- The log says, three seconds after the apps loaded, how far the game's own page moved meanwhile, and names every app whose root takes room beside it (`[layout]`); `loader.rootsInRow()` lists them.
+
+### For app authors
+
+- `nav.section`: `takeOver: true` keeps the game from acting on any menu control while the app's screen shows; Back and Menu still reach the game unless the app takes them. New `onAction`, `takenOver()`, `nav.takingOver()`.
+- `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
+- `app.json`: optional `author` (also in a pack's file, for its apps). The loader remembers who each name belonged to and tells the player once, with a notification and on the UI APPS tab, when a different author's app arrives under it. New `ACEUIAppLoader.names`.
+- The release zip names, the package's path inside them and two log lines are now pinned by tests, for tools that install the loader.
+
+### ACE UI Dev Console
+
+- Dev Console 0.13.0: works on the game's menus, in front of everything; while you type there the menu keys are the console's.
+- Dev Console: the lines you typed are kept across pages and pauses; a Background option sets how solid the panel is (default 90%).
+- Dev Console: listed as "ACE UI Dev Console", as the other built-in tools are named; its name in code, `devconsole`, is unchanged.
+- ACE UI Dev Console: Escape is the console's only while a box is really being typed in; with the console open the pause menu could not be left.
+
+### Capabilities Probe
+
+- Capabilities Probe 0.8.0: Ctrl+Shift+K switches the game's menu handling off for 12 seconds and logs what it heard.
+- Capabilities Probe: Ctrl+Shift+1 to 5 on the main menu open the game's pages nothing else opens; Ctrl+Shift+B comes back.
+- Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
+- Capabilities Probe: on the game's menu pages it logs what each page is made of and offers.
+- Capabilities Probe: two rows for the game's own HUD widgets: what is there to switch, and one switched off and on.
+- Capabilities Probe: a row that reads the game's Settings list of HUD apps and holds it against the drawer's.
+- Capabilities Probe: a row for whether a stylesheet rule wins over an inline style, and Ctrl+Shift+G to switch the game's speedometer off and on as its Settings does.
+- Capabilities Probe: a row for what the page is told when a script is refused or throws.
 - Capabilities Probe: a row that times four ways of loading scripts, with a fixture that is in no package.
 - Capabilities Probe: a second row for scripts of very different sizes added together, the place of their load events, a missing file, and the real apps' scripts asked for at once.
 - Capabilities Probe: a third row for a script that throws and one that is refused inside a batch, what each script sees as its own address, and forty added at once.
-- Capabilities Probe: a row for whether a stylesheet rule wins over an inline style, and Ctrl+Shift+G to switch the game's speedometer off and on as its Settings does.
-- `nav.section`: while the game's own button has hidden the UI, Back brings the UI back and no section's `onCancel` is asked.
-- Capabilities Probe: Ctrl+Shift+J opens a test screen that takes the menu actions over.
-- An app whose script the game refuses whole, such as one declaring a name another app already declared, now says so: "did not start" on its row, with the cause. Before, it counted as loaded and showed nothing.
-- Any script error while an app loads is written to the log with the app, the file and the line; an app that ran in part stays loaded as before.
-- UI APPS tab: the slider now runs OFF, RACING ONLY, FREE ROAM ONLY, ON, so a full slider means shown everywhere; saved choices are unchanged.
-- Dev Console: listed as "ACE UI Dev Console", as the other built-in tools are named; its name in code, `devconsole`, is unchanged.
-- Dev Console 0.13.0: works on the game's menus, in front of everything; while you type there the menu keys are the console's.
-- Dev Console: the lines you typed are kept across pages and pauses; a Background option sets how solid the panel is (default 90%).
-- Wiki: "Scope and names" (how apps' scripts share one page, and why to wrap them) and "Patterns we use", both tested.
+- Capabilities Probe: rows for what stands beside the game's page, for a block put there on purpose (Re-run only), and for when a stylesheet added by a script is at work.
+- Capabilities Probe: the rows that make script errors on purpose run only on Re-run, no longer every time the HUD comes back.
+
+### Wiki
+
 - Wiki: a complete app step by step, two pages of recipes, "When your app misbehaves", "After an update", "Working with a controller", "Which part do I need"; Home is a short landing page.
-- Tests: a release is refused while a wiki page still calls that release unreleased (`python tools/publish_wiki.py --unreleased` lists the marks).
+- Wiki: "Scope and names" (how apps' scripts share one page, and why to wrap them) and "Patterns we use", both tested.
 - Wiki: a glossary of the words these pages use.
-- The release zip names, the package's path inside them and two log lines are now pinned by tests, for tools that install the loader.
-- Capabilities Probe: on the game's menu pages it logs what each page is made of and offers.
-- Capabilities Probe: a row for what the page is told when a script is refused or throws.
-- Capabilities Probe: two rows for the game's own HUD widgets: what is there to switch, and one switched off and on.
-- Capabilities Probe: Ctrl+Shift+1 to 5 on the main menu open the game's pages nothing else opens; Ctrl+Shift+B comes back.
-- Capabilities Probe 0.8.0: Ctrl+Shift+K switches the game's menu handling off for 12 seconds and logs what it heard.
+
+### Tests and tools
+
+- Tests: made-up sets of apps are loaded one after another and with their scripts added together, and what comes of each is held side by side.
+- Tests: three apps written to break faster loading on purpose (`apps/capabilities/dev/breaktest`, in no package): one that puts work off, one that needs it done, one that says what of the game is there when it starts.
+- Tests: a release is refused while a wiki page still calls that release unreleased (`python tools/publish_wiki.py --unreleased` lists the marks).
+- Tools: `sturdy_layout.py` looks for a release padding that also holds when the game's package changes and beside packages that replace game files, and `pair_check.py` compares the two downloads folder by folder. Measured for this game version: none beats the build's own, so none is recorded and the builds are unchanged.
 
 ## 0.30.0 — 2026-12-23
 
