@@ -74,6 +74,7 @@ Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG
 | `drawer-options.jpg` | The app drawer's own options | The options window with the drawer's zone tinted red at the right edge (2026-12-29). |
 | `dialog-message.jpg`, `dialog-question.jpg`, `dialog-three-choices.jpg`, `dialog-several-lines.jpg`, `dialog-games-words.jpg` | Kinds of dialog, Asking in a dialog | One dialog each, cut from HUD screenshots of a showcase app titled "My App" that ran the page's code. |
 | `notification-plain.jpg`, `notification-label.jpg`, `notification-no-label.jpg`, `notification-three.jpg` | Kinds of notification | One notification each, from the same showcase app. |
+| `game-apps-in-the-drawer.jpg` | the 0.31.0 release notes | The whole HUD with the drawer open, Speedometer pointed at under GAME APPS and tinted red (2026-12-29). |
 | `dialog.jpg`, `notification.jpg` | the 0.30.0 release notes | The first pictures of a dialog and of notifications; the release notes link them. |
 | `name-notice.jpg` | When an app takes over a name | The notification, cut from a main-menu screenshot of two test apps sharing the folder `nametest` (2026-12-23). |
 | `first-app.jpg` | Your first app | The page's own code, installed as `myapp` and photographed in the car after being dragged (2026-12-24). |
