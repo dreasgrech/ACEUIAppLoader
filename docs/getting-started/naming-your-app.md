@@ -7,6 +7,8 @@ mods\uiresources\ACEUIAppLoader\ringmate-laps\
 Video\ACEUIAppLoader-ringmate-laps.settingspreset
 ```
 
+The example is an app of [RingMate](https://github.com/Kwaarckmoon/RingMate) by Kwaarckmoon.
+
 ## What the name is used for
 
 | Where | Example for `ringmate-laps` |

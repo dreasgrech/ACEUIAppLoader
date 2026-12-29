@@ -66,6 +66,8 @@ The pages under `docs/` that are published to the wiki show pictures in two ways
 
 Keep a committed picture under 500 KB: JPG for a piece of the game's screen, PNG where it is mostly interface.
 
+The drawer and UI APPS pictures of 2026-12-29 show the apps of [RingMate](https://github.com/Kwaarckmoon/RingMate) by Kwaarckmoon among the installed ones, used with its author's permission (its LICENSE names the loader's author).
+
 | file | shown on | what is in it |
 |---|---|---|
 | `drawer-open.jpg` | The app drawer | The whole drawer, cut from a HUD screenshot: apps, a pack, GAME APPS, DEVELOPER APPS (2026-12-29). |

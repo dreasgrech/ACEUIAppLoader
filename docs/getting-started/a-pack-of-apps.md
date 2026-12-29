@@ -12,6 +12,8 @@ One marker file for several apps, where each app used to need its own.
 
 The same two apps, shipped three ways. The app folders never change: only the pack's folder and the markers do.
 
+The example is [RingMate](https://github.com/Kwaarckmoon/RingMate) by Kwaarckmoon, a real pack of apps for the loader.
+
 ### 1. No pack
 
 ```
