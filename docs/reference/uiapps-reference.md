@@ -5,7 +5,7 @@
 ## What the section shows
 
 - **APPS**: every app as a one-line row. One that runs in the car has four places (OFF, ON, RACING ONLY, FREE ROAM ONLY); a menu-only app has Off and On. What the value does, and the version, show in the game's hint bar.
-- **A pack's apps** stand together under the pack's title. From loader 0.31.0 (not released yet).
+- **A pack's apps** stand together under the pack's title. From loader 0.31.0.
 - **DEVELOPER APPS**: a heading with the developer switch.
 - **The reason** for an app that did not load.
 - **The loader's version**, at the foot.
@@ -22,7 +22,7 @@ The loader uses these to draw its section. An app can use them to say the same t
 | `whereText(info)` | where an app runs, from its `app.json`: `"in the car"`, `"in the menus"`, `"in the car and the menus"`, `"on every page"` |
 | `inTheCar(info)` | whether an app runs in the car, and so has a place and not just Off and On |
 | `hintOf(entry, place)` | the hint bar's line for an app at a value |
-| `grouped(entries, packs)` | the apps as the tab lists them: loose apps, then each pack's. Loader 0.31.0 (not released yet) |
+| `grouped(entries, packs)` | the apps as the tab lists them: loose apps, then each pack's. Loader 0.31.0 |
 | `behind()` | whether the game has been updated since this loader was built |
 | `behindText()` | the line that says so |
 | `infoText()` | the loader's version line |
@@ -54,7 +54,7 @@ ACEUIAppLoader.ready(function (apps) {
 
 ## An advanced example
 
-The same list the tab shows, drawn in a panel of your own: packs under their titles, each app with its place, and a reason for one that did not load. It uses `grouped`, so it needs loader 0.31.0 (not released yet).
+The same list the tab shows, drawn in a panel of your own: packs under their titles, each app with its place, and a reason for one that did not load. It uses `grouped`, so it needs loader 0.31.0.
 
 ```js
 const uiapps = ACEUIAppLoader.uiapps;

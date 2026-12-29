@@ -38,7 +38,7 @@ The loader cannot tell them apart. To it, the second one is the first at a new v
 - **It inherits the first app's saved state**: where its panel was, whether it was switched on, and stored values with the same key.
 - **Nothing is reported** up to loader 0.30.0. The log shows an ordinary load.
 
-From loader 0.31.0 (not released yet), an app that names its author lets the loader tell the player. See [When an app takes over a name](when-an-app-takes-over-a-name.md).
+From loader 0.31.0, an app that names its author lets the loader tell the player. See [When an app takes over a name](when-an-app-takes-over-a-name.md).
 
 ## Rules for a name
 

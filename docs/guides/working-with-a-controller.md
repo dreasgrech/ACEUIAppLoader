@@ -27,7 +27,7 @@ On the menus the keyboard's arrows, Enter and Escape are the same actions. In th
 | a button of yours on one of the game's menus | `pages.button` | [The game's own controls](../menus/the-games-own-controls.md) |
 | text typed by the player | the keyboard; a pad cannot type | [Taking the keyboard](taking-the-keyboard.md) |
 
-`takeOver` needs loader 0.31.0 (not released yet).
+`takeOver` needs loader 0.31.0.
 
 ## Good to know
 

@@ -1,7 +1,6 @@
 # The game's apps in the drawer
 
-> [!WARNING]
-> **Not released yet.** This page describes loader 0.31.0. In the loader you can download today the drawer lists apps only.
+Needs loader 0.31.0 or newer.
 
 The drawer lists the game's own HUD apps under **GAME APPS**, below yours: the speedometer, the tyres, the map and the rest, which the game calls widgets. Each row is a switch.
 

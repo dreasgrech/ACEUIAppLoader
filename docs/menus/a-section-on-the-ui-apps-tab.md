@@ -53,7 +53,7 @@ It comes first:
 - **APPS**: every app as a one-line row. An app that runs in the car has four places: OFF, ON, RACING ONLY and FREE ROAM ONLY. A menu-only app has Off and On.
 - **The hint bar** shows what the value does and the app's version, while a row is under the pointer or the focus.
 - **DEVELOPER APPS**: the switch that shows them.
-- **LOADER**: "Game update warning", the switch for the red strip after a big game update. From loader 0.31.0 (not released yet) also "Load apps faster (experimental)".
+- **LOADER**: "Game update warning", the switch for the red strip after a big game update. From loader 0.31.0 also "Load apps faster (experimental)".
 
 ## See also
 

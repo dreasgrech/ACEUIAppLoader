@@ -1,7 +1,6 @@
 # Names on the drawer's parts
 
-> [!WARNING]
-> **Not released yet.** This page describes loader 0.31.0. In the loader you can download today the drawer's parts have no names.
+Needs loader 0.31.0 or newer.
 
 Every part of the app drawer carries a class name, and says its state in attributes. A script or a stylesheet can find a part by them.
 

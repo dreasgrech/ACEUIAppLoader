@@ -13,14 +13,14 @@ The loader comes with three tools for people who write apps. They are in the loa
 They are hidden until asked for.
 
 1. In the car, open the app drawer at the right edge of the screen.
-2. At its foot, switch on **DEVELOPER APPS**. From loader 0.31.0 (not released yet): click OPTIONS in its header and switch on **Show developer apps**.
+2. At its foot, switch on **DEVELOPER APPS**. From loader 0.31.0: click OPTIONS in its header and switch on **Show developer apps**.
 3. Switch on the tool you want, like any app.
 
 In the menus the same switches are on **Settings > Gameplay > UI APPS**, under DEVELOPER APPS.
 
 ## Good to know
 
-- **They run in the car.** The Capabilities Probe also listens on the menu pages, where it draws nothing. From loader 0.31.0 (not released yet), the Dev Console is on the menus too.
+- **They run in the car.** The Capabilities Probe also listens on the menu pages, where it draws nothing. From loader 0.31.0, the Dev Console is on the menus too.
 - **Each key can be changed** in the tool's options, from its row in the drawer.
 - **They cost nothing while switched off**, and the Profiler records nothing until asked.
 - **Other apps can use them from code** while they run: `ACEUIAppLoader.shared.get("profiler")`, `"devconsole"`, `"capabilities"`.

@@ -42,7 +42,7 @@ From 0.30.0 the player is told as well:
 
 ## An app that pushes the game's page
 
-From loader 0.31.0 (not released yet), three seconds after the apps have loaded:
+From loader 0.31.0, three seconds after the apps have loaded:
 
 ```
 [ACEUIAppLoader] [layout] 1 app(s) take room beside the game's page and push it aside: myapp (188 x 24 px)
@@ -52,7 +52,7 @@ From loader 0.31.0 (not released yet), three seconds after the apps have loaded:
 
 ## An app whose script stopped
 
-From loader 0.31.0 (not released yet), when a script of an app stops with an error while the app is loading:
+From loader 0.31.0, when a script of an app stops with an error while the app is loading:
 
 ```
 [ACEUIAppLoader] app myapp: myapp.js:12 stopped with an error: SyntaxError: Identifier 'me' has already been declared. Another script on this page already declares "me": wrap the app's script in (function () { ... }()); so that its names are its own

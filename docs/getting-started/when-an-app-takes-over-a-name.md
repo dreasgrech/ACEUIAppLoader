@@ -2,8 +2,7 @@
 
 Say who made your app, and the loader tells the player when somebody else's app arrives under the same name.
 
-> [!WARNING]
-> **Not released yet.** This page describes loader 0.31.0, which is not out. The latest release, 0.30.0, does not have this.
+Needs loader 0.31.0 or newer.
 
 ## Add your name
 

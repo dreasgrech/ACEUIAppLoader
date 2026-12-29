@@ -84,7 +84,7 @@ Names in code are one of several things every app has in common. Element ids, CS
 
 ## What the loader does about it
 
-From loader 0.31.0 (not released yet), an app whose script the game refused says so on its row, "did not start", with the name. The log has the file and the line. See [Reading the log](../existing-mods/reading-the-log.md).
+From loader 0.31.0, an app whose script the game refused says so on its row, "did not start", with the name. The log has the file and the line. See [Reading the log](../existing-mods/reading-the-log.md).
 
 Before that, such an app counted as loaded and showed nothing.
 

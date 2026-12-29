@@ -47,7 +47,7 @@ Reinstalling the loader does not reset the drawer's options. They are kept in th
 
 ## A notification says one app has replaced another
 
-From loader 0.31.0 (not released yet), the loader tells you when this happens.
+From loader 0.31.0, the loader tells you when this happens.
 
 Two apps by different authors used the same folder name, and you installed the second over the first. The second one now runs, with the first one's saved options.
 

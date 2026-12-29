@@ -1,7 +1,6 @@
 # Where an app's root stands
 
-> [!WARNING]
-> **Not released yet.** The log lines and probe rows on this page come with loader 0.31.0. The layout it describes is the game's and holds for every loader.
+The log lines and probe rows on this page come with loader 0.31.0. The layout it describes is the game's and holds for every loader.
 
 An app's root is not alone on the page. It stands in a row with the game's own page, and what it does there moves the game.
 

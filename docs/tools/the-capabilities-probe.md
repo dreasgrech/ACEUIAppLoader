@@ -41,7 +41,7 @@ It is how to learn what a field does over a real lap before you draw it.
 
 ## Two tests by key
 
-From loader 0.31.0 (not released yet):
+From loader 0.31.0:
 
 | Key | What it does |
 | --- | --- |

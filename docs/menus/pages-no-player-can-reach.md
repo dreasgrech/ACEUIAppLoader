@@ -1,7 +1,6 @@
 # Pages no player can reach
 
-> [!WARNING]
-> **Not released yet.** The keys used here come with the Capabilities Probe of loader 0.31.0, which is not out.
+The keys used here come with the Capabilities Probe of loader 0.31.0.
 
 Five of the game's nineteen pages are in its files, and no button leads to them in game 0.10.2. They still matter: an app with `"pages": ["*"]` is loaded on them too.
 

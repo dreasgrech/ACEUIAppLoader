@@ -1,6 +1,6 @@
 # The Dev Console
 
-A panel that shows everything the game's UI logs, and runs JavaScript against the live page. It works in the car and, from loader 0.31.0 (not released yet), on the game's menus too.
+A panel that shows everything the game's UI logs, and runs JavaScript against the live page. It works in the car and, from loader 0.31.0, on the game's menus too.
 
 ![The Dev Console on the HUD, with log lines and a prompt](https://github.com/user-attachments/assets/7b74e3bd-d816-45e8-bae2-c8802d1a6394)
 
@@ -27,7 +27,7 @@ So an error in your app's start-up is there to read after the fact.
 
 - **Scroll** with the wheel, by dragging the scrollbar, or by clicking its track.
 - **Drag** the panel anywhere except its buttons and the prompt.
-- **Its position, size and key** are remembered. From loader 0.31.0 (not released yet), so are the lines you typed: the up arrow brings them back on the next page.
+- **Its position, size and key** are remembered. From loader 0.31.0, so are the lines you typed: the up arrow brings them back on the next page.
 
 ## The prompt
 
@@ -45,7 +45,7 @@ While the prompt or the filter box has the focus, the game stops reading keys as
 
 ## On the game's menus
 
-From loader 0.31.0 (not released yet), the console is on every page of the game's that is a screen. It follows you from page to page, in front of everything.
+From loader 0.31.0, the console is on every page of the game's that is a screen. It follows you from page to page, in front of everything.
 
 - **While you type, the menu keys are the console's.** The arrows, Enter and Escape do nothing to the menu behind it. Escape only leaves the box.
 - **Click outside the box** and the menu has its keys back.

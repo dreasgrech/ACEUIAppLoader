@@ -1,7 +1,6 @@
 # names reference
 
-> [!WARNING]
-> **Not released yet.** This page describes loader 0.31.0, which is not out. The latest release, 0.30.0, does not have this.
+Needs loader 0.31.0 or newer.
 
 `ACEUIAppLoader.names` remembers who each app name belonged to, and tells the player when a different author's app arrives under it. Source: `src/ACEUIAppLoader.names.js`.
 

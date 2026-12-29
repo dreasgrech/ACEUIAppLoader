@@ -1,7 +1,6 @@
 # Taking over the menu actions
 
-> [!WARNING]
-> **Not released yet.** This page describes loader 0.31.0, which is not out. The latest release, 0.30.0, does not have this.
+Needs loader 0.31.0 or newer.
 
 One line on a navigation section, and the game does nothing with the menu controls while your screen shows. Needs loader 0.31.0 or newer.
 

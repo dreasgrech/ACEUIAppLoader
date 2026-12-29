@@ -12,7 +12,7 @@ Start with [Joining the game's navigation](../guides/joining-the-games-navigatio
 | `available()` | whether this page has the game's navigation |
 | `leaveOwner(owner)` | leaves every section of an app; the loader calls it when it stops one |
 | `names()` | the names of the sections made and not left, oldest first |
-| `takingOver()` | the name of the section that has the menu actions now, or `""`. Loader 0.31.0 (not released yet) |
+| `takingOver()` | the name of the section that has the menu actions now, or `""`. Loader 0.31.0 |
 | `RESTRICTIONS` | the three values `restrict` takes |
 | `SECTION_PREFIX` | what every section's name starts with: `"aceuiapploader."` |
 
@@ -26,7 +26,7 @@ Start with [Joining the game's navigation](../guides/joining-the-games-navigatio
 | `id` | a second word for the section's name, for an app with more than one |
 | `onCancel()` | called on every Back while the section exists. Return `true` when you took it |
 | `onConfirm(element)` | called on Confirm on one of your elements, in place of the press the loader sends |
-| `takeOver`, `onAction(word)` | loader 0.31.0 (not released yet): see [Taking over the menu actions](../guides/taking-over-the-menu-actions.md) |
+| `takeOver`, `onAction(word)` | loader 0.31.0: see [Taking over the menu actions](../guides/taking-over-the-menu-actions.md) |
 
 ## The handle
 
@@ -37,7 +37,7 @@ Start with [Joining the game's navigation](../guides/joining-the-games-navigatio
 | `refresh()` | after adding elements: makes the new ones able to take focus |
 | `leave()` | takes the section away, for good |
 | `held()` | whether the game's navigation holds the section now |
-| `takenOver()` | whether it takes the menu actions over on this page. Loader 0.31.0 (not released yet) |
+| `takenOver()` | whether it takes the menu actions over on this page. Loader 0.31.0 |
 
 A section made again under the same name replaces the one before.
 
@@ -103,7 +103,7 @@ const cleanUp = function () {
 
 One listener for the game's menu actions and two on the window, when the library loads. They do nothing until an app makes a section.
 
-From loader 0.31.0 (not released yet): while a section that takes over exists, the game's `ksUI.spatialNavigationActive` is a property the loader answers for. It is an ordinary value again a moment after the last such section is left.
+From loader 0.31.0: while a section that takes over exists, the game's `ksUI.spatialNavigationActive` is a property the loader answers for. It is an ordinary value again a moment after the last such section is left.
 
 ## See also
 

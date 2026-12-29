@@ -168,7 +168,7 @@ Three tools for people who write apps, inside the loader itself. How to switch t
 ## If something isn't right
 
 > [!IMPORTANT]
-> Each release is built for **one version of the game** — loader 0.30.0 for `0.10.2+release.122`. After the game updates, come back here for the matching release.
+> Each release is built for **one version of the game** — loader 0.31.0 for `0.10.2+release.122`. After the game updates, come back here for the matching release.
 
 After a bigger game update the loader says so itself, with a red strip across the top of the HUD. **Delete `ACEUIAppLoader.kspkg`** from the `mods` folder, start the game once to confirm it is back to normal, then install the release built for the new version.
 

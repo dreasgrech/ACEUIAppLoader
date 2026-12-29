@@ -47,7 +47,7 @@ An app meets it through the app handle, `ACEUIAppLoader.app(name)`: see [The app
 
 Each entry of `apps` is `{ name, info, status, base, pack }`. `info` is its `app.json`, or `null`.
 
-From loader 0.31.0 (not released yet): `error` and `problem`, for a script that stopped. See [Reading the log](../existing-mods/reading-the-log.md).
+From loader 0.31.0: `error` and `problem`, for a script that stopped. See [Reading the log](../existing-mods/reading-the-log.md).
 
 | Status | What it means |
 | --- | --- |

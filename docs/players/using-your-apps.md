@@ -11,7 +11,7 @@ In the car, move the mouse to the **right edge of the screen**. The drawer slide
 - **Click a row's switch** to show or hide that app. It happens at once.
 - **Point at a row** and that app is outlined in red on the screen, so you can tell which is which.
 - **Click OPTIONS on a row** to open that app's options.
-- **GAME APPS**, from loader 0.31.0 (not released yet), lists the game's own speedometer, tyres, map and the rest below your apps. They are the same switches as in the game's Settings.
+- **GAME APPS**, from loader 0.31.0, lists the game's own speedometer, tyres, map and the rest below your apps. They are the same switches as in the game's Settings.
 
 ## Moving an app
 
@@ -34,7 +34,7 @@ In the menus, open **Settings > Gameplay > UI APPS**. Every app is listed with a
 | FREE ROAM ONLY | in free roam |
 | ON | in racing sessions and in free roam |
 
-From loader 0.31.0 (not released yet) the slider runs in that order, so a full slider means the app is shown everywhere. Before that, ON was the second position. Your saved choices are the same either way.
+From loader 0.31.0 the slider runs in that order, so a full slider means the app is shown everywhere. Before that, ON was the second position. Your saved choices are the same either way.
 
 An app that could not load is listed with the reason.
 

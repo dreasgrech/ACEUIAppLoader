@@ -1,7 +1,6 @@
 # Making the drawer your own
 
-> [!WARNING]
-> **Not released yet.** This page describes loader 0.31.0. In the loader you can download today the drawer cannot be restyled.
+Needs loader 0.31.0 or newer.
 
 The drawer can be given colours of your own, each row can be added to, and a stylesheet can restyle any part. All three change the drawer only. The windows and panels of apps keep the library's look.
 
