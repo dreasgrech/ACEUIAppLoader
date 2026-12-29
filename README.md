@@ -207,3 +207,11 @@ me.toggle(function () { return options.toggleKey; });  // a hotkey that respects
 ```
 
 Start with **[Your first app](docs/getting-started/your-first-app.md)**. If you already have a mod that replaces the HUD page or `cohtml.js`, **[Making an existing mod work with the loader](docs/existing-mods/making-an-existing-mod-work-with-the-loader.md)** is how to make it work beside the loader.
+
+## Thank You
+
+This loader has taken many many hours of development work to get it in the state it is today, so if you enjoy using it, please consider buying me a coffee.  It will be immensely appreciated.
+
+<a href="https://buymeacoffee.com/dreasgrech" target="_blank"><img src="docs/bmc-150.png" alt="Buy Me A Coffee" width="150"></a>
+
+![541071877_18289519078282595_5138839538470946793_n_](https://github.com/user-attachments/assets/97cc68b6-5942-465e-b3c1-4c170b929692) ![racetracker_39753918_619967__](https://github.com/user-attachments/assets/32a6c8c3-dccb-47a0-bb18-98d946f5b80f)
