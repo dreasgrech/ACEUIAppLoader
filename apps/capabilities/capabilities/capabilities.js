@@ -430,6 +430,211 @@ const CapabilitiesProbe = (function () {
         pointer.fixture = null;
     };
 
+    // ---- a game widget dragged across an app ---------------------------------------------
+
+    /**
+     * What ends the drag of one of the game's own widgets (2026-12-29). A player saw some of them
+     * stop following the pointer while crossing an app. The game's bundle says why it could: a
+     * press on a widget puts the move, the release and a "pointer left" handler on the game's HUD
+     * element (#mainHUD), and the last one ends the drag; an app's root stands beside that
+     * element, not inside it. Whether the engine sends that leave as the pointer goes onto an
+     * app, and which apps take the pointer, only the game can say. So this watches: each drag of
+     * a game widget is logged as it ends, with what the pointer was on, and the row counts them
+     * on Re-run. It changes nothing: the game's handlers are left as they are.
+     */
+    const GAME_HUD_ID = "mainHUD";
+    const DRAG_TAG = "[game drag] ";
+    const DRAG_KEEP = 8;
+    const gameDrag = { bag: null, hud: null, open: null, drags: 0, letGo: 0, ontoApp: 0, elsewhere: 0, unheard: 0, passedOn: 0, overApp: 0, said: [], idleButtons: [] };
+
+    const resetGameDrag = function () {
+        gameDrag.bag = null;
+        gameDrag.hud = null;
+        gameDrag.open = null;
+        gameDrag.drags = 0;
+        gameDrag.letGo = 0;
+        gameDrag.ontoApp = 0;
+        gameDrag.elsewhere = 0;
+        gameDrag.unheard = 0;
+        gameDrag.passedOn = 0;
+        gameDrag.overApp = 0;
+        gameDrag.said = [];
+        gameDrag.idleButtons = [];
+    };
+
+    /** The root of the app `node` is part of, or null. */
+    const appRootOf = function (node) {
+        let at = node;
+
+        while (at && at.nodeType === 1) {
+            if (at.hasAttribute("data-app")) { return at; }
+
+            at = at.parentNode;
+        }
+
+        return null;
+    };
+
+    const nodeSaid = function (node) {
+        if (!node || node.nodeType !== 1) { return "nothing the page names"; }
+
+        return "<" + node.tagName.toLowerCase() + (node.id ? "#" + node.id : "") + ">";
+    };
+
+    const stackSaid = function (node) {
+        const style = window.getComputedStyle(node);
+
+        return "position " + style.position + ", z-index " + style.zIndex;
+    };
+
+    /** Where the pointer is, said: the app it is on with how that app's root is stacked, or the element. */
+    const whereSaid = function (node) {
+        const root = appRootOf(node);
+
+        return root ? "the app " + root.getAttribute("data-app") + " (" + nodeSaid(node) + "; its root: " + stackSaid(root) + ")" : nodeSaid(node);
+    };
+
+    /** What the leave the game's HUD was sent said of itself: the fix has to tell a pointer that went onto an app from one that left the screen. */
+    const leaveSaid = function (drag) {
+        return drag.left ? "; the game's HUD was sent a mouseleave (" + drag.leftSaid + ")" : "; no mouseleave seen on the game's HUD";
+    };
+
+    /** The drag being watched is over: `how` is "up" (let go over the game's HUD), "passed" (let go elsewhere, the release passed on to the game), "unheard" (let go elsewhere, the drag still on) or "ended" (the game ended it). */
+    const endGameDrag = function (how, node) {
+        const drag = gameDrag.open;
+
+        if (!drag) { return; }
+
+        gameDrag.open = null;
+
+        const onApp = appRootOf(node) !== null;
+        let text;
+
+        if (how === "up") {
+            gameDrag.letGo += 1;
+            text = "let go over the game's HUD, on " + nodeSaid(node);
+        } else if (how === "passed") {
+            gameDrag.passedOn += 1;
+            text = "let go on " + whereSaid(node) + ", and the drag ended with that release: it was passed on to the game's HUD (the loader does that)";
+        } else if (how === "unheard") {
+            gameDrag.unheard += 1;
+            text = "let go on " + whereSaid(node) + " with the drag still on: the game's HUD is not sent this release";
+        } else if (onApp) {
+            gameDrag.ontoApp += 1;
+            text = "ended by the game with the button still held, as the pointer went onto " + whereSaid(node) + leaveSaid(drag);
+        } else {
+            gameDrag.elsewhere += 1;
+            text = "ended by the game with the button still held, the pointer on " + whereSaid(node) + leaveSaid(drag);
+        }
+
+        if (drag.over.length) { gameDrag.overApp += 1; }
+
+        const line = drag.widget + " (" + drag.stack + "): " + text + (drag.over.length ? "; before that the pointer was on " + drag.over.join(", ") + " with the drag going on" : "")
+            + "; " + drag.moves + " move(s), e.buttons on them: " + (drag.buttons.length ? drag.buttons.join(", ") : "none seen")
+            + "; on moves with no drag on: " + (gameDrag.idleButtons.length ? gameDrag.idleButtons.join(", ") : "none seen");
+
+        gameDrag.said.push(line);
+
+        if (gameDrag.said.length > DRAG_KEEP) { gameDrag.said.shift(); }
+
+        log(DRAG_TAG + line);
+    };
+
+    /** The game's HUD has a widget it is dragging, and it is the one this watch began with. */
+    const gameDragOn = function () {
+        return Boolean(gameDrag.open && gameDrag.hud && gameDrag.hud.targettedwidget === gameDrag.open.node);
+    };
+
+    const onGameHudLeave = function (e) {
+        const drag = gameDrag.open;
+
+        if (!drag) { return; }
+
+        drag.left = true;
+        drag.leftSaid = "relatedTarget " + (e.relatedTarget ? nodeSaid(e.relatedTarget) : String(e.relatedTarget)) + ", at " + e.clientX + "," + e.clientY + " of " + window.innerWidth + "x" + window.innerHeight;
+        drag.leftTo = e.relatedTarget || (typeof document.elementFromPoint === "function" ? document.elementFromPoint(e.clientX, e.clientY) : null);
+
+        // the game's own handler may run before this one or after it: when it has, the drag is over now
+        if (!gameDragOn()) { endGameDrag("ended", drag.leftTo); }
+    };
+
+    /** After the game's own press handler (this one is on the window, not capturing): has it begun a drag? */
+    const onGameDragDown = function () {
+        const hud = document.getElementById(GAME_HUD_ID);
+
+        if (!hud || !hud.targettedwidget || !gameDrag.bag) { return; }
+
+        if (gameDrag.open) { endGameDrag("ended", gameDrag.open.leftTo); }
+
+        if (gameDrag.hud !== hud) {
+            gameDrag.hud = hud;
+            gameDrag.bag.on(hud, "mouseleave", onGameHudLeave);
+        }
+
+        const node = hud.targettedwidget;
+
+        gameDrag.drags += 1;
+        gameDrag.open = { node: node, widget: nodeSaid(node), stack: stackSaid(node), over: [], left: false, leftTo: null, leftSaid: "", moves: 0, buttons: [] };
+    };
+
+    const onGameDragMove = function (e) {
+        const drag = gameDrag.open;
+
+        // with no drag on: what a move says when no button is held, which is how the loader tells a button let go off the screen
+        if (!drag) {
+            const idle = typeof e.buttons === "number" ? String(e.buttons) : NO_BUTTON_TEXT;
+
+            if (gameDrag.idleButtons.indexOf(idle) < 0) { gameDrag.idleButtons.push(idle); }
+
+            return;
+        }
+
+        // what a move says of the held button: a fix that carries the drag on over an app has to tell a button let go outside the window
+        const buttons = typeof e.buttons === "number" ? String(e.buttons) : NO_BUTTON_TEXT;
+
+        drag.moves += 1;
+
+        if (drag.buttons.indexOf(buttons) < 0) { drag.buttons.push(buttons); }
+
+        if (!gameDragOn()) { endGameDrag("ended", drag.leftTo || e.target); return; }
+
+        const root = appRootOf(e.target);
+        const name = root ? root.getAttribute("data-app") : "";
+
+        if (name && drag.over.indexOf(name) < 0) { drag.over.push(name); }
+    };
+
+    const onGameDragUp = function (e) {
+        const drag = gameDrag.open;
+
+        if (!drag) { return; }
+
+        // over already, and no leave ended it (that is said as it happens): the release itself did, handed to the game before this listener heard it
+        if (!gameDragOn()) { endGameDrag(gameDrag.hud.contains(e.target) ? "ended" : "passed", e.target); return; }
+
+        endGameDrag(gameDrag.hud.contains(e.target) ? "up" : "unheard", e.target);
+    };
+
+    const watchGameDrag = function (bag) {
+        gameDrag.bag = bag;
+        bag.on(window, "mousedown", onGameDragDown);
+        bag.on(window, "mousemove", onGameDragMove, true);
+        bag.on(window, "mouseup", onGameDragUp, true);
+    };
+
+    const gameDragCheck = function () {
+        if (!document.getElementById(GAME_HUD_ID)) { return { status: WARN, detail: "no HUD of the game's on this page" }; }
+
+        if (!gameDrag.drags) { return { status: WARN, detail: "no drag of a game widget seen yet: drag some of the game's widgets across apps, then Re-run" }; }
+
+        return {
+            status: gameDrag.ontoApp ? NO : (gameDrag.elsewhere || gameDrag.unheard ? PARTIAL : YES),
+            detail: gameDrag.drags + " drag(s) of the game's widgets seen: " + gameDrag.letGo + " let go over the game's HUD, " + gameDrag.ontoApp + " ended by the game as the pointer went onto an app, "
+                + gameDrag.elsewhere + " ended by the game elsewhere, " + gameDrag.passedOn + " let go off the game's HUD with the release passed on to it, " + gameDrag.unheard + " let go off the game's HUD with the drag still on" + (gameDrag.open ? ", 1 going on" : "")
+                + "; the pointer was on an app with the drag going on in " + gameDrag.overApp + " of them. The last: " + (gameDrag.said.length ? gameDrag.said.join(" | ") : "none over yet")
+        };
+    };
+
     const viewportCheck = function () {
         return { status: YES, detail: window.innerWidth + "x" + window.innerHeight + " css px (window.innerWidth/innerHeight)" };
     };
@@ -3842,7 +4047,8 @@ const CapabilitiesProbe = (function () {
             f("pointer leaving the document", leaveCheck),
             f("mouse buttons field", buttonsCheck),
             f("right button", rightButtonCheck),
-            f("inline pointer-events: none", pointerEventsCheck)
+            f("inline pointer-events: none", pointerEventsCheck),
+            f("a game widget dragged across an app", gameDragCheck)
         ] },
         { cat: "Telemetry models (live)", checks: [
             f("ModelCurrentCar", inspectModel("ModelCurrentCar")),
@@ -5531,6 +5737,8 @@ const CapabilitiesProbe = (function () {
         state.bag = ACEUIAppLoader.dom.listeners();
         resetPointer();
         watchPointer(state.bag);
+        resetGameDrag();
+        watchGameDrag(state.bag);
         watchActions(state);
         watchSilence(state.bag);
         // what this HUD started with for the widget FLIP_KEY switches, once its widgets are there
@@ -5634,6 +5842,7 @@ const CapabilitiesProbe = (function () {
         rowProbe: rowProbe,
         pushProbe: pushProbe,
         pushState: pushState,
+        gameDrag: gameDrag,
         lateStyle: lateStyle,
         loadTest3: loadTest3,
         loadTest2: loadTest2,

@@ -347,6 +347,127 @@
         ok(P.leftUpsAsOther > 0, "a count"); eq(P.held.length, 1, "a press held");
     });
 
+    /* What ends a drag of one of the game's widgets. The stand-in does what the game's bundle does
+       (KsHTMLHudElement.onMouseDown, onMouseUp): the press marks the widget on the HUD element and puts
+       the release and the leave there, and both end the drag. The app's root stands beside the HUD. */
+    t("a game widget dragged across an app: each drag is counted by how it ended, and logged with what the pointer was on", function () {
+        const G = CapabilitiesProbe.gameDrag;
+        const NAME = "a game widget dragged across an app";
+        const check = function (name) { return CapabilitiesProbe.CHECKS[rowIndex(name)].run(); };
+        const hud = document.createElement("ks-hud");
+        const widget = document.createElement("ks-hudtest");
+        const inner = document.createElement("div");
+        const app = document.createElement("div");
+        const part = document.createElement("span");
+        const fire = function (node, type, init) { node.dispatchEvent(new MouseEvent(type, Object.assign({ bubbles: type !== "mouseleave" }, init || {}))); };
+        const logged = function (text) { return window.__log.filter(function (l) { return l.indexOf("[game drag] ") >= 0 && l.indexOf(text) >= 0; }).length; };
+        let leaveEnds = true;
+        let carried = false;
+        let gamesLeave = null;
+        // the loader of this page carries such a drag on over an app (panel.js): for what the game does by itself, its
+        // leave handler is put back as the game set it, which the loader leaves alone
+        const press = function () {
+            fire(widget, "mousedown");
+
+            if (!carried) { hud.onmouseleave = gamesLeave; }
+        };
+
+        eq(check(NAME).status, "warn"); eq(check(NAME).detail, "no HUD of the game's on this page");
+        hud.id = "mainHUD";
+        widget.id = "speedo";
+        widget.appendChild(inner);
+        hud.appendChild(widget);
+        app.setAttribute("data-app", "neighbour");
+        app.style.cssText = "position: absolute; z-index: 3;";
+        app.appendChild(part);
+        document.body.appendChild(hud);
+        document.body.appendChild(app);
+        widget.onmousedown = function (e) {
+            if (e.target !== widget) { return; }
+
+            hud.targettedwidget = widget;
+            hud.onmouseup = function () { hud.targettedwidget = null; };
+            gamesLeave = function () { if (leaveEnds) { hud.targettedwidget = null; } };
+            hud.onmouseleave = gamesLeave;
+        };
+
+        try {
+            eq(check(NAME).status, "warn"); ok(check(NAME).detail.indexOf("no drag of a game widget seen yet") === 0, check(NAME).detail);
+            // a press on a part inside the widget is not a drag for the game, nor here
+            fire(inner, "mousedown");
+            eq(G.drags, 0); eq(G.open, null);
+
+            // let go over the HUD
+            press();
+            eq(G.drags, 1); ok(G.open && G.open.node === widget, "the drag is being watched");
+            ok(check(NAME).detail.indexOf(", 1 going on;") > 0, check(NAME).detail);
+            fire(widget, "mousemove");
+            fire(widget, "mouseup");
+            eq(G.letGo, 1); eq(G.open, null); eq(hud.targettedwidget, null, "the game heard the release");
+            eq(check(NAME).status, "yes", check(NAME).detail);
+            eq(logged("<ks-hudtest#speedo> (position static, z-index auto): let go over the game's HUD, on <ks-hudtest#speedo>; 1 move(s), e.buttons on them: 0; on moves with no drag on: 0"), 1);
+
+            // the pointer goes onto an app: the game ends the drag on the leave
+            press();
+            fire(hud, "mouseleave", { relatedTarget: part, clientX: 12, clientY: 34 });
+            eq(G.ontoApp, 1); eq(G.open, null);
+            fire(part, "mousemove"); fire(part, "mouseup");
+            eq(G.ontoApp, 1, "counted once"); eq(G.unheard, 0); eq(G.letGo, 1);
+            eq(logged("ended by the game with the button still held, as the pointer went onto the app neighbour (<span>; its root: position absolute, z-index 3); the game's HUD was sent a mouseleave (relatedTarget <span>, at 12,34 of " + window.innerWidth + "x" + window.innerHeight + ")"), 1);
+            eq(check(NAME).status, "no");
+            ok(check(NAME).detail.indexOf("2 drag(s) of the game's widgets seen: 1 let go over the game's HUD, 1 ended by the game as the pointer went onto an app, 0 ended by the game elsewhere, 0 let go off the game's HUD with the release passed on to it, 0 let go off the game's HUD with the drag still on; the pointer was on an app with the drag going on in 0 of them. The last: ") === 0, check(NAME).detail);
+
+            // ended with no leave seen: found at the next move, said so
+            press();
+            hud.targettedwidget = null;
+            fire(part, "mousemove");
+            eq(G.ontoApp, 2);
+            eq(logged("as the pointer went onto the app neighbour (<span>; its root: position absolute, z-index 3); no mouseleave seen on the game's HUD"), 1);
+
+            // ended elsewhere
+            press();
+            hud.targettedwidget = null;
+            fire(document.body, "mousemove");
+            eq(G.elsewhere, 1); eq(G.ontoApp, 2);
+            eq(logged("ended by the game with the button still held, the pointer on <body>; no mouseleave seen"), 1);
+
+            // a game that did not end the drag on the leave: the pointer on the app with the drag on, and a release it is not sent
+            leaveEnds = false;
+            press();
+            fire(hud, "mouseleave", { relatedTarget: part });
+            ok(G.open && G.open.left === true, "still watched after the leave");
+            fire(part, "mousemove", { buttons: 1 }); fire(part, "mousemove", { buttons: 1 }); fire(part, "mousemove", { buttons: 0 });
+            eq(G.open.over.join(), "neighbour");
+            fire(part, "mouseup");
+            eq(G.unheard, 1); eq(G.overApp, 1); eq(G.open, null);
+            eq(logged("let go on the app neighbour (<span>; its root: position absolute, z-index 3) with the drag still on: the game's HUD is not sent this release; before that the pointer was on neighbour with the drag going on; 3 move(s), e.buttons on them: 1, 0; on moves with no drag on: 0"), 1);
+            eq(G.drags, 5); eq(G.said.length, 5);
+
+            // with the loader carrying the drag on: the leave ends nothing, the pointer is on the app with the drag on, and the release there ends it
+            leaveEnds = true;
+            carried = true;
+            press();
+            fire(hud, "mouseleave", { relatedTarget: part, clientX: 12, clientY: 34 });
+            ok(G.open && hud.targettedwidget === widget, "the loader held the leave back");
+            fire(part, "mousemove", { buttons: 1 });
+            fire(part, "mouseup");
+            eq(G.passedOn, 1); eq(G.ontoApp, 2, "not counted as ended by the game"); eq(G.unheard, 1); eq(G.open, null); eq(hud.targettedwidget, null);
+            eq(logged("let go on the app neighbour (<span>; its root: position absolute, z-index 3), and the drag ended with that release: it was passed on to the game's HUD (the loader does that); before that the pointer was on neighbour with the drag going on; 1 move(s), e.buttons on them: 1; on moves with no drag on: 0"), 1);
+            carried = false;
+            G.drags -= 1; G.said.pop();
+
+            hud.targettedwidget = null;
+            for (let i = 0; i < 6; i += 1) { press(); }
+            eq(G.drags, 11); eq(G.said.length, 8, "the last eight"); ok(G.open !== null);
+            fire(widget, "mouseup");
+            eq(G.letGo, 2);
+        } finally {
+            document.body.removeChild(hud);
+            document.body.removeChild(app);
+            G.open = null;
+        }
+    });
+
     t("pointer & screen: dragend drops the held left; a blur keeps a held right; a side button held makes a left release no misreport; the last release's e.buttons is shown; a late right click is left for the reset", function () {
         const P = CapabilitiesProbe.pointer;
         const dn = function (b) { window.dispatchEvent(new MouseEvent("mousedown", { button: b, bubbles: true })); };

@@ -645,6 +645,170 @@ ACEUIAppLoader.panel = (function () {
         }
     };
 
+    /**
+     * A game widget's drag, carried on over the loader's surfaces (2026-12-30). The game's own
+     * widgets are dragged through three handlers its press puts on its HUD element (#mainHUD):
+     * the move, the release, and a leave that ends the drag. An app's root stands beside that
+     * element, not inside it, and is drawn over the game's widgets, so the moment the pointer
+     * touched an app the game ended the drag, the button still held (seen in game: seven of
+     * seven, each on the leave). So, only while such a drag is on:
+     *
+     * - a leave that went onto an app's root, a panel or a window of the loader's is not passed
+     *   to the game's handler; any other leave is, as before (off the screen, onto anything else);
+     * - from then on a move or a release over such a surface is handed to the game's own
+     *   handlers, which the engine does not send it to; one over the game's HUD is the game's,
+     *   untouched; a move onto anything else ends the drag the way the game's leave would have;
+     * - a move that reports no button held ends it too: the button was let go where the page is
+     *   sent no release (off the screen, reached across an app at its edge); so does the window
+     *   losing focus.
+     *
+     * A drag that never touches such a surface is left exactly as the game runs it: nothing
+     * here acts before the first leave is held back. The game's leave handler is put back when
+     * the drag is over, unless the game has replaced it by then (it sets it anew at each press).
+     */
+    const GAME_HUD_ID = "mainHUD";
+    const APP_ROOT_ATTR = "data-app";
+    const WINDOW_ROOT_ATTR = "data-ace-window";
+    const gameDragState = { carry: null, carried: 0, healed: 0, said: false };
+
+    /** `node` is part of an app's root, a loader window, or a root the click rule knows (a panel, the drawer). */
+    const loaderSurface = function (node) {
+        if (!node || node.nodeType !== 1) { return false; }
+
+        return Boolean(ACEUIAppLoader.closestWithAttribute(node, APP_ROOT_ATTR)) || Boolean(ACEUIAppLoader.closestWithAttribute(node, WINDOW_ROOT_ATTR))
+            || roots.some(function (root) { return inside(root, node); });
+    };
+
+    /**
+     * A leave of the game's HUD went onto one of those surfaces, by the event's own word (the game's
+     * engine names it). One that names nothing is the pointer leaving the screen, and one that cannot
+     * be read is not held back either: the game's handler gets both.
+     */
+    const wentOntoSurface = function (e) {
+        try {
+            return Boolean(e) && loaderSurface(e.relatedTarget);
+        } catch (error) {
+            return false;
+        }
+    };
+
+    const gameDragLive = function () {
+        const carry = gameDragState.carry;
+
+        // the HUD element the drag began on is still the page's: a HUD put anew mid-drag is another, with no drag on
+        return carry !== null && carry.hud.targettedwidget === carry.widget && document.getElementById(GAME_HUD_ID) === carry.hud;
+    };
+
+    /** Stop carrying: the game's leave handler back where it was, unless the game has put another there. */
+    const dropGameDrag = function () {
+        const carry = gameDragState.carry;
+
+        gameDragState.carry = null;
+
+        if (carry && carry.hud.onmouseleave === carry.ours) { carry.hud.onmouseleave = carry.theirs; }
+    };
+
+    /** End the drag the way the game does when the pointer leaves its HUD: through its own leave handler. */
+    const endGameDrag = function (e) {
+        const carry = gameDragState.carry;
+
+        dropGameDrag();
+
+        if (carry) { ACEUIAppLoader.safely("[panel] game widget drag, the game's own end", function () { carry.theirs.call(carry.hud, e); }); }
+    };
+
+    // not capturing: after the game's own press handler, which is what begins its drag
+    window.addEventListener("mousedown", function () {
+        const hud = document.getElementById(GAME_HUD_ID);
+        const now = gameDragState.carry;
+
+        // a second button pressed during a drag being carried: the same drag, still wrapped
+        if (now && now.hud === hud && gameDragLive() && hud.onmouseleave === now.ours) { return; }
+
+        dropGameDrag();
+
+        if (!hud || !hud.targettedwidget || typeof hud.onmouseleave !== "function") { return; }
+
+        const carry = { hud: hud, widget: hud.targettedwidget, theirs: hud.onmouseleave, ours: null, kept: false };
+
+        carry.ours = function (e) {
+            if (gameDragState.carry === carry && gameDragLive() && wentOntoSurface(e)) {
+                if (!carry.kept) { gameDragState.carried += 1; }
+
+                carry.kept = true;
+
+                if (!gameDragState.said) {
+                    gameDragState.said = true;
+                    ACEUIAppLoader.log("[panel] a game widget's drag is carried on over apps (the game by itself ends it where the pointer touches one)");
+                }
+
+                return undefined;
+            }
+
+            if (gameDragState.carry === carry) { dropGameDrag(); }
+
+            return carry.theirs.call(hud, e);
+        };
+        hud.onmouseleave = carry.ours;
+        gameDragState.carry = carry;
+    });
+    // capturing: an app that keeps its own moves or releases to itself cannot stop the drag crossing it
+    window.addEventListener("mousemove", function (e) {
+        const carry = gameDragState.carry;
+
+        if (!carry) { return; }
+
+        if (!gameDragLive()) { dropGameDrag(); return; }
+
+        // a drag that has not left the game's HUD for one of these surfaces is the game's alone
+        if (!carry.kept) { return; }
+
+        if (typeof e.buttons === "number" && e.buttons === 0) {
+            gameDragState.healed += 1;
+            endGameDrag(e);
+
+            return;
+        }
+
+        if (inside(carry.hud, e.target)) { return; }
+
+        if (!loaderSurface(e.target)) { endGameDrag(e); return; }
+
+        if (typeof carry.hud.onmousemove === "function") {
+            ACEUIAppLoader.safely("[panel] game widget drag, a move passed on", function () { carry.hud.onmousemove.call(carry.hud, e); });
+        }
+    }, true);
+    window.addEventListener("mouseup", function (e) {
+        const carry = gameDragState.carry;
+
+        if (!carry) { return; }
+
+        const live = gameDragLive();
+        const up = carry.hud.onmouseup;
+
+        dropGameDrag();
+
+        // over the game's HUD the release is the game's own; elsewhere the engine does not send it there
+        if (!live || !carry.kept || inside(carry.hud, e.target)) { return; }
+
+        ACEUIAppLoader.safely("[panel] game widget drag, the release passed on", function () {
+            if (typeof up === "function") { up.call(carry.hud, e); } else { carry.theirs.call(carry.hud, e); }
+        });
+    }, true);
+
+    // the page loses the pointer (another window, another screen) with the drag over one of these surfaces: no release
+    // will come, so the drag ends here, as the game's leave would have ended it
+    window.addEventListener("blur", function () {
+        const carry = gameDragState.carry;
+
+        if (carry && carry.kept && gameDragLive()) { endGameDrag(undefined); }
+    });
+
+    /** For tests and for looking in game: `{ live, carried, healed }`, drags carried over a surface so far and those ended for want of a held button. */
+    const gameDrag = function () {
+        return { live: gameDragState.carry !== null, carried: gameDragState.carried, healed: gameDragState.healed };
+    };
+
     const attach = function (root, options) {
         const panel = {
             root: root,
@@ -747,6 +911,7 @@ ACEUIAppLoader.panel = (function () {
         /** The left button is held somewhere on the page (read only; the listeners above keep it). */
         leftHeld: function () { return pointer.leftHeld; },
         guardClicks: guardClicks,
+        gameDrag: gameDrag,
         isPosition: isPosition,
         moveTo: moveTo,
         currentPosition: currentPosition,

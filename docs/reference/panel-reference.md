@@ -18,6 +18,7 @@ Most apps do not call it directly: `me.panel(root, onFrame)` does it for you.
 | `attached()` | every panel attached now: `[{ root, hudId, owner, window }]` |
 | `leftHeld()` | whether the left button is held anywhere on the page |
 | `guardClicks(root)` | gives another element the rule that a right-click never also presses a control |
+| `gameDrag()` | `{ live, carried, healed }`: the game's own widget drags carried on across apps; from loader 0.32.0 (not released yet) |
 
 | Value | What it is |
 | --- | --- |

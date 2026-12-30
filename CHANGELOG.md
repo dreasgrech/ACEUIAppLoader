@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Game widgets
+
+- One of the game's own widgets can be dragged across an app: the game used to drop it the moment the pointer touched one.
+
+### Capabilities Probe
+
+- New row "a game widget dragged across an app": each drag of one of the game's widgets is logged with how it ended and what the pointer was on.
+
 ## 0.31.0 — 2026-12-29
 
 ### App drawer
