@@ -9,6 +9,7 @@
 ### Capabilities Probe
 
 - New row "a game widget dragged across an app": each drag of one of the game's widgets is logged with how it ended and what the pointer was on.
+- While a button is held, what the page is sent at the screen's edge is logged: a release, a leave, lost focus, moves after a silence.
 
 ## 0.31.0 — 2026-12-29
 

@@ -635,6 +635,86 @@ const CapabilitiesProbe = (function () {
         };
     };
 
+    // ---- a button held while the pointer is pushed past the screen's edge ----------------
+
+    /**
+     * What the page is sent while a button is held and the pointer is pushed past the edge of the
+     * screen (2026-12-30). A player saw every drag stop there, the game's widgets and the loader's
+     * panels alike. Which event ends it only the game can say: a release that was never made, a
+     * leave, a lost focus, or moves that stop and come back somewhere else. So, while a button is
+     * held, each of those is logged as it comes, with the pointer's place and what it says of the
+     * buttons; a move is logged when it follows a silence, jumps, or says no button is held. At
+     * most EDGE_LINES lines a page: this is for one look, not for every session.
+     */
+    const EDGE_TAG = "[held] ";
+    const EDGE_LINES = 60;
+    const EDGE_GAP_MS = 250;
+    const edge = { down: 0, lines: 0, lastAt: 0, lastX: -1, lastY: -1, moves: 0 };
+
+    const resetEdge = function () {
+        edge.down = 0;
+        edge.lines = 0;
+        edge.lastAt = 0;
+        edge.lastX = -1;
+        edge.lastY = -1;
+        edge.moves = 0;
+    };
+
+    const edgeSay = function (what, e) {
+        if (edge.lines >= EDGE_LINES) { return; }
+
+        edge.lines += 1;
+
+        const at = e && typeof e.clientX === "number" ? " at " + e.clientX + "," + e.clientY + " of " + window.innerWidth + "x" + window.innerHeight : "";
+        const buttons = e && typeof e.buttons === "number" ? ", e.buttons " + e.buttons : "";
+        const button = e && typeof e.button === "number" && (e.type === "mouseup" || e.type === "mousedown") ? ", e.button " + e.button : "";
+        const on = e && e.target && e.target.nodeType === 1 ? ", on " + whereSaid(e.target) : "";
+
+        log(EDGE_TAG + what + at + button + buttons + on + "; " + edge.moves + " move(s) since the press" + (edge.lines === EDGE_LINES ? " (the last line of these on this page)" : ""));
+    };
+
+    const watchEdge = function (bag) {
+        bag.on(window, "mousedown", function (e) {
+            edge.down += 1;
+            edge.moves = 0;
+            edge.lastAt = Date.now();
+            edge.lastX = e.clientX;
+            edge.lastY = e.clientY;
+        }, true);
+        bag.on(window, "mouseup", function (e) {
+            if (edge.down > 0) { edgeSay("a release", e); }
+
+            edge.down = Math.max(0, edge.down - 1);
+        }, true);
+        bag.on(window, "mousemove", function (e) {
+            if (edge.down === 0) { return; }
+
+            const now = Date.now();
+            const gap = now - edge.lastAt;
+            const far = edge.lastX >= 0 && Math.max(Math.abs(e.clientX - edge.lastX), Math.abs(e.clientY - edge.lastY)) > window.innerWidth * JUMP_FRACTION;
+
+            edge.moves += 1;
+
+            if (typeof e.buttons === "number" && e.buttons === 0) {
+                edgeSay("a move that says no button is held (the press is taken as let go)", e);
+                edge.down = 0;
+            } else if (far) {
+                edgeSay("a move that jumps from " + edge.lastX + "," + edge.lastY, e);
+            } else if (gap >= EDGE_GAP_MS) {
+                edgeSay("a move after " + gap + " ms of none, the one before at " + edge.lastX + "," + edge.lastY, e);
+            }
+
+            edge.lastAt = now;
+            edge.lastX = e.clientX;
+            edge.lastY = e.clientY;
+        }, true);
+        bag.on(document, "mouseleave", function (e) { if (edge.down > 0) { edgeSay("a mouseleave on the document", e); } });
+        bag.on(document, "mouseout", function (e) { if (edge.down > 0 && (e.relatedTarget === null || e.relatedTarget === undefined)) { edgeSay("a mouseout that names nothing", e); } });
+        bag.on(window, "blur", function () { if (edge.down > 0) { edgeSay("the window lost focus", null); } });
+        bag.on(window, "focus", function () { if (edge.down > 0) { edgeSay("the window got focus", null); } });
+        bag.on(window, "dragend", function (e) { if (edge.down > 0) { edgeSay("a dragend", e); } }, true);
+    };
+
     const viewportCheck = function () {
         return { status: YES, detail: window.innerWidth + "x" + window.innerHeight + " css px (window.innerWidth/innerHeight)" };
     };
@@ -5739,6 +5819,8 @@ const CapabilitiesProbe = (function () {
         watchPointer(state.bag);
         resetGameDrag();
         watchGameDrag(state.bag);
+        resetEdge();
+        watchEdge(state.bag);
         watchActions(state);
         watchSilence(state.bag);
         // what this HUD started with for the widget FLIP_KEY switches, once its widgets are there
@@ -5843,6 +5925,7 @@ const CapabilitiesProbe = (function () {
         pushProbe: pushProbe,
         pushState: pushState,
         gameDrag: gameDrag,
+        edge: edge,
         lateStyle: lateStyle,
         loadTest3: loadTest3,
         loadTest2: loadTest2,

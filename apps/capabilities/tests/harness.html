@@ -468,6 +468,73 @@
         }
     });
 
+    t("a button held at the screen's edge: a release, a leave, a lost focus and the moves that follow a silence, jump or say no button is held are logged, and nothing is with no button held", function () {
+        const E = CapabilitiesProbe.edge;
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[held] ") >= 0; }); };
+        const last = function () { const all = lines(); return all[all.length - 1].slice(all[all.length - 1].indexOf("[held] ")); };
+        const fire = function (type, init, node) { (node || window).dispatchEvent(new MouseEvent(type, Object.assign({ bubbles: true }, init || {}))); };
+        const size = " of " + window.innerWidth + "x" + window.innerHeight;
+        const start = lines().length;
+        const realNow = Date.now;
+        let now = 1000;
+
+        Date.now = function () { return now; };
+
+        try {
+            E.down = 0; E.lines = 0;
+            // nothing held: nothing said
+            fire("mousemove", { clientX: 5, clientY: 5 }); fire("mouseup", { clientX: 5, clientY: 5 });
+            window.dispatchEvent(new Event("blur"));
+            document.dispatchEvent(new MouseEvent("mouseleave", {}));
+            eq(lines().length, start);
+
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            now += 16; fire("mousemove", { clientX: 12, clientY: 20, buttons: 1 });
+            eq(lines().length, start, "an ordinary move is not said");
+            now += 400; fire("mousemove", { clientX: 14, clientY: 20, buttons: 1 });
+            eq(last(), "[held] a move after 400 ms of none, the one before at 12,20 at 14,20" + size + ", e.buttons 1; 2 move(s) since the press");
+            now += 16; fire("mousemove", { clientX: 14 + Math.ceil(window.innerWidth * 0.3), clientY: 20, buttons: 1 });
+            ok(last().indexOf("[held] a move that jumps from 14,20 at ") === 0, last());
+            document.dispatchEvent(new MouseEvent("mouseleave", { clientX: -1, clientY: 20, buttons: 1 }));
+            eq(last(), "[held] a mouseleave on the document at -1,20" + size + ", e.buttons 1; 3 move(s) since the press");
+            document.dispatchEvent(new MouseEvent("mouseout", { relatedTarget: null, bubbles: true, buttons: 1 }));
+            ok(last().indexOf("[held] a mouseout that names nothing") === 0, last());
+            document.dispatchEvent(new MouseEvent("mouseout", { relatedTarget: document.body, bubbles: true }));
+            ok(last().indexOf("[held] a mouseout that names nothing") === 0, "one that names something is not said");
+            window.dispatchEvent(new Event("blur"));
+            eq(last(), "[held] the window lost focus; 3 move(s) since the press");
+            window.dispatchEvent(new Event("focus"));
+            eq(last(), "[held] the window got focus; 3 move(s) since the press");
+            fire("mouseup", { clientX: 3, clientY: 4, button: 0, buttons: 0 }, document.body);
+            eq(last(), "[held] a release at 3,4" + size + ", e.button 0, e.buttons 0, on <body>; 3 move(s) since the press");
+            eq(E.down, 0);
+
+            const count = lines().length;
+
+            fire("mousemove", { clientX: 5, clientY: 5 });
+            eq(lines().length, count, "let go: nothing more");
+            // a move that says no button is held ends the watch of that press
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            now += 16; fire("mousemove", { clientX: 11, clientY: 20, buttons: 0 });
+            ok(last().indexOf("[held] a move that says no button is held (the press is taken as let go) at 11,20") === 0, last());
+            eq(E.down, 0);
+            // no more than the cap on a page
+            E.lines = 59;
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            window.dispatchEvent(new Event("blur"));
+            ok(last().indexOf("(the last line of these on this page)") > 0, last());
+
+            const capped = lines().length;
+
+            window.dispatchEvent(new Event("blur"));
+            fire("mouseup", {});
+            eq(lines().length, capped);
+        } finally {
+            Date.now = realNow;
+            E.down = 0; E.lines = 0;
+        }
+    });
+
     t("pointer & screen: dragend drops the held left; a blur keeps a held right; a side button held makes a left release no misreport; the last release's e.buttons is shown; a late right click is left for the reset", function () {
         const P = CapabilitiesProbe.pointer;
         const dn = function (b) { window.dispatchEvent(new MouseEvent("mousedown", { button: b, bubbles: true })); };

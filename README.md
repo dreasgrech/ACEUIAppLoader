@@ -206,7 +206,7 @@ me.mount(attach, detach);                              // the drawer starts and 
 me.toggle(function () { return options.toggleKey; });  // a hotkey that respects typing
 ```
 
-Start with **[Your first app](docs/getting-started/your-first-app.md)**. If you already have a mod that replaces the HUD page or `cohtml.js`, **[Making an existing mod work with the loader](docs/existing-mods/making-an-existing-mod-work-with-the-loader.md)** is how to make it work beside the loader.
+Start with **[Your first app](https://github.com/dreasgrech/ACEUIAppLoader/wiki/Your-first-app)**. If you already have a mod that replaces the HUD page or `cohtml.js`, **[Making an existing mod work with the loader](https://github.com/dreasgrech/ACEUIAppLoader/wiki/Making-an-existing-mod-work-with-the-loader)** is how to make it work beside the loader.
 
 ## Thank You
 

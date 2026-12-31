@@ -1091,12 +1091,18 @@ class ReadmeTests(unittest.TestCase):
         self.assertEqual(missing, [], "these committed pictures are referenced and not there")
 
     def test_every_page_it_links_to_is_actually_there(self):
-        pages = [r for r in re.findall(r"\]\((docs/[^)#]+)\)", self.readme)
-                 if r not in self.referenced_images()]
-        self.assertTrue(pages)
-        for rel in sorted(set(pages)):
-            with self.subTest(page=rel):
-                self.assertTrue(os.path.exists(os.path.join(ROOT, *rel.split("/"))), rel)
+        """The README sends its readers to the wiki, which is written from docs/: every wiki page it
+        names is one the publisher writes, and it links to no page in docs/ itself (pictures aside)."""
+        import publish_wiki
+
+        known = {publish_wiki.page_name(title) for _, title in publish_wiki.PAGES}
+        wiki = re.findall(r"\]\(https://github\.com/dreasgrech/ACEUIAppLoader/wiki/([^)#]+)(?:#[^)]*)?\)", self.readme)
+        self.assertTrue(wiki)
+        for name in sorted(set(wiki)):
+            with self.subTest(page=name):
+                self.assertIn(name, known)
+        local = [r for r in re.findall(r"\]\((docs/[^)#]+)\)", self.readme) if r not in self.referenced_images()]
+        self.assertEqual(local, [], "the README links to the wiki, not to the pages in docs/")
 
     def test_it_says_which_game_version_the_release_is_for(self):
         """Every release is built for one game version, and the commonest question after a
