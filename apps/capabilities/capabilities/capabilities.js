@@ -445,7 +445,7 @@ const CapabilitiesProbe = (function () {
     const GAME_HUD_ID = "mainHUD";
     const DRAG_TAG = "[game drag] ";
     const DRAG_KEEP = 8;
-    const gameDrag = { bag: null, hud: null, open: null, drags: 0, letGo: 0, ontoApp: 0, elsewhere: 0, unheard: 0, passedOn: 0, overApp: 0, said: [], idleButtons: [] };
+    const gameDrag = { bag: null, hud: null, open: null, drags: 0, letGo: 0, ontoApp: 0, elsewhere: 0, unheard: 0, passedOn: 0, atEdge: 0, overApp: 0, said: [], idleButtons: [] };
 
     const resetGameDrag = function () {
         gameDrag.bag = null;
@@ -457,6 +457,7 @@ const CapabilitiesProbe = (function () {
         gameDrag.elsewhere = 0;
         gameDrag.unheard = 0;
         gameDrag.passedOn = 0;
+        gameDrag.atEdge = 0;
         gameDrag.overApp = 0;
         gameDrag.said = [];
         gameDrag.idleButtons = [];
@@ -519,6 +520,9 @@ const CapabilitiesProbe = (function () {
         } else if (how === "unheard") {
             gameDrag.unheard += 1;
             text = "let go on " + whereSaid(node) + " with the drag still on: the game's HUD is not sent this release";
+        } else if (how === "edge") {
+            gameDrag.atEdge += 1;
+            text = "over by the first move after a release at the screen's edge (" + drag.edgeUp + ")" + leaveSaid(drag);
         } else if (onApp) {
             gameDrag.ontoApp += 1;
             text = "ended by the game with the button still held, as the pointer went onto " + whereSaid(node) + leaveSaid(drag);
@@ -531,7 +535,9 @@ const CapabilitiesProbe = (function () {
 
         const line = drag.widget + " (" + drag.stack + "): " + text + (drag.over.length ? "; before that the pointer was on " + drag.over.join(", ") + " with the drag going on" : "")
             + "; " + drag.moves + " move(s), e.buttons on them: " + (drag.buttons.length ? drag.buttons.join(", ") : "none seen")
-            + "; on moves with no drag on: " + (gameDrag.idleButtons.length ? gameDrag.idleButtons.join(", ") : "none seen");
+            + "; on moves with no drag on: " + (gameDrag.idleButtons.length ? gameDrag.idleButtons.join(", ") : "none seen")
+            + (drag.edgeUps ? "; " + drag.edgeUps + " release(s) sent at the screen's edge with the drag on (the last " + drag.edgeUp + "), the drag still on at the next move after " + drag.pastEdge + " of them" : "")
+            + (drag.leavesOn ? "; " + drag.leavesOn + " leave(s) of the game's HUD with the drag still on at the next move (the last: " + drag.leftSaid + ")" : "");
 
         gameDrag.said.push(line);
 
@@ -555,7 +561,18 @@ const CapabilitiesProbe = (function () {
         drag.leftTo = e.relatedTarget || (typeof document.elementFromPoint === "function" ? document.elementFromPoint(e.clientX, e.clientY) : null);
 
         // the game's own handler may run before this one or after it: when it has, the drag is over now
-        if (!gameDragOn()) { endGameDrag("ended", drag.leftTo); }
+        if (!gameDragOn()) { endGameDrag("ended", drag.leftTo); return; }
+
+        // still on: the next move says whether it went on (the loader holds some leaves back) or the game ended it after this
+        drag.leftOn = true;
+    };
+
+    /**
+     * Where the game's engine sends a release with the button still held: client x 0 or y 0. The corner, 0,0, was seen
+     * too, but it is also what an event with no position says: it counts once a move of the drag has carried one.
+     */
+    const atZeroEdge = function (drag, e) {
+        return (e.clientX === 0 || e.clientY === 0) && (drag.placed || e.clientX !== 0 || e.clientY !== 0);
     };
 
     /** After the game's own press handler (this one is on the window, not capturing): has it begun a drag? */
@@ -574,7 +591,7 @@ const CapabilitiesProbe = (function () {
         const node = hud.targettedwidget;
 
         gameDrag.drags += 1;
-        gameDrag.open = { node: node, widget: nodeSaid(node), stack: stackSaid(node), over: [], left: false, leftTo: null, leftSaid: "", moves: 0, buttons: [] };
+        gameDrag.open = { node: node, widget: nodeSaid(node), stack: stackSaid(node), over: [], left: false, leftTo: null, leftSaid: "", moves: 0, buttons: [], placed: false, edgeUps: 0, edgeUp: "", afterEdge: false, pastEdge: 0, leftOn: false, leavesOn: 0 };
     };
 
     const onGameDragMove = function (e) {
@@ -594,9 +611,22 @@ const CapabilitiesProbe = (function () {
 
         drag.moves += 1;
 
+        if (e.clientX !== 0 || e.clientY !== 0) { drag.placed = true; }
+
         if (drag.buttons.indexOf(buttons) < 0) { drag.buttons.push(buttons); }
 
-        if (!gameDragOn()) { endGameDrag("ended", drag.leftTo || e.target); return; }
+        // the first move after a release at the screen's edge, or after a leave that ended nothing
+        const afterEdge = drag.afterEdge;
+        const leftOn = drag.leftOn;
+
+        drag.afterEdge = false;
+        drag.leftOn = false;
+
+        if (!gameDragOn()) { endGameDrag(afterEdge ? "edge" : "ended", drag.leftTo || e.target); return; }
+
+        if (afterEdge) { drag.pastEdge += 1; }
+
+        if (leftOn) { drag.leavesOn += 1; }
 
         const root = appRootOf(e.target);
         const name = root ? root.getAttribute("data-app") : "";
@@ -608,6 +638,15 @@ const CapabilitiesProbe = (function () {
         const drag = gameDrag.open;
 
         if (!drag) { return; }
+
+        // a left release at the screen's edge with the drag still on: the next move says whether the drag went on
+        if (gameDragOn() && e.button === 0 && atZeroEdge(drag, e)) {
+            drag.edgeUps += 1;
+            drag.edgeUp = "at " + e.clientX + "," + e.clientY + " on " + whereSaid(e.target);
+            drag.afterEdge = true;
+
+            return;
+        }
 
         // over already, and no leave ended it (that is said as it happens): the release itself did, handed to the game before this listener heard it
         if (!gameDragOn()) { endGameDrag(gameDrag.hud.contains(e.target) ? "ended" : "passed", e.target); return; }
@@ -630,7 +669,7 @@ const CapabilitiesProbe = (function () {
         return {
             status: gameDrag.ontoApp ? NO : (gameDrag.elsewhere || gameDrag.unheard ? PARTIAL : YES),
             detail: gameDrag.drags + " drag(s) of the game's widgets seen: " + gameDrag.letGo + " let go over the game's HUD, " + gameDrag.ontoApp + " ended by the game as the pointer went onto an app, "
-                + gameDrag.elsewhere + " ended by the game elsewhere, " + gameDrag.passedOn + " let go off the game's HUD with the release passed on to it, " + gameDrag.unheard + " let go off the game's HUD with the drag still on" + (gameDrag.open ? ", 1 going on" : "")
+                + gameDrag.elsewhere + " ended by the game elsewhere, " + gameDrag.passedOn + " let go off the game's HUD with the release passed on to it, " + gameDrag.unheard + " let go off the game's HUD with the drag still on" + (gameDrag.atEdge ? ", " + gameDrag.atEdge + " over after a release at the screen's edge" : "") + (gameDrag.open ? ", 1 going on" : "")
                 + "; the pointer was on an app with the drag going on in " + gameDrag.overApp + " of them. The last: " + (gameDrag.said.length ? gameDrag.said.join(" | ") : "none over yet")
         };
     };
@@ -649,7 +688,45 @@ const CapabilitiesProbe = (function () {
     const EDGE_TAG = "[held] ";
     const EDGE_LINES = 60;
     const EDGE_GAP_MS = 250;
-    const edge = { down: 0, lines: 0, lastAt: 0, lastX: -1, lastY: -1, moves: 0 };
+    /** After a release at the screen's edge, how long and how often what follows is said. */
+    const EDGE_AFTER_MS = 6000;
+    const EDGE_AFTER_LINES = 4;
+    const edge = { down: 0, lines: 0, lastAt: 0, lastX: -1, lastY: -1, moves: 0, after: null };
+
+    /** The pointer is on the first or last row or column of the screen. */
+    const atScreenEdge = function (e) {
+        return typeof e.clientX === "number" && (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth - 1 || e.clientY >= window.innerHeight - 1);
+    };
+
+    /**
+     * What follows a release at the screen's edge (seen in game 2026-12-31: at the left edge the page is
+     * sent a release, and the game's HUD a leave, with the button still held). Whether the moves after
+     * it still say the button is held, and whether the real release then comes as a second one, is what
+     * a fix has to know: said for the first move, for each move that says something else of the
+     * buttons, and for a release or a press that follows.
+     */
+    const edgeAfter = function (kind, e) {
+        const after = edge.after;
+
+        if (!after) { return; }
+
+        if (Date.now() - after.at > EDGE_AFTER_MS || after.said >= EDGE_AFTER_LINES) { edge.after = null; return; }
+
+        const buttons = typeof e.buttons === "number" ? String(e.buttons) : NO_BUTTON_TEXT;
+
+        if (kind === "move") {
+            after.moves += 1;
+
+            if (buttons === after.buttons) { return; }
+
+            after.buttons = buttons;
+        }
+
+        after.said += 1;
+        edgeSay("after the release at the edge, " + (Date.now() - after.at) + " ms on and " + after.moves + " move(s) later: a " + kind, e);
+
+        if (kind !== "move") { edge.after = null; }
+    };
 
     const resetEdge = function () {
         edge.down = 0;
@@ -658,6 +735,7 @@ const CapabilitiesProbe = (function () {
         edge.lastX = -1;
         edge.lastY = -1;
         edge.moves = 0;
+        edge.after = null;
     };
 
     const edgeSay = function (what, e) {
@@ -675,6 +753,7 @@ const CapabilitiesProbe = (function () {
 
     const watchEdge = function (bag) {
         bag.on(window, "mousedown", function (e) {
+            edgeAfter("press", e);
             edge.down += 1;
             edge.moves = 0;
             edge.lastAt = Date.now();
@@ -682,12 +761,17 @@ const CapabilitiesProbe = (function () {
             edge.lastY = e.clientY;
         }, true);
         bag.on(window, "mouseup", function (e) {
-            if (edge.down > 0) { edgeSay("a release", e); }
+            if (edge.down > 0) {
+                edgeSay("a release", e);
+                edge.after = atScreenEdge(e) ? { at: Date.now(), moves: 0, buttons: null, said: 0 } : null;
+            } else {
+                edgeAfter("release with no press before it", e);
+            }
 
             edge.down = Math.max(0, edge.down - 1);
         }, true);
         bag.on(window, "mousemove", function (e) {
-            if (edge.down === 0) { return; }
+            if (edge.down === 0) { edgeAfter("move", e); return; }
 
             const now = Date.now();
             const gap = now - edge.lastAt;

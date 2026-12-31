@@ -99,11 +99,29 @@ ACEUIAppLoader.panel = (function () {
      * or was made while the left was held); which press last acted, so one press acts once; and
      * the click rule's state (below).
      */
-    const pointer = { leftHeld: false, rightTaken: false, actedOn: null, pressRoots: {}, swallow: null };
+    const pointer = { leftHeld: false, rightTaken: false, actedOn: null, pressRoots: {}, swallow: null, edgeUp: false, resumable: [], resumed: 0, saidResumed: false };
     // a release the page never hears of: the presses it would have ended are lost with it
     const letGo = function () {
         pointer.leftHeld = false;
         pointer.pressRoots = {};
+        pointer.resumable = [];
+    };
+
+    /**
+     * A release the game's engine sends with the button still held (seen in game, 2026-12-31, on a
+     * 2560x1440 screen): a drag that reaches client x 0 or client y 0 is sent a left release there,
+     * the button still down; the next move, about 25 ms on, reports the left button held, and the
+     * real release comes later as a second one with no press between. So a release at such a spot
+     * is acted on as any other, and the drag it ended is taken up again only if the very next thing
+     * the page hears of the pointer is a move that says the left button is held. A spot past
+     * the edge (a negative one) is not such a spot: the pointer has left the page.
+     */
+    const atZeroEdge = function (e) {
+        return typeof e.clientX === "number" && typeof e.clientY === "number" && (e.clientX === 0 || e.clientY === 0);
+    };
+    const LEFT_HELD_BIT = 1;
+    const saysLeftHeld = function (e) {
+        return typeof e.buttons === "number" && (e.buttons & LEFT_HELD_BIT) === LEFT_HELD_BIT;
     };
     /** The roots of the attached panels and windows, and those given to guardClicks: where the click rule applies. */
     const roots = [];
@@ -175,6 +193,8 @@ ACEUIAppLoader.panel = (function () {
 
         // a new press: one press acts once (onRightDown), whether or not the engine hands every press a new event object
         pointer.actedOn = null;
+        // a press: whatever was let go before it was let go for real
+        pointer.resumable = [];
 
         // where a middle or right press landed, decided now and kept per button: the press may shut the window it is on
         // before its click comes, and the other button may be pressed and let go meanwhile
@@ -192,6 +212,13 @@ ACEUIAppLoader.panel = (function () {
     window.addEventListener("mouseup", function (e) {
         const other = ACEUIAppLoader.otherButton(e);
 
+        // a left release where the engine sends one with the button still held: the panels it ends a drag of (their
+        // own listeners, after this one) may be taken up again by the next move; a second release is the real one
+        if (!other) {
+            pointer.resumable = [];
+            pointer.edgeUp = atZeroEdge(e);
+        }
+
         if (other || !pointer.leftHeld) {
             arm(other ? e.button : null, other ? rootOf(e.target) : null);
         } else {
@@ -199,6 +226,39 @@ ACEUIAppLoader.panel = (function () {
         }
 
         if (!other) { pointer.leftHeld = false; }
+    }, true);
+    // the first move after such a release decides: the left button reported held, and the drags it ended go on from
+    // where they were, the button counted as held again (so the real release is an ordinary one); anything else, and
+    // they stay ended. Capturing, so a panel's own move listener finds its drag on again for this very move
+    window.addEventListener("mousemove", function (e) {
+        // a move: the last release is no longer the latest word on the pointer
+        pointer.edgeUp = false;
+
+        if (pointer.resumable.length === 0) { return; }
+
+        const ended = pointer.resumable;
+
+        pointer.resumable = [];
+
+        if (!saysLeftHeld(e)) { return; }
+
+        pointer.leftHeld = true;
+        ended.forEach(function (panel) {
+            // detached meanwhile, or pressed anew
+            if (!panel.handlers || panel.dragging) { return; }
+
+            panel.dragging = true;
+            panel.resumed = true;
+            // what the release saved is where a drag that counts for nothing goes back to now
+            ANCHORS.forEach(function (side) { panel.pressedStyle[side] = panel.root.style[side]; });
+            panel.root.classList.add(DRAGGING_CLASS);
+            pointer.resumed += 1;
+        });
+
+        if (pointer.resumed > 0 && !pointer.saidResumed) {
+            pointer.saidResumed = true;
+            ACEUIAppLoader.log("[panel] a drag goes on past a release sent at the screen's edge with the button still held");
+        }
     }, true);
     // a key's click (Enter on a focused button, Space let go) is the key's, however soon after a right-click
     window.addEventListener("keydown", disarm, true);
@@ -576,6 +636,7 @@ ACEUIAppLoader.panel = (function () {
         const at = writtenAt(panel, parent, panel.root.getBoundingClientRect());
 
         panel.dragging = true;
+        panel.resumed = false;
         panel.moved = false;
         // measured where moveTo would put it: a window left reaching past a parent that shrank (a windowed resize)
         // is clamped by the first move, and a twitch must not count that as a drag and pin it there
@@ -589,6 +650,15 @@ ACEUIAppLoader.panel = (function () {
     const onMouseMove = function (panel, e) {
         // nothing while the container has no size (the UI hidden mid-drag): a move against nothing lands in the corner
         if (!panel.dragging || !parentHasSize(panel)) { return; }
+
+        // a drag taken up again after a release at the screen's edge has had the release it would end on: one let go
+        // where the page is sent none (off the screen) ends at the first move that says no button is held
+        if (panel.resumed && typeof e.buttons === "number" && !saysLeftHeld(e)) {
+            pointer.leftHeld = false;
+            onMouseUp(panel, e);
+
+            return;
+        }
 
         const at = moveTo(panel, e.clientX - panel.dragOffset.x, e.clientY - panel.dragOffset.y);
         // a window that jittered is a click: saving it would pin a settings window that is meant to open beside its
@@ -607,6 +677,7 @@ ACEUIAppLoader.panel = (function () {
      */
     const cancelDrag = function (panel) {
         panel.dragging = false;
+        panel.resumed = false;
         panel.root.classList.remove(DRAGGING_CLASS);
         ANCHORS.forEach(function (side) { panel.root.style[side] = panel.pressedStyle[side]; });
     };
@@ -626,7 +697,10 @@ ACEUIAppLoader.panel = (function () {
         }
 
         panel.dragging = false;
+        panel.resumed = false;
         panel.root.classList.remove(DRAGGING_CLASS);
+        // ended as any drag is; the next move may take it up again (see atZeroEdge)
+        if (pointer.edgeUp && pointer.resumable.indexOf(panel) < 0) { pointer.resumable.push(panel); }
 
         if (panel.moved) {
             panel.home = fractionsOf(writtenAt(panel, parent, panel.root.getBoundingClientRect()), parent);
@@ -655,21 +729,34 @@ ACEUIAppLoader.panel = (function () {
      *
      * - a leave that went onto an app's root, a panel or a window of the loader's is not passed
      *   to the game's handler; any other leave is, as before (off the screen, onto anything else);
-     * - from then on a move or a release over such a surface is handed to the game's own
+     * - from then on a move or a release off the game's HUD is handed to the game's own
      *   handlers, which the engine does not send it to; one over the game's HUD is the game's,
-     *   untouched; a move onto anything else ends the drag the way the game's leave would have;
+     *   untouched;
      * - a move that reports no button held ends it too: the button was let go where the page is
      *   sent no release (off the screen, reached across an app at its edge); so does the window
      *   losing focus.
      *
-     * A drag that never touches such a surface is left exactly as the game runs it: nothing
-     * here acts before the first leave is held back. The game's leave handler is put back when
-     * the drag is over, unless the game has replaced it by then (it sets it anew at each press).
+     * And past the edge of the game's HUD anywhere else (2026-12-31; see atZeroEdge). At the
+     * screen's left and top edges the HUD is sent a leave (it named html) and the page a release,
+     * the button still held, and the game ended the drag, with no app near. The HUD's container
+     * also stops short of the top and the bottom of the screen (the leave there named body), and
+     * the page has parts of the game's own beside it (at the top left corner the leave named a
+     * div of one). So a leave onto any other element of the page, and a left release at client x
+     * 0 or y 0, is not passed to the game at once: the next move decides. The left button
+     * reported held, and the drag goes on, the moves handed to the game wherever the pointer is;
+     * anything else, and it ends as the game would have ended it. A press, the window losing
+     * focus, or a second release with no move between ends it too. A leave that names nothing
+     * (the pointer has left the window) is the game's, as ever.
+     *
+     * A drag that never leaves the game's HUD nor meets that edge is left exactly as the game
+     * runs it: nothing here acts before the first leave or release is held back. The game's two
+     * handlers are put back when the drag is over, unless the game has replaced them by then (it
+     * sets them anew at each press).
      */
     const GAME_HUD_ID = "mainHUD";
     const APP_ROOT_ATTR = "data-app";
     const WINDOW_ROOT_ATTR = "data-ace-window";
-    const gameDragState = { carry: null, carried: 0, healed: 0, said: false };
+    const gameDragState = { carry: null, carried: 0, healed: 0, edge: 0, said: false, saidEdge: false };
 
     /** `node` is part of an app's root, a loader window, or a root the click rule knows (a panel, the drawer). */
     const loaderSurface = function (node) {
@@ -706,6 +793,21 @@ ACEUIAppLoader.panel = (function () {
         gameDragState.carry = null;
 
         if (carry && carry.hud.onmouseleave === carry.ours) { carry.hud.onmouseleave = carry.theirs; }
+
+        if (carry && carry.oursUp !== null && carry.hud.onmouseup === carry.oursUp) { carry.hud.onmouseup = carry.theirsUp; }
+    };
+
+    /** The game's own release handler for this drag: the one wrapped at the press, or whatever the game has put there since. */
+    const gamesRelease = function (carry) {
+        return carry.oursUp !== null && carry.hud.onmouseup === carry.oursUp ? carry.theirsUp : carry.hud.onmouseup;
+    };
+
+    /**
+     * A release at the edge where the engine sends one with the button held. The very corner, 0,0, is also what an
+     * event that carries no position reports: it counts only once a move of this drag has carried a position.
+     */
+    const edgeRelease = function (carry, e) {
+        return atZeroEdge(e) && (carry.placed || e.clientX !== 0 || e.clientY !== 0);
     };
 
     /** End the drag the way the game does when the pointer leaves its HUD: through its own leave handler. */
@@ -718,9 +820,16 @@ ACEUIAppLoader.panel = (function () {
     };
 
     // not capturing: after the game's own press handler, which is what begins its drag
-    window.addEventListener("mousedown", function () {
+    window.addEventListener("mousedown", function (e) {
         const hud = document.getElementById(GAME_HUD_ID);
         const now = gameDragState.carry;
+
+        // a left press with an edge release still undecided: the button was let go for real, the drag is over
+        if (now && now.pending && !ACEUIAppLoader.otherButton(e) && gameDragLive() && hud === now.hud && hud.onmouseleave === now.ours) {
+            endGameDrag(now.pending.leave);
+
+            return;
+        }
 
         // a second button pressed during a drag being carried: the same drag, still wrapped
         if (now && now.hud === hud && gameDragLive() && hud.onmouseleave === now.ours) { return; }
@@ -729,9 +838,27 @@ ACEUIAppLoader.panel = (function () {
 
         if (!hud || !hud.targettedwidget || typeof hud.onmouseleave !== "function") { return; }
 
-        const carry = { hud: hud, widget: hud.targettedwidget, theirs: hud.onmouseleave, ours: null, kept: false };
+        const carry = {
+            hud: hud, widget: hud.targettedwidget, theirs: hud.onmouseleave, ours: null, kept: false,
+            theirsUp: null, oursUp: null,
+            placed: false,      // a move of this drag carried a position other than 0,0
+            pending: null,      // a leave or an edge release held back until the next move: { leave, up }
+            swallowUp: false    // the release being dispatched right now is such a one
+        };
 
         carry.ours = function (e) {
+            let undecided = false;
+
+            // onto an element that is not the loader's (the bare page, as at the screen's edge; a part of the game's
+            // beside its HUD): the next move decides. One that names nothing has left the window
+            try { undecided = Boolean(e) && Boolean(e.relatedTarget) && e.relatedTarget.nodeType === 1 && !loaderSurface(e.relatedTarget); } catch (error) { undecided = false; }
+
+            if (gameDragState.carry === carry && gameDragLive() && undecided) {
+                if (carry.pending === null) { carry.pending = { leave: e, up: false }; } else { carry.pending.leave = e; }
+
+                return undefined;
+            }
+
             if (gameDragState.carry === carry && gameDragLive() && wentOntoSurface(e)) {
                 if (!carry.kept) { gameDragState.carried += 1; }
 
@@ -750,6 +877,18 @@ ACEUIAppLoader.panel = (function () {
             return carry.theirs.call(hud, e);
         };
         hud.onmouseleave = carry.ours;
+
+        if (typeof hud.onmouseup === "function") {
+            carry.theirsUp = hud.onmouseup;
+            // the release at the edge that the capturing listener below marked: not the game's yet
+            carry.oursUp = function (e) {
+                if (gameDragState.carry === carry && carry.swallowUp) { return undefined; }
+
+                return carry.theirsUp.call(hud, e);
+            };
+            hud.onmouseup = carry.oursUp;
+        }
+
         gameDragState.carry = carry;
     });
     // capturing: an app that keeps its own moves or releases to itself cannot stop the drag crossing it
@@ -760,7 +899,33 @@ ACEUIAppLoader.panel = (function () {
 
         if (!gameDragLive()) { dropGameDrag(); return; }
 
-        // a drag that has not left the game's HUD for one of these surfaces is the game's alone
+        if (e.clientX !== 0 || e.clientY !== 0) { carry.placed = true; }
+
+        // a leave or an edge release was held back: this move decides
+        if (carry.pending !== null) {
+            const pending = carry.pending;
+
+            carry.pending = null;
+
+            if (!saysLeftHeld(e)) {
+                endGameDrag(pending.leave || e);
+
+                return;
+            }
+
+            carry.kept = true;
+            // the release that was held back took the left button off the record: it is held
+            if (pending.up) { pointer.leftHeld = true; }
+
+            gameDragState.edge += 1;
+
+            if (!gameDragState.saidEdge) {
+                gameDragState.saidEdge = true;
+                ACEUIAppLoader.log("[panel] a game widget's drag goes on past the edge of the game's HUD, the button still held (the game by itself ends it there)");
+            }
+        }
+
+        // a drag that has not left the game's HUD, nor met that edge, is the game's alone
         if (!carry.kept) { return; }
 
         if (typeof e.buttons === "number" && e.buttons === 0) {
@@ -772,8 +937,6 @@ ACEUIAppLoader.panel = (function () {
 
         if (inside(carry.hud, e.target)) { return; }
 
-        if (!loaderSurface(e.target)) { endGameDrag(e); return; }
-
         if (typeof carry.hud.onmousemove === "function") {
             ACEUIAppLoader.safely("[panel] game widget drag, a move passed on", function () { carry.hud.onmousemove.call(carry.hud, e); });
         }
@@ -784,12 +947,26 @@ ACEUIAppLoader.panel = (function () {
         if (!carry) { return; }
 
         const live = gameDragLive();
-        const up = carry.hud.onmouseup;
+        const up = gamesRelease(carry);
 
+        // a left release at the edge where the engine sends one with the button held: held back, the next move decides.
+        // A second one with no move between is the real one
+        if (live && !ACEUIAppLoader.otherButton(e) && edgeRelease(carry, e) && !(carry.pending !== null && carry.pending.up)) {
+            if (carry.pending === null) { carry.pending = { leave: undefined, up: true }; } else { carry.pending.up = true; }
+
+            carry.swallowUp = true;
+
+            return;
+        }
+
+        const wasPending = carry.pending !== null;
+
+        carry.pending = null;
+        carry.swallowUp = false;
         dropGameDrag();
 
         // over the game's HUD the release is the game's own; elsewhere the engine does not send it there
-        if (!live || !carry.kept || inside(carry.hud, e.target)) { return; }
+        if (!live || (!carry.kept && !wasPending) || inside(carry.hud, e.target)) { return; }
 
         ACEUIAppLoader.safely("[panel] game widget drag, the release passed on", function () {
             if (typeof up === "function") { up.call(carry.hud, e); } else { carry.theirs.call(carry.hud, e); }
@@ -801,12 +978,16 @@ ACEUIAppLoader.panel = (function () {
     window.addEventListener("blur", function () {
         const carry = gameDragState.carry;
 
-        if (carry && carry.kept && gameDragLive()) { endGameDrag(undefined); }
+        if (carry && (carry.kept || carry.pending !== null) && gameDragLive()) { endGameDrag(undefined); }
     });
 
-    /** For tests and for looking in game: `{ live, carried, healed }`, drags carried over a surface so far and those ended for want of a held button. */
+    /**
+     * For tests and for looking in game: `{ live, carried, healed, edge }`, drags carried over a surface so far, those
+     * ended for want of a held button, and those that went on past the edge of the game's HUD (onto another part
+     * of the page, or past a release sent at the screen's edge).
+     */
     const gameDrag = function () {
-        return { live: gameDragState.carry !== null, carried: gameDragState.carried, healed: gameDragState.healed };
+        return { live: gameDragState.carry !== null, carried: gameDragState.carried, healed: gameDragState.healed, edge: gameDragState.edge };
     };
 
     const attach = function (root, options) {
@@ -824,6 +1005,7 @@ ACEUIAppLoader.panel = (function () {
             drawn: { width: -1, height: -1, parentWidth: -1, parentHeight: -1 },  // a settling window's size and its parent's last frame, for keepInside
             home: null,                 // where it was restored, placed or dragged to, else where it first showed, as fractions of its parent: keepInside's anchor
             dragging: false,
+            resumed: false,             // the current drag was taken up again after a release at the screen's edge
             moved: false,               // the current drag moved it past the slop (DRAG_SLOP_PX for a window, any move for an app panel)
             dragOffset: { x: 0, y: 0 },
             pressedAt: { x: 0, y: 0 },  // where the root was, px inside its parent, when the drag began

@@ -468,6 +468,91 @@
         }
     });
 
+    t("a game widget dragged to the screen's edge: a release sent there and a leave the drag outlived are said in the drag's line, and a drag found over at the next move is counted apart", function () {
+        const G = CapabilitiesProbe.gameDrag;
+        const NAME = "a game widget dragged across an app";
+        const check = function (name) { return CapabilitiesProbe.CHECKS[rowIndex(name)].run(); };
+        const hud = document.createElement("ks-hud");
+        const widget = document.createElement("ks-hudtest");
+        const html = document.documentElement;
+        const fire = function (node, type, init) { node.dispatchEvent(new MouseEvent(type, Object.assign({ bubbles: type !== "mouseleave", buttons: type === "mouseup" ? 0 : 1, clientX: 300, clientY: 300 }, init || {}))); };
+        const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[game drag] ") >= 0; }); };
+        const last = function () { const all = lines(); return all[all.length - 1]; };
+        const size = " of " + window.innerWidth + "x" + window.innerHeight;
+        const before = { letGo: G.letGo, elsewhere: G.elsewhere, atEdge: G.atEdge, lines: lines().length };
+        let gamesLeave = null, gamesUp = null;
+
+        hud.id = "mainHUD";
+        widget.id = "speedo";
+        hud.appendChild(widget);
+        document.body.appendChild(hud);
+        widget.onmousedown = function (e) {
+            if (e.target !== widget) { return; }
+
+            hud.targettedwidget = widget;
+            gamesUp = function () { hud.targettedwidget = null; };
+            hud.onmouseup = gamesUp;
+            gamesLeave = function () { hud.targettedwidget = null; };
+            hud.onmouseleave = gamesLeave;
+        };
+
+        try {
+            // the loader of this page holds the leave and the release at the edge back: the drag goes on, and its line says what it outlived
+            fire(widget, "mousedown");
+            fire(hud, "mouseleave", { relatedTarget: html, clientX: 0, clientY: 300 });
+            fire(html, "mouseup", { clientX: 0, clientY: 300 });
+            ok(G.open && hud.targettedwidget === widget, "still on, still watched"); eq(lines().length, before.lines, "nothing said yet");
+            fire(widget, "mousemove", { clientX: 0, clientY: 301 }); fire(widget, "mousemove", { clientX: 5, clientY: 301 });
+            eq(G.open.pastEdge, 1, "counted at the first move only"); eq(G.open.leavesOn, 1);
+            fire(widget, "mouseup");
+            eq(G.letGo, before.letGo + 1); eq(G.open, null);
+            ok(last().indexOf("let go over the game's HUD, on <ks-hudtest#speedo>") > 0, last());
+            ok(last().indexOf("; 1 release(s) sent at the screen's edge with the drag on (the last at 0,300 on <html>), the drag still on at the next move after 1 of them; 1 leave(s) of the game's HUD with the drag still on at the next move (the last: relatedTarget <html>, at 0,300" + size + ")") > 0, last());
+
+            // the game by itself (its two handlers put back as it set them): the release is noted, the leave ends the drag
+            fire(widget, "mousedown");
+            hud.onmouseleave = gamesLeave; hud.onmouseup = gamesUp;
+            fire(html, "mouseup", { clientX: 0, clientY: 300 });
+            ok(G.open !== null, "not over at the release");
+            fire(hud, "mouseleave", { relatedTarget: html, clientX: 0, clientY: 300 });
+            eq(G.elsewhere, before.elsewhere + 1); eq(G.open, null);
+            ok(last().indexOf("ended by the game with the button still held, the pointer on <html>; the game's HUD was sent a mouseleave (relatedTarget <html>, at 0,300" + size + ")") > 0, last());
+            ok(last().indexOf("; 1 release(s) sent at the screen's edge with the drag on (the last at 0,300 on <html>), the drag still on at the next move after 0 of them") > 0, last());
+            ok(last().indexOf("leave(s) of the game's HUD with the drag still on") < 0, "no leave outlived");
+            fire(html, "mousemove", { buttons: 0 });
+
+            // let go for real at the edge: over by the next move, counted apart
+            fire(widget, "mousedown");
+            fire(widget, "mouseup", { clientX: 0, clientY: 300 });
+            ok(G.open !== null);
+            fire(widget, "mousemove", { clientX: 2, clientY: 300, buttons: 0 });
+            eq(G.atEdge, before.atEdge + 1); eq(G.open, null); eq(hud.targettedwidget, null);
+            ok(last().indexOf("over by the first move after a release at the screen's edge (at 0,300 on <ks-hudtest#speedo>); no mouseleave seen on the game's HUD") > 0, last());
+            ok(check(NAME).detail.indexOf(", " + (before.atEdge + 1) + " over after a release at the screen's edge") > 0, check(NAME).detail);
+
+            // a release with no position (0,0) in a drag that never had one is an ordinary release
+            fire(widget, "mousedown");
+            fire(widget, "mouseup", { clientX: 0, clientY: 0 });
+            eq(G.open, null); eq(G.letGo, before.letGo + 2);
+            // the corner is such a spot once the drag has had a position: the next move says how it went
+            fire(widget, "mousedown");
+            fire(widget, "mousemove", { clientX: 4, clientY: 4 });
+            fire(widget, "mouseup", { clientX: 0, clientY: 0 });
+            ok(G.open !== null, "not closed at the release");
+            fire(widget, "mousemove", { clientX: 1, clientY: 1, buttons: 0 });
+            eq(G.open, null); eq(G.atEdge, before.atEdge + 2);
+            ok(last().indexOf("a release at the screen's edge (at 0,0 on <ks-hudtest#speedo>)") > 0, last());
+            // the other button's release at the edge is an ordinary release
+            fire(widget, "mousedown");
+            fire(widget, "mouseup", { clientX: 0, clientY: 300, button: 2 });
+            eq(G.open, null); eq(G.letGo, before.letGo + 3);
+        } finally {
+            document.body.removeChild(hud);
+            G.open = null;
+            fire(document.body, "mousedown"); fire(document.body, "mouseup");
+        }
+    });
+
     t("a button held at the screen's edge: a release, a leave, a lost focus and the moves that follow a silence, jump or say no button is held are logged, and nothing is with no button held", function () {
         const E = CapabilitiesProbe.edge;
         const lines = function () { return window.__log.filter(function (l) { return l.indexOf("[held] ") >= 0; }); };
@@ -481,7 +566,7 @@
         Date.now = function () { return now; };
 
         try {
-            E.down = 0; E.lines = 0;
+            E.down = 0; E.lines = 0; E.after = null;
             // nothing held: nothing said
             fire("mousemove", { clientX: 5, clientY: 5 }); fire("mouseup", { clientX: 5, clientY: 5 });
             window.dispatchEvent(new Event("blur"));
@@ -518,6 +603,40 @@
             now += 16; fire("mousemove", { clientX: 11, clientY: 20, buttons: 0 });
             ok(last().indexOf("[held] a move that says no button is held (the press is taken as let go) at 11,20") === 0, last());
             eq(E.down, 0);
+            // a release at the screen's edge: what follows is said, the first move, a move that says something else, and a second release
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            fire("mouseup", { clientX: 0, clientY: 20, button: 0, buttons: 0 });
+            ok(E.after !== null, "watched on");
+            now += 30; fire("mousemove", { clientX: 0, clientY: 22, buttons: 1 });
+            eq(last(), "[held] after the release at the edge, 30 ms on and 1 move(s) later: a move at 0,22" + size + ", e.buttons 1; 0 move(s) since the press");
+
+            const afterFirst = lines().length;
+
+            now += 30; fire("mousemove", { clientX: 4, clientY: 22, buttons: 1 });
+            eq(lines().length, afterFirst, "the same word of the buttons is not said twice");
+            now += 30; fire("mousemove", { clientX: 8, clientY: 22, buttons: 0 });
+            ok(last().indexOf("[held] after the release at the edge, 90 ms on and 3 move(s) later: a move at 8,22") === 0, last());
+            now += 30; fire("mouseup", { clientX: 8, clientY: 22, button: 0, buttons: 0 });
+            ok(last().indexOf("[held] after the release at the edge, 120 ms on and 3 move(s) later: a release with no press before it at 8,22") === 0, last());
+            eq(E.after, null);
+            // one in the middle of the screen is followed by nothing; nor is an edge one after a while, or once a press came
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            fire("mouseup", { clientX: 50, clientY: 50, button: 0, buttons: 0 });
+            eq(E.after, null);
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            fire("mouseup", { clientX: 30, clientY: window.innerHeight - 1, button: 0, buttons: 0 });
+            ok(E.after !== null, "the last row is an edge");
+
+            const quiet = lines().length;
+
+            now += 7000; fire("mousemove", { clientX: 30, clientY: 30, buttons: 1 });
+            eq(lines().length, quiet, "too long after"); eq(E.after, null);
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            fire("mouseup", { clientX: 30, clientY: 0, button: 0, buttons: 0 });
+            fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });
+            ok(last().indexOf("a press at 10,20") > 0, last()); eq(E.after, null);
+            fire("mouseup", { clientX: 50, clientY: 50, button: 0, buttons: 0 });
+
             // no more than the cap on a page
             E.lines = 59;
             fire("mousedown", { clientX: 10, clientY: 20, buttons: 1 });

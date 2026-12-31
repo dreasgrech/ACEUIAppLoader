@@ -5,11 +5,16 @@
 ### Game widgets
 
 - One of the game's own widgets can be dragged across an app: the game used to drop it the moment the pointer touched one.
+- A game widget's drag no longer stops at the left or top of the screen, in the corners, or in the strips above and below the game's HUD: it goes on while the button is held.
+
+### Panels
+
+- A panel's drag no longer stops when the pointer reaches the left or top edge of the screen with the button still held.
 
 ### Capabilities Probe
 
 - New row "a game widget dragged across an app": each drag of one of the game's widgets is logged with how it ended and what the pointer was on.
-- While a button is held, what the page is sent at the screen's edge is logged: a release, a leave, lost focus, moves after a silence.
+- While a button is held, what the page is sent at the screen's edge is logged: a release, a leave, lost focus, moves after a silence, and what follows a release there.
 
 ## 0.31.0 — 2026-12-29
 
