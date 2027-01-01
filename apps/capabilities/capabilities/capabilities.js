@@ -957,6 +957,475 @@ const CapabilitiesProbe = (function () {
         return { status: WARN, detail: "hit " + (hit ? hit.tagName.toLowerCase() : "nothing") + " instead: not laid out yet? re-run" };
     };
 
+    // ---- layers: what is drawn over what ---------------------------------------------
+
+    /**
+     * What is drawn over what (2027-01-01), for raising an app to the front when it is pressed.
+     * An app's root stands beside the game's HUD with no layer of its own, so apps are drawn in
+     * the order they loaded, and a part inside one that has a z-index is drawn over its
+     * neighbours as well (seen in a desktop browser). Whether the game's engine orders things
+     * the same way, and what keeps a root's inner layers inside it there, only the game can say.
+     *
+     * The fixture is a row of 6px cells at the top of the screen, nothing drawn in them, each a
+     * small arrangement of boxes one over the other; the hit test at a cell's centre says which
+     * box is on top. A second fixture is moved to the end of its parent a moment after the probe
+     * starts, to see what an element keeps when it is moved (a scroll position, a typed value).
+     */
+    const LAYERS_LEFT_PX = 16;
+    const LAYER_CELL_PX = 6;
+    const LAYER_FIXTURE_Z_INDEX = "9500";
+    const LAYER_ATTR = "data-cp-layer";
+    const LAYER_INNER = "10";
+    /** How many of an app's elements are looked at for a z-index of their own, and how many overlapping pairs are said. */
+    const LAYER_WALK_MAX = 400;
+    const LAYER_PAIRS_MAX = 12;
+    const MOVE_SCROLL_PX = 20;
+    const MOVE_VALUE = "kept";
+    const MOVE_STEP_MS = 1000;
+    const layers = { root: null, keys: [], move: null, moved: null, timers: [] };
+
+    const layerBox = function (label, style) {
+        const node = document.createElement("div");
+
+        node.setAttribute(LAYER_ATTR, label);
+        node.style.position = "absolute";
+        node.style.left = "0";
+        node.style.top = "0";
+        node.style.width = LAYER_CELL_PX + "px";
+        node.style.height = LAYER_CELL_PX + "px";
+        Object.keys(style || {}).forEach(function (key) { node.style[key] = style[key]; });
+
+        return node;
+    };
+
+    /** `parent` with `children` inside it, for the cases that nest. */
+    const layerNest = function (parent, children) {
+        children.forEach(function (child) { parent.appendChild(child); });
+
+        return parent;
+    };
+
+    /** A root with a part inside it at z-index LAYER_INNER, and what keeps (or does not keep) that part in: `style` on the root. */
+    const layerRoot = function (style) {
+        return layerNest(layerBox("root", style), [layerBox("inner", { zIndex: LAYER_INNER })]);
+    };
+
+    /** The game's HUD as its page has it: an element, a positioned body with no layer inside it, and a part of the game's in that. */
+    const layerHud = function (partStyle) {
+        return layerNest(layerBox("hud"), [layerNest(layerBox("hudbody"), [layerBox("part", partStyle)])]);
+    };
+
+    /**
+     * Roots as many apps have them (14 of the 25 seen in game, 2027-01-01): not positioned, standing in the game's
+     * flex row with no size, the panel a positioned child. `items` are `[style, childLabel, childStyle]`.
+     */
+    const layerRow = function (items) {
+        const row = layerBox("row", { display: "flex" });
+
+        items.forEach(function (item) {
+            const root = document.createElement("div");
+
+            root.setAttribute(LAYER_ATTR, "flexroot");
+            Object.keys(item[0] || {}).forEach(function (key) { root.style[key] = item[0][key]; });
+            root.appendChild(layerBox(item[1], item[2]));
+            row.appendChild(root);
+        });
+
+        return [row];
+    };
+
+    /** Each case: the boxes of one cell, earliest first, and which of them a desktop browser draws on top. */
+    const LAYER_CASES = [
+        { key: "order", browser: "second", build: function () { return [layerBox("first"), layerBox("second")]; } },
+        { key: "number", browser: "first", build: function () { return [layerBox("first", { zIndex: "1" }), layerBox("second")]; } },
+        { key: "equal", browser: "second", build: function () { return [layerBox("first", { zIndex: "2" }), layerBox("second", { zIndex: "2" })]; } },
+        { key: "reach", browser: "inner", build: function () { return [layerRoot(), layerBox("later")]; } },
+        { key: "numbered", browser: "later", build: function () { return [layerRoot({ zIndex: "1" }), layerBox("later", { zIndex: "2" })]; } },
+        { key: "isolated", browser: "later", build: function () { return [layerRoot({ isolation: "isolate" }), layerBox("later", { zIndex: "1" })]; } },
+        { key: "opacity", browser: "later", build: function () { return [layerRoot({ opacity: "0.99" }), layerBox("later", { zIndex: "1" })]; } },
+        { key: "transform", browser: "later", build: function () { return [layerRoot({ transform: "translateX(0px)" }), layerBox("later", { zIndex: "1" })]; } },
+        { key: "under5", browser: "part", build: function () { return [layerHud({ zIndex: "5" }), layerBox("app", { zIndex: "4" })]; } },
+        { key: "overplain", browser: "app", build: function () { return [layerHud(), layerBox("app", { zIndex: "1" })]; } },
+        { key: "flexorder", browser: "second", build: function () { return layerRow([[null, "first"], [null, "second"]]); } },
+        { key: "flexnumber", browser: "first", build: function () { return layerRow([[{ zIndex: "1" }, "first"], [null, "second"]]); } },
+        { key: "flexkeep", browser: "later", build: function () { return layerRow([[{ zIndex: "1" }, "inner", { zIndex: LAYER_INNER }], [{ zIndex: "2" }, "later"]]); } },
+        { key: "flexisolated", browser: "later", build: function () { return layerRow([[{ isolation: "isolate" }, "inner", { zIndex: LAYER_INNER }], [{ zIndex: "1" }, "later"]]); } },
+        { key: "flexreach", browser: "inner", build: function () { return layerRow([[null, "inner", { zIndex: LAYER_INNER }], [{ zIndex: "1" }, "later"]]); } }
+    ];
+
+    const layerCase = function (key) {
+        return LAYER_CASES.filter(function (c) { return c.key === key; })[0];
+    };
+
+    const moveSet = function () {
+        const move = layers.move;
+
+        if (!move) { return; }
+
+        move.scroller.scrollTop = MOVE_SCROLL_PX;
+        move.input.value = MOVE_VALUE;
+    };
+
+    const moveRead = function () {
+        const move = layers.move;
+
+        return { scrollTop: move.scroller.scrollTop, value: move.input.value, last: move.holder.lastChild === move.mover };
+    };
+
+    const moveNow = function () {
+        const move = layers.move;
+
+        if (!move) { return; }
+
+        const before = moveRead();
+
+        move.holder.appendChild(move.mover);
+        layers.moved = { before: before, after: moveRead(), later: null };
+    };
+
+    const moveLater = function () {
+        if (!layers.move || !layers.moved) { return; }
+
+        layers.moved.later = moveRead();
+        log("[layers] an element moved to the end of its parent: " + moveSaid());
+    };
+
+    const moveSaid = function () {
+        const moved = layers.moved;
+        const said = function (read) { return "scrollTop " + read.scrollTop + ", value \"" + read.value + "\""; };
+
+        return "before " + said(moved.before) + "; right after " + said(moved.after) + (moved.after.last ? "" : " (it did not move)")
+            + (moved.later ? "; a moment later " + said(moved.later) : "; not read again yet");
+    };
+
+    const buildLayersFixture = function () {
+        const root = document.createElement("div");
+        const holder = document.createElement("div");
+        const mover = document.createElement("div");
+        const scroller = document.createElement("div");
+        const tall = document.createElement("div");
+        const input = document.createElement("input");
+        const after = document.createElement("div");
+
+        root.style.position = "fixed";
+        root.style.left = LAYERS_LEFT_PX + "px";
+        root.style.top = "0";
+        root.style.width = (LAYER_CASES.length * LAYER_CELL_PX) + "px";
+        root.style.height = LAYER_CELL_PX + "px";
+        root.style.zIndex = LAYER_FIXTURE_Z_INDEX;
+        layers.keys = LAYER_CASES.map(function (c, index) {
+            const cell = layerNest(layerBox("cell"), c.build());
+
+            cell.style.left = (index * LAYER_CELL_PX) + "px";
+            root.appendChild(cell);
+
+            return c.key;
+        });
+
+        holder.style.position = "fixed";
+        holder.style.left = (LAYERS_LEFT_PX + (LAYER_CASES.length + 1) * LAYER_CELL_PX) + "px";
+        holder.style.top = "0";
+        holder.style.width = LAYER_CELL_PX + "px";
+        holder.style.height = LAYER_CELL_PX + "px";
+        holder.style.overflow = "hidden";
+        holder.style.zIndex = LAYER_FIXTURE_Z_INDEX;
+        scroller.style.height = LAYER_CELL_PX + "px";
+        scroller.style.overflow = "hidden";
+        tall.style.height = (LAYER_CELL_PX * 10) + "px";
+        input.style.width = LAYER_CELL_PX + "px";
+        input.style.height = "1px";
+        input.style.padding = "0";
+        input.style.border = "0";
+        input.style.opacity = "0";
+        input.setAttribute("tabindex", "-1");
+        scroller.appendChild(tall);
+        mover.appendChild(scroller);
+        mover.appendChild(input);
+        holder.appendChild(mover);
+        holder.appendChild(after);
+        document.body.appendChild(root);
+        document.body.appendChild(holder);
+        layers.root = root;
+        layers.move = { holder: holder, mover: mover, scroller: scroller, input: input };
+        layers.moved = null;
+        // once the fixture is laid out: a scroll position and a value, then the move, then a second look
+        layers.timers = [moveSet, moveNow, moveLater].map(function (step, index) {
+            return window.setTimeout(function () { ACEUIAppLoader.safely("[capabilities] layers", step); }, MOVE_STEP_MS * (index + 1));
+        });
+    };
+
+    const removeLayersFixture = function () {
+        layers.timers.splice(0).forEach(function (timer) { window.clearTimeout(timer); });
+
+        [layers.root, layers.move ? layers.move.holder : null].forEach(function (node) {
+            if (node && node.parentNode) { node.parentNode.removeChild(node); }
+        });
+        layers.root = null;
+        layers.move = null;
+        layers.moved = null;
+        layers.keys = [];
+    };
+
+    /** Which box of a case's cell the hit test finds on top: its label, or null when the hit is not in the fixture. */
+    const layerHit = function (key) {
+        const index = layers.keys.indexOf(key);
+
+        if (!layers.root || index < 0 || typeof document.elementFromPoint !== "function") { return null; }
+
+        const hit = document.elementFromPoint(LAYERS_LEFT_PX + index * LAYER_CELL_PX + LAYER_CELL_PX / 2, LAYER_CELL_PX / 2);
+
+        return hit && layers.root.contains(hit) ? hit.getAttribute(LAYER_ATTR) : null;
+    };
+
+    /** The cases named, hit-tested: `{ ready, hits, asBrowser, said }`; not ready when a hit missed the fixture (not laid out yet, or covered). */
+    const layerLook = function (keys, words) {
+        const hits = {};
+        let ready = true;
+        let asBrowser = true;
+        const said = keys.map(function (key) {
+            const hit = layerHit(key);
+
+            hits[key] = hit;
+
+            if (hit === null) { ready = false; }
+
+            if (hit !== layerCase(key).browser) { asBrowser = false; }
+
+            return words[key] + ": " + (hit === null ? "no answer" : hit + " on top") + (hit !== null && hit !== layerCase(key).browser ? " (a browser: " + layerCase(key).browser + ")" : "");
+        });
+
+        return { ready: ready, hits: hits, asBrowser: asBrowser, said: said.join("; ") };
+    };
+
+    const LAYERS_NOT_READY = "the fixture gave no answer (not laid out yet, or something is drawn over the top left of the screen): Re-run. ";
+
+    const layersOrderCheck = function () {
+        const look = layerLook(["order", "number", "equal"], {
+            order: "two boxes with no z-index",
+            number: "the first at z-index 1, the second with none",
+            equal: "both at z-index 2"
+        });
+
+        if (!look.ready) { return { status: WARN, detail: LAYERS_NOT_READY + look.said }; }
+
+        return { status: look.asBrowser ? YES : NO, detail: (look.asBrowser ? "as a browser: the later one is on top, a z-index beats that, equal ones fall back to it. " : "not as a browser. ") + look.said };
+    };
+
+    const layersReachCheck = function () {
+        const look = layerLook(["reach"], { reach: "a root with no z-index holding a part at z-index " + LAYER_INNER + ", then a later box with none" });
+
+        if (!look.ready) { return { status: WARN, detail: LAYERS_NOT_READY + look.said }; }
+
+        if (look.hits.reach === "inner") { return { status: YES, detail: "as a browser: the part is drawn over the root's later neighbour, so apps' inner layers reach over each other today. " + look.said }; }
+
+        return { status: PARTIAL, detail: "not as a browser: the part stays under the later neighbour, so a root keeps its inner layers in by itself here. " + look.said };
+    };
+
+    const layersKeepCheck = function () {
+        const look = layerLook(["numbered", "isolated", "opacity", "transform"], {
+            numbered: "a root at z-index 1, a neighbour at 2",
+            isolated: "a root with isolation: isolate, a neighbour at 1",
+            opacity: "a root at opacity 0.99, a neighbour at 1",
+            transform: "a root with a transform, a neighbour at 1"
+        });
+        let read = "";
+
+        try { read = String(window.getComputedStyle(layers.root.children[layers.keys.indexOf("isolated")].firstChild).isolation); } catch (e) { read = "unreadable"; }
+
+        const detail = look.said + "; the isolated root's computed isolation reads \"" + read + "\"";
+
+        if (!look.ready) { return { status: WARN, detail: LAYERS_NOT_READY + detail }; }
+
+        if (look.hits.numbered !== "later") { return { status: NO, detail: "a z-index on a root does not keep its inner part in. " + detail }; }
+
+        if (look.hits.isolated !== "later") { return { status: PARTIAL, detail: "a z-index on the root keeps its inner part in; isolation: isolate does not. " + detail }; }
+
+        return { status: YES, detail: "a z-index on the root keeps its inner part in, and so does isolation: isolate. " + detail };
+    };
+
+    const layersBandCheck = function () {
+        const look = layerLook(["under5", "overplain"], {
+            under5: "an app at z-index 4 beside a HUD whose part is at 5 (the game's MFD)",
+            overplain: "an app at z-index 1 beside a HUD whose part has none"
+        });
+
+        if (!look.ready) { return { status: WARN, detail: LAYERS_NOT_READY + look.said }; }
+
+        return { status: look.asBrowser ? YES : NO, detail: (look.asBrowser ? "as a browser: an app raised to 1..4 stays under the game's parts at 5 and up, and over its plain ones. " : "not as a browser. ") + look.said };
+    };
+
+    const layersFlexCheck = function () {
+        const look = layerLook(["flexorder", "flexnumber", "flexkeep", "flexisolated", "flexreach"], {
+            flexorder: "two such roots with no z-index",
+            flexnumber: "the first at z-index 1, the second with none",
+            flexkeep: "the first at z-index 1 with its panel at " + LAYER_INNER + ", the second at 2",
+            flexisolated: "the first isolated with its panel at " + LAYER_INNER + ", the second at 1",
+            flexreach: "the first with no z-index and its panel at " + LAYER_INNER + ", the second at 1"
+        });
+
+        if (!look.ready) { return { status: WARN, detail: LAYERS_NOT_READY + look.said }; }
+
+        if (look.hits.flexnumber !== "first" || look.hits.flexkeep !== "later") {
+            return { status: NO, detail: "a z-index on a root that is not positioned does not order it here: such an app cannot be raised by one. " + look.said };
+        }
+
+        return { status: look.asBrowser ? YES : PARTIAL, detail: (look.asBrowser ? "as a browser: a z-index orders a root that is not positioned (it stands in a flex row) and keeps its panel's layer in; so does isolation. " : "a z-index orders such a root, but not all is as a browser. ") + look.said };
+    };
+
+    /** Where an app is on screen: its root's box, or, for a root with no size of its own, the box round its children that have one. */
+    const appBox = function (root) {
+        const own = root.getBoundingClientRect();
+
+        if (own.width > 0 && own.height > 0) { return { left: own.left, top: own.top, right: own.right, bottom: own.bottom, own: true }; }
+
+        let box = null;
+
+        Array.prototype.forEach.call(root.children, function (child) {
+            const r = child.getBoundingClientRect();
+            let hidden = false;
+
+            try {
+                const cs = window.getComputedStyle(child);
+
+                hidden = cs.display === "none" || cs.visibility === "hidden";
+            } catch (e) { hidden = true; }
+
+            if (hidden || r.width <= 0 || r.height <= 0) { return; }
+
+            box = box === null ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, own: false }
+                : { left: Math.min(box.left, r.left), top: Math.min(box.top, r.top), right: Math.max(box.right, r.right), bottom: Math.max(box.bottom, r.bottom), own: false };
+        });
+
+        return box;
+    };
+
+    /** What one root's own style says of layers: its z-index, how it is positioned, and anything else that makes it keep its inner layers in. */
+    const layerStyleSaid = function (node) {
+        let cs = null;
+
+        try { cs = window.getComputedStyle(node); } catch (e) { cs = null; }
+
+        if (!cs) { return "style unreadable"; }
+
+        const parts = ["z-index " + cs.zIndex, cs.position];
+
+        if (cs.opacity !== undefined && String(cs.opacity) !== "1") { parts.push("opacity " + cs.opacity); }
+
+        if (cs.transform && cs.transform !== "none") { parts.push("a transform"); }
+
+        if (cs.isolation === "isolate") { parts.push("isolated"); }
+
+        return parts.join(", ");
+    };
+
+    /** The z-indexes set inside `root`: `{ count, max, cut }` over its first LAYER_WALK_MAX elements. */
+    const innerLayers = function (root) {
+        const all = root.querySelectorAll("*");
+        const found = { count: 0, max: null, cut: all.length > LAYER_WALK_MAX };
+
+        for (let i = 0; i < all.length && i < LAYER_WALK_MAX; i += 1) {
+            let z = NaN;
+
+            try { z = parseInt(window.getComputedStyle(all[i]).zIndex, 10); } catch (e) { z = NaN; }
+
+            if (isFinite(z)) {
+                found.count += 1;
+                found.max = found.max === null ? z : Math.max(found.max, z);
+            }
+        }
+
+        return found;
+    };
+
+    const layersPageCheck = function () {
+        const roots = Array.prototype.slice.call(document.querySelectorAll("[data-app]"));
+        const hud = document.getElementById(GAME_HUD_ID);
+        const shown = [];
+        const apps = roots.map(function (root) {
+            const name = root.getAttribute("data-app");
+            const rect = appBox(root);
+            const inner = innerLayers(root);
+            let visible = rect !== null;
+
+            try {
+                const cs = window.getComputedStyle(root);
+
+                if (cs.display === "none" || cs.visibility === "hidden") { visible = false; }
+            } catch (e) { visible = false; }
+
+            if (visible) { shown.push({ name: name, root: root, rect: rect }); }
+
+            return name + " (" + layerStyleSaid(root) + (rect === null ? ", nothing with a size" : (rect.own ? "" : ", no size of its own")) + (inner.count ? "; inside: " + inner.count + " z-index(es), the highest " + inner.max + (inner.cut ? ", of its first " + LAYER_WALK_MAX + " elements" : "") : "") + ")";
+        });
+        const parts = [];
+
+        if (hud) {
+            Array.prototype.slice.call(hud.querySelectorAll("[id]"), 0, LAYER_WALK_MAX).forEach(function (node) {
+                let z = NaN;
+
+                try { z = parseInt(window.getComputedStyle(node).zIndex, 10); } catch (e) { z = NaN; }
+
+                if (isFinite(z)) { parts.push(nodeSaid(node) + " " + z); }
+            });
+        }
+
+        const pairs = [];
+        let against = 0;
+
+        for (let i = 0; i < shown.length; i += 1) {
+            for (let j = i + 1; j < shown.length; j += 1) {
+                const a = shown[i].rect;
+                const b = shown[j].rect;
+                const left = Math.max(a.left, b.left);
+                const top = Math.max(a.top, b.top);
+                const right = Math.min(a.right, b.right);
+                const bottom = Math.min(a.bottom, b.bottom);
+
+                if (right - left < 1 || bottom - top < 1 || typeof document.elementFromPoint !== "function") { continue; }
+
+                const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+                const owner = appRootOf(hit);
+                const on = owner ? owner.getAttribute("data-app") : nodeSaid(hit);
+
+                // the later of the two in the document is the one a browser draws on top when neither has a layer
+                if (on === shown[i].name) { against += 1; }
+
+                if (pairs.length < LAYER_PAIRS_MAX) { pairs.push(shown[i].name + " and " + shown[j].name + ": " + on + " on top at their overlap's middle" + (on === shown[i].name ? " (the earlier one)" : "")); }
+            }
+        }
+
+        if (!roots.length) { return { status: WARN, detail: "no app roots on this page" }; }
+
+        // the game's log cuts a line short (near 2000 characters, seen 2027-01-01, with 25 apps): who covers whom
+        // is the end of this row's, so it is said in lines of its own as well
+        pairs.forEach(function (pair) { log("[layers] overlap: " + pair); });
+
+        if (!pairs.length) { log("[layers] overlap: no two apps overlap now"); }
+
+        return {
+            status: YES,
+            detail: roots.length + " app root(s), in document order: " + apps.join("; ")
+                + ". The game's HUD parts with a z-index: " + (hud ? (parts.length ? parts.join(", ") : "none") : "no HUD of the game's here")
+                + ". Apps that overlap now: " + (pairs.length ? pairs.join("; ") + (against ? "; the earlier one on top in " + against : "") : "none")
+        };
+    };
+
+    const layersMoveCheck = function () {
+        const moved = layers.moved;
+
+        if (!layers.move) { return { status: WARN, detail: "fixture not built" }; }
+
+        if (!moved || !moved.later) { return { status: WARN, detail: "not measured yet (three seconds after the probe starts): Re-run" + (moved ? ". So far: " + moveSaid() : "") }; }
+
+        if (moved.before.scrollTop !== MOVE_SCROLL_PX) { return { status: WARN, detail: "the scroll position could not be set to begin with, so nothing can be said of it. " + moveSaid() }; }
+
+        if (!moved.after.last) { return { status: WARN, detail: "the element did not move. " + moveSaid() }; }
+
+        const kept = moved.later.scrollTop === MOVE_SCROLL_PX && moved.later.value === MOVE_VALUE;
+
+        return { status: kept ? YES : NO, detail: (kept ? "an element moved to the end of its parent keeps its scroll position and its typed value. " : "an element moved to the end of its parent loses something (a desktop browser loses the scroll position). ") + moveSaid() };
+    };
+
     const makeCanvas = function () {
         return document.createElement("canvas");
     };
@@ -4214,6 +4683,15 @@ const CapabilitiesProbe = (function () {
             f("inline pointer-events: none", pointerEventsCheck),
             f("a game widget dragged across an app", gameDragCheck)
         ] },
+        { cat: "Layers", checks: [
+            f("layers: document order and z-index", layersOrderCheck),
+            f("layers: an inner layer reaches out of a root that has none", layersReachCheck),
+            f("layers: what keeps a root's inner layers in", layersKeepCheck),
+            f("layers: an app raised under the game's layered parts", layersBandCheck),
+            f("layers: a root that is not positioned", layersFlexCheck),
+            f("layers on this page", layersPageCheck),
+            f("moving an element", layersMoveCheck)
+        ] },
         { cat: "Telemetry models (live)", checks: [
             f("ModelCurrentCar", inspectModel("ModelCurrentCar")),
             f("ModelTiming", inspectModel("ModelTiming")),
@@ -5913,6 +6391,7 @@ const CapabilitiesProbe = (function () {
             ACEUIAppLoader.safely("[capabilities] game widget", logFlipWidget);
         }, PAGE_LOOK_MS);
         buildPointerFixture();
+        buildLayersFixture();
         state.bag.on(root, "click", function (e) { onClick(state, e); });
         state.bag.on(state.search, "input", function () { onSearchChange(state); });
         state.bag.on(state.search, "keyup", function () { onSearchChange(state); });
@@ -5967,6 +6446,7 @@ const CapabilitiesProbe = (function () {
         }
 
         removePointerFixture();
+        removeLayersFixture();
         endSilence("the probe stopped");
         closeTake("the probe stopped");
         unwatchActions(state);
@@ -6010,6 +6490,8 @@ const CapabilitiesProbe = (function () {
         pushState: pushState,
         gameDrag: gameDrag,
         edge: edge,
+        layers: layers,
+        layerSteps: { set: moveSet, move: moveNow, later: moveLater },
         lateStyle: lateStyle,
         loadTest3: loadTest3,
         loadTest2: loadTest2,

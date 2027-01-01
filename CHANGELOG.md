@@ -15,6 +15,7 @@
 
 - New row "a game widget dragged across an app": each drag of one of the game's widgets is logged with how it ended and what the pointer was on.
 - While a button is held, what the page is sent at the screen's edge is logged: a release, a leave, lost focus, moves after a silence, and what follows a release there.
+- New group "Layers": what is drawn over what (document order, z-index, what keeps a root's inner layers in), the page's app roots and who covers whom, and what an element keeps when it is moved.
 
 ## 0.31.0 — 2026-12-29
 

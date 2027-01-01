@@ -340,6 +340,156 @@
         eq(result("inline pointer-events: none").status, "yes", "a browser lets the hit through: " + result("inline pointer-events: none").detail);
     });
 
+    /* What is drawn over what, and what an element keeps when it is moved. In a desktop browser the answers
+       are known, which is what makes this a test of the rows; the game's answers are in its log. */
+    t("layers: the fixture's cells are hit-tested for what is on top, the page's app roots are listed with who covers whom, and a moved element is read before and after", function () {
+        const L = CapabilitiesProbe.layers;
+        const result = function (name) { return state.results[rowIndex(name)]; };
+        const run = function () { CapabilitiesProbe.runAll(state); };
+        const ORDER = "layers: document order and z-index", REACH = "layers: an inner layer reaches out of a root that has none";
+        const KEEP = "layers: what keeps a root's inner layers in", BAND = "layers: an app raised under the game's layered parts";
+        const PAGE = "layers on this page", MOVE = "moving an element", FLEX = "layers: a root that is not positioned";
+        const cell = function (key) { return L.root.children[L.keys.indexOf(key)]; };
+
+        ok(L.root && L.root.parentNode === document.body && L.move.holder.parentNode === document.body, "both fixtures are on the body");
+        eq(L.keys.join(), "order,number,equal,reach,numbered,isolated,opacity,transform,under5,overplain,flexorder,flexnumber,flexkeep,flexisolated,flexreach");
+        ok(!L.root.style.backgroundColor && L.root.getBoundingClientRect().height === 6, "a row of 6px cells with nothing drawn");
+
+        run();
+        eq(result(ORDER).status, "yes", result(ORDER).detail);
+        ok(result(ORDER).detail.indexOf("two boxes with no z-index: second on top; the first at z-index 1, the second with none: first on top; both at z-index 2: second on top") > 0, result(ORDER).detail);
+        eq(result(REACH).status, "yes", result(REACH).detail); ok(result(REACH).detail.indexOf("inner on top") > 0, result(REACH).detail);
+        eq(result(KEEP).status, "yes", result(KEEP).detail);
+        ok(result(KEEP).detail.indexOf("the isolated root's computed isolation reads \"isolate\"") > 0, result(KEEP).detail);
+        eq(result(BAND).status, "yes", result(BAND).detail);
+        ok(result(BAND).detail.indexOf("part on top") > 0 && result(BAND).detail.indexOf("app on top") > 0, result(BAND).detail);
+
+        eq(result(FLEX).status, "yes", result(FLEX).detail);
+        ok(result(FLEX).detail.indexOf("two such roots with no z-index: second on top; the first at z-index 1, the second with none: first on top") > 0, result(FLEX).detail);
+        eq(window.getComputedStyle(cell("flexnumber").firstChild.firstChild).position, "static", "the root under test is not positioned");
+        eq(cell("flexnumber").firstChild.firstChild.getBoundingClientRect().width, 0, "and has no width of its own");
+
+        // an engine where a z-index does nothing for such a root: no; one that only differs on the rest: partial
+        const flexRoot = cell("flexnumber").firstChild.firstChild, flexIsolated = cell("flexisolated").firstChild.firstChild;
+
+        flexRoot.style.zIndex = "";
+        run();
+        eq(result(FLEX).status, "no", result(FLEX).detail);
+        flexRoot.style.zIndex = "1"; flexIsolated.style.isolation = "";
+        run();
+        eq(result(FLEX).status, "partial", result(FLEX).detail);
+        flexIsolated.style.isolation = "isolate";
+
+        // an engine that orders them otherwise is said to, case by case
+        const first = cell("number").firstChild;
+
+        first.style.zIndex = "";
+        run();
+        eq(result(ORDER).status, "no"); ok(result(ORDER).detail.indexOf("second on top (a browser: first)") > 0, result(ORDER).detail);
+        first.style.zIndex = "1";
+
+        // one where a root keeps its inner layers in by itself
+        const later = cell("reach").lastChild;
+
+        later.style.zIndex = "11";
+        run();
+        eq(result(REACH).status, "partial", result(REACH).detail);
+        later.style.zIndex = "";
+
+        // one that takes no notice of isolation, and one where even a z-index does not keep the part in
+        const isolated = cell("isolated").firstChild, numbered = cell("numbered").firstChild;
+
+        isolated.style.isolation = "";
+        run();
+        eq(result(KEEP).status, "partial", result(KEEP).detail); ok(result(KEEP).detail.indexOf("isolation: isolate does not") > 0);
+        numbered.style.zIndex = "";
+        run();
+        eq(result(KEEP).status, "no", result(KEEP).detail);
+        isolated.style.isolation = "isolate"; numbered.style.zIndex = "1";
+
+        // an app at 4 over the game's part at 5 would be said
+        const part = cell("under5").querySelector("[data-cp-layer=part]");
+
+        part.style.zIndex = "3";
+        run();
+        eq(result(BAND).status, "no", result(BAND).detail);
+        part.style.zIndex = "5";
+
+        // no answer (not laid out, covered): a warning, not a verdict
+        L.root.style.display = "none";
+        run();
+        [ORDER, REACH, KEEP, BAND, FLEX].forEach(function (name) { eq(result(name).status, "warn", name); ok(result(name).detail.indexOf("the fixture gave no answer") === 0, result(name).detail); });
+        L.root.style.display = "";
+
+        // the page: no app roots here to begin with
+        eq(result(PAGE).status, "warn"); eq(result(PAGE).detail, "no app roots on this page");
+
+        const a = document.createElement("div"), b = document.createElement("div"), inside = document.createElement("div"), hidden = document.createElement("div");
+        const bare = document.createElement("div"), panel = document.createElement("div"), empty = document.createElement("div");
+
+        // a root as many apps have it: not positioned, no size, its panel a positioned child; and one with nothing in it
+        bare.setAttribute("data-app", "bare"); empty.setAttribute("data-app", "empty");
+        panel.style.cssText = "position: fixed; left: 380px; top: 380px; width: 50px; height: 50px;";
+        bare.appendChild(panel);
+        const hud = document.createElement("ks-hud"), mfd = document.createElement("div");
+
+        a.setAttribute("data-app", "early"); b.setAttribute("data-app", "late"); hidden.setAttribute("data-app", "unseen");
+        a.style.cssText = "position: absolute; left: 300px; top: 300px; width: 100px; height: 100px;";
+        b.style.cssText = "position: absolute; left: 350px; top: 350px; width: 100px; height: 100px; opacity: 0.5;";
+        hidden.style.cssText = "position: absolute; left: 300px; top: 300px; width: 100px; height: 100px; visibility: hidden;";
+        inside.style.cssText = "position: absolute; z-index: 7; width: 5px; height: 5px;";
+        a.appendChild(inside);
+        hud.id = "mainHUD"; mfd.id = "mfd"; mfd.style.cssText = "position: absolute; z-index: 5;";
+        hud.appendChild(mfd);
+        [hud, a, b, hidden, bare, empty].forEach(function (node) { document.body.appendChild(node); });
+
+        try {
+            run();
+            eq(result(PAGE).status, "yes", result(PAGE).detail);
+            ok(result(PAGE).detail.indexOf("5 app root(s), in document order: early (z-index auto, absolute; inside: 1 z-index(es), the highest 7); late (z-index auto, absolute, opacity 0.5); unseen (z-index auto, absolute); bare (z-index auto, static, no size of its own); empty (z-index auto, static, nothing with a size)") === 0, result(PAGE).detail);
+            ok(result(PAGE).detail.indexOf("late and bare: bare on top at their overlap's middle") > 0, "a root with no size is placed by its panel: " + result(PAGE).detail);
+            ok(result(PAGE).detail.indexOf("empty and") < 0 && result(PAGE).detail.indexOf("and empty") < 0, "one with nothing in it overlaps nothing");
+            ok(window.__log.some(function (l) { return l.indexOf("[layers] overlap: late and bare: bare on top at their overlap's middle") >= 0; }), "each pair in a log line of its own");
+            ok(result(PAGE).detail.indexOf("The game's HUD parts with a z-index: <div#mfd> 5.") > 0, result(PAGE).detail);
+            ok(result(PAGE).detail.indexOf("Apps that overlap now: early and late: late on top at their overlap's middle") > 0, result(PAGE).detail);
+            ok(result(PAGE).detail.indexOf("the earlier one") < 0, "the hidden one is no part of it");
+            a.style.zIndex = "1";
+            run();
+            ok(result(PAGE).detail.indexOf("early (z-index 1, absolute;") > 0, result(PAGE).detail);
+            ok(result(PAGE).detail.indexOf("early and late: early on top at their overlap's middle (the earlier one); early and bare: early on top at their overlap's middle (the earlier one); late and bare: bare on top at their overlap's middle; the earlier one on top in 2") > 0, result(PAGE).detail);
+        } finally {
+            [hud, a, b, hidden, bare, empty].forEach(function (node) { document.body.removeChild(node); });
+        }
+
+        a.style.cssText = "position: absolute; left: 300px; top: 300px; width: 100px; height: 100px;";
+        document.body.appendChild(a);
+        run();
+        document.body.removeChild(a);
+        ok(window.__log.some(function (l) { return l.indexOf("[layers] overlap: no two apps overlap now") >= 0; }), "and when none do, that is said");
+
+        // the move: nothing said before it is made; then what was there before, right after, and a moment later
+        eq(result(MOVE).status, "warn"); ok(result(MOVE).detail.indexOf("not measured yet") === 0, result(MOVE).detail);
+        CapabilitiesProbe.layerSteps.set();
+        eq(L.move.scroller.scrollTop, 20, "a scroll position to keep");
+        CapabilitiesProbe.layerSteps.move();
+        ok(L.move.holder.lastChild === L.move.mover, "moved to the end of its parent");
+        run();
+        eq(result(MOVE).status, "warn", "not read a second time yet"); ok(result(MOVE).detail.indexOf("So far: before scrollTop 20, value \"kept\"; right after scrollTop 0, value \"kept\"; not read again yet") > 0, result(MOVE).detail);
+        CapabilitiesProbe.layerSteps.later();
+        run();
+        eq(result(MOVE).status, "no", "a browser loses the scroll position: " + result(MOVE).detail);
+        ok(result(MOVE).detail.indexOf("a moment later scrollTop 0, value \"kept\"") > 0, result(MOVE).detail);
+        ok(window.__log.some(function (l) { return l.indexOf("[layers] an element moved to the end of its parent: before scrollTop 20") >= 0; }), "logged");
+        // an engine that keeps both
+        L.moved.later.scrollTop = 20;
+        run();
+        eq(result(MOVE).status, "yes");
+        // one where the position could not be set says nothing of it
+        L.moved.before.scrollTop = 0;
+        run();
+        eq(result(MOVE).status, "warn");
+    });
+
     t("a count and a press still held at detach, for the next attach to start afresh from", function () {
         const P = CapabilitiesProbe.pointer;
         window.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true })); window.dispatchEvent(new MouseEvent("mouseup", { button: 2, bubbles: true }));
