@@ -11,6 +11,8 @@
 
 - An app comes to the front of the other apps when it is pressed, as a window does; the last four pressed keep their order. Apps stay under the game's layered widgets (MFD, chat, warnings).
 - A part inside an app that has its own `z-index` no longer shows through a neighbouring app once an app has been pressed.
+- The game's own apps (speedometer, tyres, radar...) come to the front when pressed as well, in one order with yours; the drawer's new switch "The game's apps come to the front when pressed" turns that off. `loader.raisedWidgets()`, `drawer.raiseGameOn()`.
+- The order is kept between sessions, separately for the racing HUD and the free-roam HUD. `loader.restoreRaised()`.
 - `"raise": false` in `app.json` turns this off for an app; a root with a `z-index` of its own is left alone. `loader.raise(name)` and `loader.raised()`.
 
 ### Panels
@@ -23,6 +25,8 @@
 - While a button is held, what the page is sent at the screen's edge is logged: a release, a leave, lost focus, moves after a silence, and what follows a release there.
 - New group "Layers": what is drawn over what (document order, z-index, what keeps a root's inner layers in), the page's app roots and who covers whom, and what an element keeps when it is moved.
 - Layers: what an inline style reads as unset, written and cleared, and what the loader goes by when it raises an app.
+- Layers: the game's own widgets and their layers, what the game does to one while it is pressed, and whether a layer written on one is taken (tried for a moment, then taken off).
+- New row "an element contains itself".
 
 ## 0.31.0 — 2026-12-29
 

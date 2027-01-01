@@ -134,7 +134,7 @@ ACEUIAppLoader.drawer = (function () {
         toggleKey: "toggleKey", pinned: "pinned", hint: "hint",
         side: "side", triple: "triple", offset: "offset", width: "width", top: "top", bottom: "bottom",
         scale: "scale", opacity: "opacity", motion: "motion",
-        rightClick: "rightClick", highlight: "highlight", updateBar: "updateBar", gameApps: "gameApps", developer: "developer", fastLoad: "fastLoad"
+        rightClick: "rightClick", highlight: "highlight", updateBar: "updateBar", gameApps: "gameApps", raiseGame: "raiseGame", developer: "developer", fastLoad: "fastLoad"
     };
 
     const SIDE_RIGHT = "right";
@@ -444,6 +444,8 @@ ACEUIAppLoader.drawer = (function () {
             hint: "while the pointer is on an app's row here, its widgets on the HUD are tinted red with its name, so you can see which is which. Nothing shows for an app that is off or has no widget" },
         { key: KEY.gameApps, type: "toggle", label: "List the game's own apps", value: true,
             hint: "the game's own HUD apps (speedometer, tyres, map...) get a switch each under GAME APPS, below your apps. They are the game's own switches, the ones in Settings > Gameplay, so either place changes both" },
+        { key: KEY.raiseGame, type: "toggle", label: "The game's apps come to the front when pressed", value: true,
+            hint: "a press on one of the game's own HUD apps (speedometer, tyres, radar...) brings it in front of your apps and of the game's other apps, as a press on one of your apps does. Off: the game's apps are left exactly as the game draws them" },
         // the developer switch, kept in its own stores as it always was (and on Settings > Gameplay > UI APPS as well):
         // this row mirrors it (syncDeveloper), it is not a second copy of the choice
         { key: KEY.developer, type: "toggle", label: "Show developer apps", value: false,
@@ -2298,6 +2300,16 @@ ACEUIAppLoader.drawer = (function () {
         return options().rightClick !== false;
     };
 
+    /** The player's switch for the game's own widgets coming to the front when pressed (ACEUIAppLoader.loader asks). */
+    const raiseGameOn = function () {
+        const settings = ACEUIAppLoader.settings;
+
+        // as rightClickOn: the stored choice until the drawer has declared its settings
+        if (settings && !settings.specs(DRAWER_APP).length) { return settings.stored(DRAWER_APP)[KEY.raiseGame] !== false; }
+
+        return options().raiseGame !== false;
+    };
+
     const paintPin = function () {
         if (!state.pin) { return; }
 
@@ -2664,6 +2676,9 @@ ACEUIAppLoader.drawer = (function () {
 
         // every key, so Reset to defaults brings the group back too
         if (state.built) { ACEUIAppLoader.safely("[drawer] game apps", syncGameGroup); }
+
+        // the game's apps no longer come to the front: those that had are as the game draws them, at once
+        if (ACEUIAppLoader.loader && typeof ACEUIAppLoader.loader.lowerWidgets === "function") { ACEUIAppLoader.loader.lowerWidgets(); }
 
         // the player flipped "Show developer apps" (not syncDeveloper filling it in): that is the developer switch
         if (key === KEY.developer && state.built && !state.devSyncing) {
@@ -3382,6 +3397,7 @@ ACEUIAppLoader.drawer = (function () {
         setPinned: setPinned,
         isPinned: isPinned,
         rightClickOn: rightClickOn,
+        raiseGameOn: raiseGameOn,
         isVisible: isVisible,
         applyStored: applyStored,
         adoptHudStore: adoptHudStore,

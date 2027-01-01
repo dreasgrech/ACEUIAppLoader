@@ -46,8 +46,9 @@ OPTIONS in the drawer's header opens the drawer's own options window. Changes ap
 | --- | --- | --- |
 | `rightClick` | on | a right-click on an app opens its options window, and shuts it |
 | `highlight` | on | pointing at a row outlines that app on the screen; see [Highlighting your app from the drawer](highlighting-your-app-from-the-drawer.md) |
-| `fastLoad` | off | loads apps faster, an experiment, from loader 0.31.0 |
-| `developer` | off | lists the developer tools, from loader 0.31.0 |
+| `fastLoad` | off | loads apps faster (experiment), from 0.31.0 |
+| `developer` | off | lists the developer tools, from 0.31.0 |
+| `raiseGame` | on | the game's apps rise when pressed, from 0.32.0 (not released yet) |
 | `gameApps` | on | lists the game's own apps below yours, from loader 0.31.0; see [The game's apps in the drawer](the-games-apps-in-the-drawer.md) |
 
 Off switches it off for every app at once. See [Right-click and the options window](right-click-and-the-options-window.md).

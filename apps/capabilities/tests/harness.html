@@ -499,6 +499,8 @@
         const real = window.ACEUIAppLoader.loader;
 
         run();
+        eq(result("an element contains itself").status, "yes");
+        eq(result("an element contains itself").detail, "itself boolean true, its child boolean true, an element outside it boolean false, null boolean false (a browser: true, true, false, false)");
         eq(result(INLINE).status, "yes", result(INLINE).detail);
         ok(result(INLINE).detail.indexOf("as a desktop browser reads them. unset: z-index string \"\", isolation string \"\", the style attribute string \"display: none;\"; "
             + "after writing \"4\" and \"isolate\": z-index string \"4\", isolation string \"isolate\", the style attribute string \"display: none; z-index: 4; isolation: isolate;\" "
@@ -513,7 +515,12 @@
         const a = document.createElement("div"), b = document.createElement("div");
 
         hud.id = "mainHUD"; widget.id = "speedo"; mfd.id = "mfd"; deep.id = "deep";
-        mfd.style.cssText = "position: absolute; z-index: 5;"; deep.style.cssText = "position: absolute; z-index: 1;";
+        // the game's own layers are its stylesheet's; one written on an element is the loader's
+        const sheet = document.createElement("style");
+
+        sheet.textContent = ".pr-five { position: absolute; z-index: 5; } .pr-one { position: absolute; z-index: 1; }";
+        document.head.appendChild(sheet);
+        mfd.className = "pr-five"; deep.className = "pr-one";
         widget.appendChild(mfd); mfd.appendChild(deep); hud.appendChild(widget);
         a.setAttribute("data-app", "one"); b.setAttribute("data-app", "two");
         a.style.zIndex = "4"; a.style.isolation = "isolate";
@@ -524,24 +531,34 @@
             run();
             eq(result(RAISE).status, "yes", result(RAISE).detail);
             eq(result(RAISE).detail, "the lowest layer of the game's HUD two levels down is 5, so apps have layers under it (1 part(s) with one, the first: <div#mfd> in <div#speedo> 5). "
-                + "Raised now: one. Roots with an inline z-index or isolation: one: inline z-index string \"4\", isolation string \"isolate\"");
+                + "Raised now: one; of the game's widgets: none. Widgets of the game's with an inline z-index: none. Roots with an inline z-index or isolation: one: inline z-index string \"4\", isolation string \"isolate\"");
             ok(logged("[layers] raise: the game's HUD, two levels down: <div#mfd> in <div#speedo> 5") >= 1, "each part in a line of its own");
             ok(logged("[layers] raise: on a root: one: inline z-index string \"4\", isolation string \"isolate\"") >= 1, "each root in a line of its own");
 
             // a part of the HUD at 1 leaves no layer: no
-            widget.style.cssText = "position: absolute; z-index: 1;";
+            widget.className = "pr-one";
             run();
             eq(result(RAISE).status, "no", result(RAISE).detail);
             ok(result(RAISE).detail.indexOf("is 1, so no layer is left under it (2 part(s) with one, the first: <div#speedo> 1, <div#mfd> in <div#speedo> 5)") > 0, result(RAISE).detail);
+            widget.className = "";
+
+            // a layer the loader wrote on a widget is not counted as the game's, and is said
+            widget.style.cssText = "position: absolute; z-index: 1;";
+            window.ACEUIAppLoader.loader = Object.assign({}, real, { raised: function () { return ["one"]; }, raisedWidgets: function () { return ["speedo"]; } });
+            run();
+            eq(result(RAISE).status, "yes", result(RAISE).detail);
+            ok(result(RAISE).detail.indexOf("is 5, so apps have layers under it (1 part(s) with one, the first: <div#mfd> in <div#speedo> 5). Raised now: one; of the game's widgets: speedo. "
+                + "Widgets of the game's with an inline z-index: <div#speedo> inline z-index string \"1\". Roots") > 0, result(RAISE).detail);
+            ok(logged("[layers] raise: on a widget of the game's: <div#speedo> inline z-index string \"1\"") >= 1, "in a line of its own");
             widget.style.cssText = "";
 
             // nothing with a layer there
-            mfd.style.zIndex = "";
+            mfd.className = "";
             window.ACEUIAppLoader.loader = Object.assign({}, real, { raised: function () { return []; } });
             a.style.zIndex = ""; a.style.isolation = "";
             run();
             eq(result(RAISE).status, "yes");
-            eq(result(RAISE).detail, "the game's HUD has no layer two levels down (0 part(s) with one). Raised now: none. Roots with an inline z-index or isolation: none");
+            eq(result(RAISE).detail, "the game's HUD has no layer two levels down (0 part(s) with one). Raised now: none; of the game's widgets: none. Widgets of the game's with an inline z-index: none. Roots with an inline z-index or isolation: none");
 
             // a loader from before apps were raised
             window.ACEUIAppLoader.loader = Object.assign({}, real, { raised: undefined });
@@ -550,6 +567,125 @@
         } finally {
             window.ACEUIAppLoader.loader = real;
             [hud, a, b].forEach(function (node) { document.body.removeChild(node); });
+            document.head.removeChild(sheet);
+        }
+    });
+
+    t("layers: the game's widgets are listed with their layers, a press on one is read at the press and a moment later, and a layer is tried on one against a part laid over it and taken off again", function () {
+        const result = function (name) { return state.results[rowIndex(name)]; };
+        const run = function () { CapabilitiesProbe.runAll(state); };
+        const LIST = "layers: the game's widgets", PRESS = "layers: a game widget while it is pressed", TRY = "layers: a layer written on a game widget";
+        const W = CapabilitiesProbe.widgetWatch, steps = CapabilitiesProbe.widgetSteps;
+        const logged = function (text) { return window.__log.filter(function (l) { return l.indexOf(text) >= 0; }).length; };
+        const children = document.body.children.length;
+        const press = function (node, button) {
+            node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: button }));
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: button, clientX: 5, clientY: 5 }));
+        };
+
+        steps.undo(); W.trial = null; W.presses.length = 0; W.count = 0;
+        run();
+        [LIST, PRESS, TRY].forEach(function (name) { eq(result(name).status, "warn", name); eq(result(name).detail, "no HUD of the game's here", name); });
+        steps.pick();
+        eq(W.trial, null, "nothing is tried where the game has no HUD");
+
+        const hud = document.createElement("ks-hud"), body = document.createElement("div");
+        const tyres = document.createElement("ks-hudtyres"), radar = document.createElement("ks-hudradar"), mfd = document.createElement("ks-mfd"), gone = document.createElement("ks-hudflags");
+        const blurred = document.createElement("ks-hudspeedo-radial"), dot = document.createElement("div"), low = document.createElement("div"), glass = document.createElement("span");
+        const BOX = "position: absolute; width: 60px; height: 40px; top: 300px; ";
+
+        hud.id = "mainHUD"; tyres.id = "tyres"; radar.id = "radar"; mfd.id = "mfd"; gone.id = "flags"; blurred.id = "speedo";
+        blurred.style.cssText = BOX + "left: 100px; filter: blur(0px);";
+        tyres.style.cssText = BOX + "left: 200px;";
+        radar.style.cssText = BOX + "left: 300px;";
+        mfd.style.cssText = BOX + "left: 400px; z-index: 5;";
+        gone.style.cssText = BOX + "left: 500px; display: none;";
+        dot.style.cssText = "position: absolute; z-index: 1;"; low.style.cssText = "position: absolute; z-index: -1;";
+        radar.appendChild(dot); radar.appendChild(low); tyres.appendChild(glass);
+        [blurred, tyres, radar, mfd, gone].forEach(function (node) { body.appendChild(node); });
+        hud.appendChild(body); document.body.appendChild(hud);
+
+        try {
+            run();
+            eq(result(LIST).status, "yes", result(LIST).detail);
+            eq(result(LIST).detail, "5 element(s) two levels under the game's HUD (each in a log line of its own). With a layer of their own: <ks-mfd#mfd> 5. "
+                + "With none: <ks-hudspeedo-radial#speedo>, <ks-hudtyres#tyres>, <ks-hudradar#radar>, <ks-hudflags#flags>");
+            ok(logged("[layers] widget: <ks-hudspeedo-radial#speedo> (absolute, z-index auto, 60 x 40 px; keeps its inner layers in by filter blur(0px))") >= 1, "what keeps inner layers in is said");
+            ok(logged("[layers] widget: <ks-hudradar#radar> (absolute, z-index auto, 60 x 40 px; inside: 2 z-index(es), -1 to 1)") >= 1, "and the layers inside, the lowest too");
+            ok(logged("[layers] widget: <ks-hudflags#flags> (absolute, z-index auto, not shown)") >= 1, "one not shown");
+            ok(logged("[layers] widget: <ks-mfd#mfd> (absolute, z-index 5, 60 x 40 px)") >= 1);
+
+            // presses: nothing said until one was read a moment later
+            eq(result(PRESS).status, "warn"); ok(result(PRESS).detail.indexOf("no widget of the game's pressed yet") === 0, result(PRESS).detail);
+            press(glass, 0); press(tyres, 2); press(document.body, 0);
+            eq(W.count, 2, "a press elsewhere is none of theirs");
+            // the game's rule for a pressed one, were it ever to match
+            tyres.className = "mousedown"; tyres.style.zIndex = "200";
+            steps.held();
+            tyres.className = ""; tyres.style.zIndex = "";
+            run();
+            eq(result(PRESS).status, "partial", result(PRESS).detail);
+            ok(result(PRESS).detail.indexOf("2 press(es) on the game's widgets, 2 of those read with a layer a moment later. The last: <ks-hudtyres#tyres> (on <span> inside it; at the press: no class, z-index auto, inline string \"\"; "
+                + "later: class \"mousedown\", z-index 200, inline string \"200\"); <ks-hudtyres#tyres> (on the widget itself;") === 0, result(PRESS).detail);
+            ok(logged("[layers] widget pressed: <ks-hudtyres#tyres>, the press on the widget itself, e.button 2; at the press: no class, z-index auto, inline string \"\"; 120 ms later: class \"mousedown\", z-index 200") >= 1, "logged");
+            W.presses.length = 0; W.count = 0;
+            press(radar, 0);
+            steps.held();
+            run();
+            eq(result(PRESS).status, "yes", result(PRESS).detail);
+            ok(result(PRESS).detail.indexOf("1 press(es) on the game's widgets, none with a layer a moment later: the game lifts nothing while it is pressed.") === 0, result(PRESS).detail);
+
+            // the trial: the first that keeps nothing in by itself, with no layer of its own, shown
+            eq(result(TRY).status, "warn"); ok(result(TRY).detail.indexOf("not measured yet") === 0, result(TRY).detail);
+            steps.pick();
+            eq(W.trial.node, tyres, "not the blurred one, not the one with a layer, not the hidden one");
+            eq(document.body.children.length, children + 2, "the part laid over it");
+            eq(W.trial.cover.style.zIndex, "3"); eq(document.elementFromPoint(230, 320), W.trial.cover, "over the widget's middle");
+            steps.pick();
+            eq(document.body.children.length, children + 2, "picked once");
+            steps.write();
+            eq(tyres.style.zIndex, "4");
+            steps.lower();
+            eq(tyres.style.zIndex, "2");
+            run();
+            eq(result(TRY).status, "warn", "not said before it is over");
+            steps.end();
+            eq(tyres.style.zIndex, "", "taken off"); eq(tyres.getAttribute("style"), BOX + "left: 200px;", "the widget is as it was");
+            eq(document.body.children.length, children + 1, "and the part is gone");
+            run();
+            eq(result(TRY).status, "yes", result(TRY).detail);
+            eq(result(TRY).detail, "a layer written on a game widget is taken, and stands among the layers of the page, not of the game's HUD alone; taken off, the widget is as it was. "
+                + "<ks-hudtyres#tyres> (absolute, z-index auto, 60 x 40 px) with the probe's part over its middle at 3. Before: inline string \"\", z-index auto, on top the probe's part. "
+                + "With 4 written: at once inline string \"4\", z-index 4; a moment later inline string \"4\", z-index 4, on top the widget. With 2: inline string \"2\", z-index 2, on top the probe's part. "
+                + "Taken off: inline string \"\", z-index auto, the style attribute as it was");
+            ok(logged("[layers] a layer tried on a game widget: <ks-hudtyres#tyres>") === 1, "logged once");
+
+            // a HUD that keeps its widgets' layers to itself: the widget never comes over the part
+            W.trial = null;
+            hud.style.cssText = "isolation: isolate;";
+            steps.pick(); steps.write(); steps.lower(); steps.end();
+            run();
+            eq(result(TRY).status, "no", result(TRY).detail);
+            ok(result(TRY).detail.indexOf("does not order it against a part outside the game's HUD as a browser would; taken off, the widget is as it was.") > 0, result(TRY).detail);
+            hud.style.cssText = "";
+
+            // stopped half way: the layer comes off and the part goes
+            W.trial = null;
+            steps.pick(); steps.write();
+            eq(tyres.style.zIndex, "4");
+            steps.undo();
+            eq(tyres.style.zIndex, ""); eq(document.body.children.length, children + 1);
+
+            // no widget fits: said, and nothing is touched
+            W.trial = null;
+            [blurred, tyres, radar].forEach(function (node) { node.style.display = "none"; });
+            steps.pick(); steps.write(); steps.lower(); steps.end();
+            run();
+            eq(result(TRY).status, "warn"); ok(result(TRY).detail.indexOf("no widget of the game's to try it on") === 0, result(TRY).detail);
+            eq(mfd.style.zIndex, "5", "the one with its own layer is never written on");
+        } finally {
+            steps.undo(); W.trial = null; W.presses.length = 0; W.count = 0;
+            document.body.removeChild(hud);
         }
     });
 

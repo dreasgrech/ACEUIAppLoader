@@ -53,12 +53,14 @@ From loader 0.32.0 (not released yet), an app a player presses comes to the fron
 - `isolation: isolate`, so that a part inside your app with a `z-index` stays inside your app;
 - a `z-index` from 1 to 4 on the few apps pressed last. Apps stay under the game's own layered widgets (its MFD, chat and warnings), its dialogs, and the loader's drawer and windows.
 
-Nothing is written until a player first presses an app.
+Nothing is written until a player's first press. The order is kept between sessions, for each HUD.
 
-From a script, `ACEUIAppLoader.loader.raise(name)` brings an app to the front as a press does, and `ACEUIAppLoader.loader.raised()` lists the apps raised, the front one first.
+From a script, `ACEUIAppLoader.loader.raise(name)` does what a press does, and `raised()` lists the apps raised, the front one first.
+
+The game's own apps share those layers when pressed; `raisedWidgets()` lists their ids.
 
 Set `"raise": false` and the loader writes neither style on your root.
 
-Do that when a part inside your root has to be drawn over other apps or over the game's widgets, such as a popup with a high `z-index`. Inside a raised root it would stay under them.
+Do that when a part inside your root, such as a popup with a high `z-index`, has to be drawn over other apps: inside a raised root it stays under them.
 
-A root that has a `z-index` of its own, from your stylesheet or set by your script, is left alone without the key.
+A root with a `z-index` of its own is left alone without the key.

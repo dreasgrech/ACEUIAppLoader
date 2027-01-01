@@ -1475,6 +1475,7 @@ const CapabilitiesProbe = (function () {
         const hud = document.getElementById(GAME_HUD_ID);
         const loader = window.ACEUIAppLoader && window.ACEUIAppLoader.loader;
         const low = [];
+        const lifted = [];
         const written = [];
         let lowest = null;
 
@@ -1485,7 +1486,12 @@ const CapabilitiesProbe = (function () {
 
                     try { z = parseInt(window.getComputedStyle(node).zIndex, 10); } catch (e) { z = NaN; }
 
-                    if (z > 0) {
+                    const inline = node.style.zIndex;
+
+                    // a layer written on the element is not the game's (its own are in its stylesheet): the loader's, on a widget pressed
+                    if (inline !== "" && inline !== undefined && inline !== null) {
+                        lifted.push(nodeSaid(node) + " inline z-index " + readSaid(inline));
+                    } else if (z > 0) {
                         low.push(nodeSaid(node) + (node === child ? "" : " in " + nodeSaid(child)) + " " + z);
                         lowest = lowest === null ? z : Math.min(lowest, z);
                     }
@@ -1507,6 +1513,7 @@ const CapabilitiesProbe = (function () {
         // the game's log cuts a long line short: each in a line of its own as well
         low.forEach(function (one) { log("[layers] raise: the game's HUD, two levels down: " + one); });
         written.forEach(function (one) { log("[layers] raise: on a root: " + one); });
+        lifted.forEach(function (one) { log("[layers] raise: on a widget of the game's: " + one); });
 
         if (!hud) { return { status: WARN, detail: "no HUD of the game's here" }; }
 
@@ -1517,9 +1524,376 @@ const CapabilitiesProbe = (function () {
             detail: (lowest === null ? "the game's HUD has no layer two levels down" : "the lowest layer of the game's HUD two levels down is " + lowest
                 + (lowest > 1 ? ", so apps have layers under it" : ", so no layer is left under it"))
                 + " (" + low.length + " part(s) with one" + (low.length ? ", the first: " + low.slice(0, LAYER_SAID_MAX).join(", ") : "") + "). Raised now: "
-                + (raised.length ? raised.join(", ") : "none") + ". Roots with an inline z-index or isolation: "
+                + (raised.length ? raised.join(", ") : "none")
+                + (loader && typeof loader.raisedWidgets === "function" ? "; of the game's widgets: " + (loader.raisedWidgets().join(", ") || "none") : "")
+                + ". Widgets of the game's with an inline z-index: " + (lifted.length ? lifted.join(", ") : "none") + ". Roots with an inline z-index or isolation: "
                 + (written.length ? written.slice(0, LAYER_SAID_MAX).join("; ") + (written.length > LAYER_SAID_MAX ? "; and " + (written.length - LAYER_SAID_MAX) + " more" : "") : "none")
         };
+    };
+
+    /*
+     * The game's own widgets (2027-01-01): whether one of them can be brought to the front with
+     * the apps. Each is an element two levels under the game's HUD. What is asked of the game:
+     * which they are and what layers they have, what the game does to one while it is pressed
+     * (its stylesheet has a rule that would lift a pressed one to 200), and whether a layer
+     * written on one is taken: tried for a moment on one widget, against a small part of the
+     * probe's laid over it, and taken off again.
+     */
+    const WIDGET_TRY_LAYER = "4";
+    const WIDGET_COVER_LAYER = "3";
+    const WIDGET_LOW_LAYER = "2";
+    const WIDGET_MIN_PX = 12;
+    const WIDGET_PRESS_MAX = 12;
+    const WIDGET_HELD_MS = 120;
+    const WIDGET_FIRST_STEP = 4;
+    const widgetWatch = { presses: [], count: 0, trial: null, timers: [] };
+
+    /** The elements two levels under the game's HUD: its widgets among them. */
+    const gameWidgets = function () {
+        const hud = document.getElementById(GAME_HUD_ID);
+        const found = [];
+
+        if (hud) {
+            Array.prototype.forEach.call(hud.children, function (child) {
+                Array.prototype.forEach.call(child.children, function (node) { found.push(node); });
+            });
+        }
+
+        return found;
+    };
+
+    /** The element two levels under the game's HUD that `node` is or is inside, or null. */
+    const gameWidgetOf = function (node) {
+        const hud = document.getElementById(GAME_HUD_ID);
+        let current = node;
+
+        if (!hud || !current || !hud.contains(current)) { return null; }
+
+        while (current && current.parentNode && current.parentNode.parentNode !== hud) { current = current.parentNode; }
+
+        return current && current.parentNode && current.parentNode.parentNode === hud ? current : null;
+    };
+
+    const widgetStyle = function (node) {
+        let cs = null;
+
+        try { cs = window.getComputedStyle(node); } catch (e) { cs = null; }
+
+        if (!cs) { return null; }
+
+        const box = node.getBoundingClientRect();
+        const keeps = [];
+
+        if (cs.filter && cs.filter !== "none") { keeps.push("filter " + cs.filter); }
+
+        if (cs.opacity !== undefined && cs.opacity !== "" && Number(cs.opacity) < 1) { keeps.push("opacity " + cs.opacity); }
+
+        if (cs.transform && cs.transform !== "none") { keeps.push("transform"); }
+
+        if (cs.isolation === "isolate") { keeps.push("isolated"); }
+
+        return {
+            position: cs.position, z: cs.zIndex, display: cs.display, visibility: cs.visibility, keeps: keeps,
+            shown: cs.display !== "none" && cs.visibility !== "hidden" && box.width >= 1 && box.height >= 1,
+            box: { left: box.left, top: box.top, width: box.width, height: box.height }
+        };
+    };
+
+    /** The z-indexes set inside a widget: how many, the lowest and the highest. */
+    const widgetInner = function (node) {
+        const all = node.querySelectorAll("*");
+        const found = { count: 0, min: null, max: null };
+
+        for (let i = 0; i < all.length && i < LAYER_WALK_MAX; i += 1) {
+            let z = NaN;
+
+            try { z = parseInt(window.getComputedStyle(all[i]).zIndex, 10); } catch (e) { z = NaN; }
+
+            if (isFinite(z)) {
+                found.count += 1;
+                found.min = found.min === null ? z : Math.min(found.min, z);
+                found.max = found.max === null ? z : Math.max(found.max, z);
+            }
+        }
+
+        return found;
+    };
+
+    const widgetSaid = function (node) {
+        const style = widgetStyle(node);
+        const inner = widgetInner(node);
+
+        if (!style) { return nodeSaid(node) + " (its style could not be read)"; }
+
+        return nodeSaid(node) + " (" + style.position + ", z-index " + style.z + (style.shown ? ", " + Math.round(style.box.width) + " x " + Math.round(style.box.height) + " px" : ", not shown")
+            + (style.keeps.length ? "; keeps its inner layers in by " + style.keeps.join(", ") : "")
+            + (inner.count ? "; inside: " + inner.count + " z-index(es), " + inner.min + " to " + inner.max : "") + ")";
+    };
+
+    const layersWidgetsCheck = function () {
+        const hud = document.getElementById(GAME_HUD_ID);
+
+        if (!hud) { return { status: WARN, detail: "no HUD of the game's here" }; }
+
+        const all = gameWidgets();
+        const free = [];
+        const layered = [];
+
+        all.forEach(function (node) {
+            const style = widgetStyle(node);
+
+            log("[layers] widget: " + widgetSaid(node));
+
+            if (style && isFinite(parseInt(style.z, 10))) { layered.push(nodeSaid(node) + " " + style.z); } else { free.push(nodeSaid(node)); }
+        });
+
+        if (!all.length) { return { status: WARN, detail: "nothing two levels under the game's HUD" }; }
+
+        return {
+            status: YES,
+            detail: all.length + " element(s) two levels under the game's HUD (each in a log line of its own). With a layer of their own: "
+                + (layered.length ? layered.join(", ") : "none") + ". With none: " + (free.length ? free.join(", ") : "none")
+        };
+    };
+
+    const widgetClasses = function (node) {
+        const name = typeof node.className === "string" ? node.className.trim() : "";
+
+        return name ? "class \"" + name + "\"" : "no class";
+    };
+
+    const widgetNow = function (node) {
+        let z = "unread";
+
+        try { z = window.getComputedStyle(node).zIndex; } catch (e) { z = "unread"; }
+
+        return widgetClasses(node) + ", z-index " + z + ", inline " + readSaid(node.style.zIndex);
+    };
+
+    const readPress = function (press) {
+        let z = NaN;
+
+        if (press.held !== null) { return; }
+
+        try { z = parseInt(window.getComputedStyle(press.node).zIndex, 10); } catch (err) { z = NaN; }
+
+        press.held = widgetNow(press.node);
+        press.lifted = isFinite(z);
+        log("[layers] widget pressed: " + press.widget + ", the press on " + press.on + ", e.button " + press.button + "; at the press: " + press.down + "; " + WIDGET_HELD_MS + " ms later: " + press.held);
+    };
+
+    /** Read now every press not read yet (the timers do, a moment after each). */
+    const readPresses = function () {
+        widgetWatch.presses.forEach(readPress);
+    };
+
+    const onWidgetDown = function (e) {
+        const widget = gameWidgetOf(e.target);
+
+        if (!widget) { return; }
+
+        widgetWatch.count += 1;
+
+        if (widgetWatch.presses.length >= WIDGET_PRESS_MAX) { return; }
+
+        const press = { node: widget, widget: nodeSaid(widget), on: e.target === widget ? "the widget itself" : nodeSaid(e.target) + " inside it", button: e.button, down: widgetNow(widget), held: null, lifted: false };
+
+        widgetWatch.presses.push(press);
+        widgetWatch.timers.push(window.setTimeout(function () {
+            ACEUIAppLoader.safely("[capabilities] layers", function () { readPress(press); });
+        }, WIDGET_HELD_MS));
+    };
+
+    const layersWidgetPressCheck = function () {
+        const presses = widgetWatch.presses.filter(function (press) { return press.held !== null; });
+
+        if (!document.getElementById(GAME_HUD_ID)) { return { status: WARN, detail: "no HUD of the game's here" }; }
+
+        if (!presses.length) { return { status: WARN, detail: "no widget of the game's pressed yet: press and hold one or two, then Re-run" }; }
+
+        const lifted = presses.filter(function (press) { return press.lifted; });
+
+        return {
+            status: lifted.length ? PARTIAL : YES,
+            detail: widgetWatch.count + " press(es) on the game's widgets" + (lifted.length ? ", " + lifted.length + " of those read with a layer a moment later" : ", none with a layer a moment later: the game lifts nothing while it is pressed")
+                + ". The last: " + presses.slice(-3).map(function (press) { return press.widget + " (on " + press.on + "; at the press: " + press.down + "; later: " + press.held + ")"; }).join("; ")
+        };
+    };
+
+    const watchWidgets = function (bag) {
+        bag.on(window, "mousedown", onWidgetDown, true);
+    };
+
+    /** The widget a layer is tried on: shown, big enough, with no layer of its own; one that keeps nothing in by itself first. */
+    const widgetForTrial = function () {
+        const fit = gameWidgets().map(function (node) { return { node: node, style: widgetStyle(node) }; }).filter(function (one) {
+            return one.style && one.style.shown && !isFinite(parseInt(one.style.z, 10)) && one.style.position !== "static"
+                && one.style.box.width >= WIDGET_MIN_PX && one.style.box.height >= WIDGET_MIN_PX
+                && one.style.box.left >= 0 && one.style.box.top >= 0
+                && one.style.box.left + one.style.box.width <= window.innerWidth && one.style.box.top + one.style.box.height <= window.innerHeight;
+        });
+        const plain = fit.filter(function (one) { return !one.style.keeps.length; });
+
+        return plain.length ? plain[0] : (fit.length ? fit[0] : null);
+    };
+
+    const trialHit = function () {
+        const trial = widgetWatch.trial;
+        const hit = typeof document.elementFromPoint === "function" ? document.elementFromPoint(trial.x, trial.y) : null;
+
+        if (hit && (hit === trial.node || trial.node.contains(hit))) { return "the widget"; }
+
+        if (hit && hit === trial.cover) { return "the probe's part"; }
+
+        return nodeSaid(hit);
+    };
+
+    const trialRead = function () {
+        const node = widgetWatch.trial.node;
+        let z = "unread";
+        let attribute = null;
+
+        try { z = window.getComputedStyle(node).zIndex; } catch (e) { z = "unread"; }
+
+        try { attribute = node.getAttribute("style"); } catch (e) { attribute = "threw"; }
+
+        return { inline: node.style.zIndex, z: z, attribute: attribute };
+    };
+
+    const trialPick = function () {
+        const found = widgetForTrial();
+
+        if (widgetWatch.trial || !document.getElementById(GAME_HUD_ID)) { return; }
+
+        if (!found) { widgetWatch.trial = { node: null, done: true }; return; }
+
+        const cover = document.createElement("div");
+        const x = Math.round(found.style.box.left + found.style.box.width / 2);
+        const y = Math.round(found.style.box.top + found.style.box.height / 2);
+
+        cover.style.position = "fixed";
+        cover.style.left = (x - LAYER_CELL_PX / 2) + "px";
+        cover.style.top = (y - LAYER_CELL_PX / 2) + "px";
+        cover.style.width = LAYER_CELL_PX + "px";
+        cover.style.height = LAYER_CELL_PX + "px";
+        cover.style.zIndex = WIDGET_COVER_LAYER;
+        document.body.appendChild(cover);
+        widgetWatch.trial = { node: found.node, said: widgetSaid(found.node), cover: cover, x: x, y: y, done: false, steps: {} };
+        widgetWatch.trial.steps.before = trialRead();
+    };
+
+    const trialWrite = function () {
+        const trial = widgetWatch.trial;
+
+        if (!trial || trial.done) { return; }
+
+        trial.steps.beforeHit = trialHit();
+        trial.node.style.zIndex = WIDGET_TRY_LAYER;
+        trial.steps.written = trialRead();
+    };
+
+    const trialLower = function () {
+        const trial = widgetWatch.trial;
+
+        if (!trial || trial.done) { return; }
+
+        trial.steps.high = trialRead();
+        trial.steps.highHit = trialHit();
+        trial.node.style.zIndex = WIDGET_LOW_LAYER;
+    };
+
+    /** Take the trial's layer off the widget and its part off the page, whatever step it had reached. */
+    const trialUndo = function () {
+        const trial = widgetWatch.trial;
+
+        if (!trial || !trial.node || trial.undone) { return; }
+
+        const was = trial.steps.before.inline;
+
+        trial.node.style.zIndex = was === undefined || was === null ? "" : was;
+
+        if (trial.cover.parentNode) { trial.cover.parentNode.removeChild(trial.cover); }
+
+        trial.undone = true;
+    };
+
+    const trialSaid = function () {
+        const trial = widgetWatch.trial;
+        const steps = trial.steps;
+        const read = function (one) { return "inline " + readSaid(one.inline) + ", z-index " + one.z; };
+
+        return trial.said + " with the probe's part over its middle at " + WIDGET_COVER_LAYER + ". Before: " + read(steps.before) + ", on top " + steps.beforeHit
+            + ". With " + WIDGET_TRY_LAYER + " written: at once " + read(steps.written) + "; a moment later " + read(steps.high) + ", on top " + steps.highHit
+            + ". With " + WIDGET_LOW_LAYER + ": " + read(steps.low) + ", on top " + steps.lowHit
+            + ". Taken off: " + read(steps.after) + ", the style attribute " + (steps.after.attribute === steps.before.attribute ? "as it was" : "now " + readSaid(steps.after.attribute) + ", before " + readSaid(steps.before.attribute));
+    };
+
+    const trialEnd = function () {
+        const trial = widgetWatch.trial;
+
+        if (!trial || trial.done) { return; }
+
+        trial.steps.low = trialRead();
+        trial.steps.lowHit = trialHit();
+        trialUndo();
+        trial.steps.after = trialRead();
+        trial.done = true;
+        log("[layers] a layer tried on a game widget: " + trialSaid());
+    };
+
+    const layersWidgetLayerCheck = function () {
+        const trial = widgetWatch.trial;
+
+        if (!document.getElementById(GAME_HUD_ID)) { return { status: WARN, detail: "no HUD of the game's here" }; }
+
+        if (!trial || !trial.done) { return { status: WARN, detail: "not measured yet (a few seconds after the probe starts): Re-run" }; }
+
+        if (!trial.node) { return { status: WARN, detail: "no widget of the game's to try it on: none shown, on the screen and without a layer of its own" }; }
+
+        const steps = trial.steps;
+        // by what is written on it: in the game the computed z-index is a frame behind (seen 2027-01-01), so right
+        // after the layer comes off it still reads that layer
+        const back = steps.after.attribute === steps.before.attribute && String(steps.after.inline) === String(steps.before.inline);
+        const taken = steps.highHit === "the widget" && steps.lowHit === "the probe's part" && steps.beforeHit === "the probe's part";
+
+        return {
+            status: taken && back ? YES : (back ? NO : PARTIAL),
+            detail: (taken ? "a layer written on a game widget is taken, and stands among the layers of the page, not of the game's HUD alone" : "a layer written on a game widget does not order it against a part outside the game's HUD as a browser would")
+                + (back ? "; taken off, the widget is as it was. " : "; TAKEN OFF, THE WIDGET IS NOT AS IT WAS. ") + trialSaid()
+        };
+    };
+
+    const startWidgetTrial = function () {
+        widgetWatch.timers = widgetWatch.timers.concat([trialPick, trialWrite, trialLower, trialEnd].map(function (step, index) {
+            return window.setTimeout(function () { ACEUIAppLoader.safely("[capabilities] layers", step); }, MOVE_STEP_MS * (WIDGET_FIRST_STEP + index));
+        }));
+    };
+
+    const stopWidgets = function () {
+        widgetWatch.timers.splice(0).forEach(function (timer) { window.clearTimeout(timer); });
+        trialUndo();
+        widgetWatch.trial = null;
+        widgetWatch.presses = [];
+        widgetWatch.count = 0;
+    };
+
+    /** What contains() says of an element and itself, its child, and one outside it: code that asks "is the press inside this" leans on it. */
+    const containsCheck = function () {
+        const outer = document.createElement("div");
+        const inner = document.createElement("span");
+        const other = document.createElement("div");
+
+        outer.appendChild(inner);
+
+        if (typeof outer.contains !== "function") { return { status: NO, detail: "an element has no contains()" }; }
+
+        const self = outer.contains(outer);
+        const child = outer.contains(inner);
+        const outside = outer.contains(other);
+        const none = outer.contains(null);
+        const said = "itself " + readSaid(self) + ", its child " + readSaid(child) + ", an element outside it " + readSaid(outside) + ", null " + readSaid(none);
+
+        return { status: self === true && child === true && outside === false && none === false ? YES : NO, detail: said + " (a browser: true, true, false, false)" };
     };
 
     const layersMoveCheck = function () {
@@ -4804,7 +5178,11 @@ const CapabilitiesProbe = (function () {
             f("layers on this page", layersPageCheck),
             f("layers: an inline style read back", layersInlineCheck),
             f("layers: what the loader's raising goes by", layersRaiseCheck),
-            f("moving an element", layersMoveCheck)
+            f("moving an element", layersMoveCheck),
+            f("an element contains itself", containsCheck),
+            f("layers: the game's widgets", layersWidgetsCheck),
+            f("layers: a game widget while it is pressed", layersWidgetPressCheck),
+            f("layers: a layer written on a game widget", layersWidgetLayerCheck)
         ] },
         { cat: "Telemetry models (live)", checks: [
             f("ModelCurrentCar", inspectModel("ModelCurrentCar")),
@@ -6506,6 +6884,8 @@ const CapabilitiesProbe = (function () {
         }, PAGE_LOOK_MS);
         buildPointerFixture();
         buildLayersFixture();
+        watchWidgets(state.bag);
+        startWidgetTrial();
         state.bag.on(root, "click", function (e) { onClick(state, e); });
         state.bag.on(state.search, "input", function () { onSearchChange(state); });
         state.bag.on(state.search, "keyup", function () { onSearchChange(state); });
@@ -6561,6 +6941,7 @@ const CapabilitiesProbe = (function () {
 
         removePointerFixture();
         removeLayersFixture();
+        stopWidgets();
         endSilence("the probe stopped");
         closeTake("the probe stopped");
         unwatchActions(state);
@@ -6606,6 +6987,8 @@ const CapabilitiesProbe = (function () {
         edge: edge,
         layers: layers,
         layerSteps: { set: moveSet, move: moveNow, later: moveLater },
+        widgetWatch: widgetWatch,
+        widgetSteps: { pick: trialPick, write: trialWrite, lower: trialLower, end: trialEnd, undo: trialUndo, held: readPresses },
         lateStyle: lateStyle,
         loadTest3: loadTest3,
         loadTest2: loadTest2,

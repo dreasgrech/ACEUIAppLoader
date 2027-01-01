@@ -1099,19 +1099,47 @@ ACEUIAppLoader.loader = (function () {
      *   under the game's layered widgets, its dialogs and the loader's own drawer and windows,
      *   as it always was. One pressed longer ago than there are layers goes back to load order.
      *
-     * Nothing is written before the first press on an app, nothing while the page's apps are
+     * Nothing is written before the first press on an app or on a widget of the game's, nothing while the page's apps are
      * loading or to an app that did not load (a stylesheet may give a root a layer of its own),
      * and nothing at all on the game's menu pages. A root is left alone, with no inline style from
      * here, when its app.json says `"raise": false`, when it has a layer of its own (from its
      * stylesheet, or an inline one that is not the one written here, for as long as it is
      * there), or while its app is switched off.
+     *
+     * The game's own widgets come to the front the same way (2027-01-01, measured in game with the
+     * Capabilities Probe): each is an element two levels under the game's HUD, a layer written on
+     * one stands among the page's layers, and the game neither writes one itself nor takes ours
+     * off. Only the widget pressed is written on, and only its `z-index` (which keeps its inner
+     * layers in by itself; the game shows them so while its HUD fades in). One pressed is the one
+     * the game itself took the press for (`targettedwidget` on its HUD element). A widget with a
+     * layer of the game's own (its MFD, chat, warnings) is left alone, as an app's is. They share
+     * the layers and the order with the apps, under keys that no app's name can be (RAISE_GAME
+     * and the widget's id).
      */
     const RAISE_KEY = "raise";
     const RAISE_LAYERS_MAX = 4;
     const RAISE_HUD_ID = "mainHUD";
     const RAISE_ISOLATION = "isolate";
     const RAISE_NO_LAYER = "auto";
-    const raiseState = { order: [], marks: Object.create(null), said: false, why: "", whys: Object.create(null), lowest: "" };
+    /** What a key of one of the game's widgets begins with: a character no folder's name can hold, so no app's. */
+    const RAISE_GAME = "*";
+    /**
+     * In the game a computed z-index is a frame behind the inline one (measured 2027-01-01: "4"
+     * written reads "auto" at once, and taken off it still reads the old layer). For this long
+     * after a layer was taken off here, a computed value that is that very layer is not the
+     * element's own.
+     */
+    const RAISE_LAG_MS = 500;
+
+    const isGameKey = function (key) {
+        return String(key).charAt(0) === RAISE_GAME;
+    };
+
+    /** A key as the log names it. */
+    const raiseNamed = function (key) {
+        return isGameKey(key) ? "the game's widget #" + String(key).slice(RAISE_GAME.length) : String(key);
+    };
+    const raiseState = { order: [], marks: Object.create(null), said: false, saidGame: false, saidNoWidget: false, saidUnnamed: false, restored: false, restoring: false, saved: "", why: "", whys: Object.create(null), lowest: "" };
 
     /**
      * An inline style as text, "" where none is set. The game's engine reads an unset one as undefined
@@ -1127,6 +1155,19 @@ ACEUIAppLoader.loader = (function () {
     /** A value as the engine gave it, with its kind: what an inline style reads as differs between engines. */
     const raiseRead = function (value) {
         return typeof value + " " + (typeof value === "string" ? "\"" + value + "\"" : String(value));
+    };
+
+    /** Whether `node` is `ancestor` or inside it, by walking up. */
+    const raiseInside = function (ancestor, node) {
+        let current = node;
+
+        while (current && current !== ancestor) { current = current.parentNode; }
+
+        return Boolean(current) && current === ancestor;
+    };
+
+    const raiseTag = function (node) {
+        return node && node.tagName ? "<" + String(node.tagName).toLowerCase() + (node.id ? "#" + node.id : "") + ">" : String(node);
     };
 
     /** Once for each reason: why a press on an app did not bring it to the front. */
@@ -1155,11 +1196,24 @@ ACEUIAppLoader.loader = (function () {
         const hud = document.getElementById(RAISE_HUD_ID);
         let lowest = RAISE_LAYERS_MAX + 1;
 
+        // a widget written on here is not one of the game's layers, by the record and not by what its style reads
+        // (that is a frame behind, and says the old layer of one just lowered)
+        // Only one that carries a layer from here, or did a moment ago: a widget on record for a press that was refused
+        // (it has a layer of the game's own) still counts as the game's.
+        const now = Date.now();
+        const ours = Object.keys(raiseState.marks).filter(function (key) {
+            const mark = raiseState.marks[key];
+
+            return isGameKey(key) && (mark.layer !== "" || (mark.last !== "" && now - mark.loweredAt < RAISE_LAG_MS));
+        }).map(function (key) { return raiseState.marks[key].root; });
+
         raiseState.lowest = hud ? "" : "no #" + RAISE_HUD_ID + " in the page";
 
         if (hud) {
             Array.prototype.forEach.call(hud.children, function (child) {
                 [child].concat(Array.prototype.slice.call(child.children)).forEach(function (node) {
+                    if (ours.indexOf(node) >= 0) { return; }
+
                     const layer = layerOf(node);
 
                     if (layer > 0 && layer < lowest) {
@@ -1186,7 +1240,11 @@ ACEUIAppLoader.loader = (function () {
 
         if (raiseInline(mark.root, "zIndex") === mark.layer) { mark.root.style.zIndex = ""; }
 
-        if (raiseInline(mark.root, "zIndex") === "") { mark.layer = ""; }
+        if (raiseInline(mark.root, "zIndex") === "") {
+            mark.last = mark.layer;
+            mark.loweredAt = Date.now();
+            mark.layer = "";
+        }
     };
 
     /** The root of an app that takes part right now, or null: see the rules above. Writes nothing to an app's root that takes no part. */
@@ -1206,6 +1264,29 @@ ACEUIAppLoader.loader = (function () {
             return null;
         }
 
+        return raiseMarked(name, root);
+    };
+
+    /** The game's widget of a key, when it takes part right now, or null: an element two levels under the game's HUD, unless the player switched this off. */
+    const raiseWidget = function (key) {
+        const hud = document.getElementById(RAISE_HUD_ID);
+        const node = document.getElementById(String(key).slice(RAISE_GAME.length));
+        const drawer = ACEUIAppLoader.drawer;
+
+        raiseState.why = "";
+
+        if (!hud || !node || !node.parentNode || node.parentNode.parentNode !== hud
+            || (drawer && typeof drawer.raiseGameOn === "function" && !drawer.raiseGameOn())) { return null; }
+
+        return raiseMarked(key, node);
+    };
+
+    const raiseTarget = function (key) {
+        return isGameKey(key) ? raiseWidget(key) : raiseRoot(key);
+    };
+
+    /** The element of a key, unless it has a layer of its own: what is written on it is kept on record under the key. */
+    const raiseMarked = function (name, root) {
         let mark = raiseState.marks[name];
 
         // a root made anew: what was written on the old one is taken off it
@@ -1215,7 +1296,7 @@ ACEUIAppLoader.loader = (function () {
         }
 
         if (!mark) {
-            mark = { root: root, layer: "" };
+            mark = { root: root, layer: "", last: "", loweredAt: 0 };
             raiseState.marks[name] = mark;
         }
 
@@ -1228,6 +1309,8 @@ ACEUIAppLoader.loader = (function () {
             }
 
             // wiped (an app that writes its root's whole style over): it keeps its place and is written again
+            mark.last = mark.layer;
+            mark.loweredAt = Date.now();
             mark.layer = "";
         }
 
@@ -1236,8 +1319,8 @@ ACEUIAppLoader.loader = (function () {
 
             try { computed = String(window.getComputedStyle(root).zIndex); } catch (e) { computed = null; }
 
-            // a layer from the app's stylesheet is the app's own
-            if (computed !== RAISE_NO_LAYER) {
+            // a layer from the stylesheet is its own; the one just taken off here, still read a frame later, is not
+            if (computed !== RAISE_NO_LAYER && !(computed === mark.last && Date.now() - mark.loweredAt < RAISE_LAG_MS)) {
                 raiseState.why = "its root has a layer of its own: computed z-index " + raiseRead(computed) + ", inline " + raiseRead(root.style.zIndex);
 
                 return null;
@@ -1253,14 +1336,122 @@ ACEUIAppLoader.loader = (function () {
      * on a page where apps are not raised, or where the game leaves no layer under its own.
      */
     const raise = function (name) {
+        return isGameKey(name) ? false : raiseKey(name);
+    };
+
+    /**
+     * Take what was written here off every widget of the game's that no longer takes part (the
+     * player switched them off, or the widget is gone), at once: they are then exactly as the
+     * game draws them. The drawer calls it when its switch changes; every press does too.
+     */
+    const lowerWidgets = function () {
+        const gone = raiseState.order.filter(function (key) { return isGameKey(key) && raiseTarget(key) === null; });
+
+        Object.keys(raiseState.marks).forEach(function (key) {
+            if (isGameKey(key) && raiseState.order.indexOf(key) < 0) { lower(key); }
+        });
+
+        if (!gone.length) { return; }
+
+        gone.forEach(lower);
+        // those still raised keep their layers, and so their order: the next press gives them out anew
+        raiseState.order = raiseState.order.filter(function (key) { return gone.indexOf(key) < 0; });
+    };
+
+    /*
+     * The order is kept between sessions (2027-01-01), where the game keeps the places of its own
+     * widgets: in its HUD's layout store, which is one for a race and another for free roam, so
+     * each HUD has its own order; and in localStorage, under the store's name, for the reload
+     * that a pause causes. It is put back once a page, when the page's apps have loaded and the
+     * store is there, by the same steps a press takes, so every rule above holds for it. Until
+     * then nothing is saved: a press that came first would write over what is to be put back.
+     */
+    const RAISE_STORE_ID = HUD_ID_PREFIX + "aceloader" + REMEMBER_SEPARATOR + "raise";
+    const RAISE_LOCAL_KEY = "aceloader.raise.";
+    /** After the apps have loaded: a stylesheet's rules are at work a frame after its link says so, and a root's own layer is one of them. */
+    const RAISE_RESTORE_MS = 300;
+
+    const raiseSave = function () {
+        const persist = ACEUIAppLoader.persist;
+        const now = raiseState.order.join("\n");
+
+        if (!raiseState.restored || raiseState.restoring || raiseState.saved === now) { return; }
+
+        raiseState.saved = now;
+        persist.save(RAISE_STORE_ID, RAISE_LOCAL_KEY + persist.hudContainer(), { order: raiseState.order.slice() });
+    };
+
+    /**
+     * Put back the order kept for this HUD; true when something was put back. The loader does it
+     * once a page, behind whatever was pressed before the store was there. Called again, it starts
+     * from what is kept alone: everything raised is lowered first.
+     */
+    const restoreRaised = function () {
+        const persist = ACEUIAppLoader.persist;
+
+        if (!raiseHere()) { return false; }
+
+        if (raiseState.restored) {
+            Object.keys(raiseState.marks).forEach(lower);
+            raiseState.order = [];
+        }
+
+        const record = persist.readHud(RAISE_STORE_ID) || persist.readLocal(RAISE_LOCAL_KEY + persist.hudContainer());
+        const kept = record && Array.isArray(record.order) ? record.order.filter(function (key) { return typeof key === "string" && key !== ""; }).slice(0, RAISE_LAYERS_MAX) : [];
+        const wanted = raiseState.order.concat(kept.filter(function (key) { return raiseState.order.indexOf(key) < 0; }));
+
+        raiseState.restoring = true;
+
+        try {
+            // the last first, so that the first ends in front
+            wanted.slice().reverse().forEach(function (key) { raiseKeyNow(key); });
+        } finally {
+            raiseState.restoring = false;
+            raiseState.restored = true;
+        }
+
+        raiseState.saved = kept.join("\n");
+
+        if (kept.length) {
+            log("[loader] the order things were last brought to the front in on this HUD (" + (persist.hudContainer() || "no store") + "), kept: "
+                + kept.map(raiseNamed).join(", ") + "; in front now: " + (raiseState.order.map(raiseNamed).join(", ") || "none"));
+        }
+
+        raiseSave();
+
+        return kept.length > 0 && raiseState.order.length > 0;
+    };
+
+    // on the HUD, once its apps have loaded and the game's store is there (or never comes: localStorage then)
+    state.readyCallbacks.push(function () {
+        if (ACEUIAppLoader.page !== HUD_PAGE) { return; }
+
+        const go = function () {
+            window.setTimeout(function () { ACEUIAppLoader.safely("[loader] putting the order back", restoreRaised); }, RAISE_RESTORE_MS);
+        };
+
+        ACEUIAppLoader.persist.whenHudReady(go, { onTimeout: go });
+    });
+
+    const raiseKey = function (name) {
+        const done = raiseKeyNow(name);
+
+        raiseSave();
+
+        return done;
+    };
+
+    const raiseKeyNow = function (name) {
         // while the page's apps are loading nothing is raised: a stylesheet that gives a root its own layer may be a
         // frame behind its app (in the game a sheet's rules are at work a frame after its link says so)
         if (!raiseHere() || state.timing.counting) { return false; }
 
-        const pressed = raiseRoot(name);
+        lowerWidgets();
+
+        const pressed = raiseTarget(name);
 
         if (pressed === null) {
-            if (raiseState.why) { raiseNot(name + ": " + raiseState.why); }
+            if (raiseState.why) { raiseNot(raiseNamed(name) + ": " + raiseState.why); }
 
             return false;
         }
@@ -1272,7 +1463,9 @@ ACEUIAppLoader.loader = (function () {
         // read first, write after: the roots that take part, then the order
         const taking = state.apps.map(function (entry) { return { name: entry.name, root: raiseRoot(entry.name) }; })
             .filter(function (one) { return one.root !== null; });
-        const names = taking.map(function (one) { return one.name; });
+        // of the game's widgets only those pressed take part: the one pressed now and those still in the order
+        const widgets = raiseState.order.filter(function (other) { return isGameKey(other) && other !== name && raiseTarget(other) !== null; });
+        const names = taking.map(function (one) { return one.name; }).concat(widgets, isGameKey(name) ? [name] : []);
         const order = layers < 1 ? [] : [name].concat(raiseState.order.filter(function (other) { return other !== name; }))
             .filter(function (other) { return names.indexOf(other) >= 0; }).slice(0, layers);
 
@@ -1311,12 +1504,22 @@ ACEUIAppLoader.loader = (function () {
             log("[loader] an app pressed comes to the front of the apps: layers 1 to " + layers + ", under the game's own");
         }
 
+        if (isGameKey(name) && !raiseState.saidGame) {
+            raiseState.saidGame = true;
+            log("[loader] a widget of the game's pressed comes to the front with the apps: a z-index on it, taken off when it is pressed longer ago than there are layers");
+        }
+
         return true;
     };
 
     /** The apps raised, the front one first. */
     const raised = function () {
-        return raiseState.order.slice();
+        return raiseState.order.filter(function (key) { return !isGameKey(key); });
+    };
+
+    /** The ids of the game's widgets raised, the front one first. */
+    const raisedWidgets = function () {
+        return raiseState.order.filter(isGameKey).map(function (key) { return key.slice(RAISE_GAME.length); });
     };
 
     // capturing: an app that keeps its presses to itself still rises. The root is the element the loader made for the
@@ -1330,6 +1533,57 @@ ACEUIAppLoader.loader = (function () {
 
         if (node) { ACEUIAppLoader.safely("[loader] raising an app", function () { raise(node.id); }); }
     }, true);
+
+    // not capturing: by now the game has taken the press for one of its widgets, or has not (it takes one on the
+    // widget itself, not on a part inside it), and says which on its HUD element
+    window.addEventListener("mousedown", function (e) {
+        const hud = document.getElementById(RAISE_HUD_ID);
+        const named = hud ? hud.targettedwidget : null;
+        // the one the game names; or, where it names none by now, the element pressed when that is a widget by what the
+        // game's own handler goes by: the press is on the element itself, two levels under the HUD, and it takes presses
+        const own = hud && e.target && e.target.parentNode && e.target.parentNode.parentNode === hud && typeof e.target.onmousedown === "function" ? e.target : null;
+        const widget = named || own;
+
+        ACEUIAppLoader.safely("[loader] raising a game widget", function () {
+            if (!hud || !raiseInside(hud, e.target)) { return; }
+
+            // said once each, with what was read: a press inside the game's HUD that raises nothing
+            if (!widget) {
+                // once, whatever it was on: the parts of a widget and of the game's MFD are pressed all the time
+                if (!raiseState.saidNoWidget) {
+                    raiseState.saidNoWidget = true;
+                    raiseNot("a press inside the game's HUD, the first on " + raiseTag(e.target) + ": the game names no widget for it (targettedwidget reads " + raiseRead(widget) + ")");
+                }
+
+                return;
+            }
+
+            if (!widget.id) { raiseNot("the game's widget " + raiseTag(widget) + " has no id"); return; }
+
+            // the widget itself, or a part inside it (walked by hand: what an engine's contains() says is not relied on)
+            if (!raiseInside(widget, e.target)) {
+                raiseNot("the game's widget #" + widget.id + ": the press was on " + raiseTag(e.target) + ", which is not inside it");
+
+                return;
+            }
+
+            if (!named && !raiseState.saidUnnamed) {
+                raiseState.saidUnnamed = true;
+                log("[loader] the game named no widget at a press on its " + raiseTag(widget) + " (targettedwidget reads " + raiseRead(named) + "): taken for one by where it stands");
+            }
+
+            if (!raiseKey(RAISE_GAME + widget.id) && !raiseState.why) {
+                const drawer = ACEUIAppLoader.drawer;
+                const node = document.getElementById(widget.id);
+
+                raiseNot("the game's widget #" + widget.id + ": here " + raiseHere() + ", apps loading " + Boolean(state.timing.counting)
+                    + ", the player's switch " + (drawer && typeof drawer.raiseGameOn === "function" ? drawer.raiseGameOn() : "none")
+                    + ", the element of that id is " + (node === widget ? "the widget" : raiseTag(node))
+                    + ", two levels under the HUD " + Boolean(widget.parentNode && widget.parentNode.parentNode === hud)
+                    + ", layers " + raiseLayers());
+            }
+        });
+    });
 
     /**
      * On a menu page an app switched off is not loaded at all: nothing there could start it
@@ -3039,6 +3293,9 @@ ACEUIAppLoader.loader = (function () {
         rootsInRow: rootsInRow,
         raise: raise,
         raised: raised,
+        raisedWidgets: raisedWidgets,
+        lowerWidgets: function () { ACEUIAppLoader.safely("[loader] lowering the game's widgets", function () { lowerWidgets(); raiseSave(); }); },
+        restoreRaised: restoreRaised,
         togetherOn: togetherOn,
         setTogether: setTogether,
         togetherGroup: togetherGroup,

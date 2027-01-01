@@ -2779,6 +2779,300 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
+    t("loader: a widget of the game's comes to the front when the game takes a press for it, in one order with the apps; only the one pressed is written on, a layer of the game's own is left alone, and the player can switch it off", function () {
+        const L = ACEUIAppLoader.loader, S = ACEUIAppLoader.settings, d = ACEUIAppLoader.drawer;
+        const made = [];
+        // as in the game: an unset inline style reads undefined
+        const asInGame = function (node) {
+            ["zIndex", "isolation"].forEach(function (property) {
+                const css = property === "zIndex" ? "z-index" : property;
+
+                Object.defineProperty(node.style, property, {
+                    configurable: true,
+                    get: function () { const value = node.style.getPropertyValue(css); return value === "" ? undefined : value; },
+                    set: function (value) { if (value === "") { node.style.removeProperty(css); } else { node.style.setProperty(css, value); } }
+                });
+            });
+
+            return node;
+        };
+        const BOX = "position: absolute; top: 400px; width: 40px; height: 40px; left: ";
+        const app = function (name, left) {
+            const root = document.createElement("div");
+            const entry = { name: name, status: "loaded", info: { title: name }, base: "" };
+
+            root.id = name;
+            root.setAttribute("data-app", name);
+            root.style.cssText = BOX + left + "px;";
+            center.appendChild(root);
+            L.apps.push(entry);
+            made.push({ root: root, entry: entry });
+
+            return asInGame(root);
+        };
+        const hud = document.createElement("ks-hud"), body = document.createElement("div");
+        // the game's own: the press is the widget's when it is on the widget itself, and the HUD element says which
+        const widget = function (tag, id, left, css) {
+            const node = document.createElement(tag);
+
+            node.id = id;
+            node.style.cssText = BOX + left + "px;" + (css || "");
+            node.onmousedown = function (e) { if (e.target === node) { hud.targettedwidget = node; } };
+            body.appendChild(node);
+
+            return asInGame(node);
+        };
+        const press = function (node) {
+            node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+            hud.targettedwidget = null;
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+        };
+        const layer = function (node) { return node.style.getPropertyValue("z-index") || "-"; };
+        const layers = function (nodes) { return nodes.map(layer).join(" "); };
+        const said = function (text) { return window.__log.filter(function (l) { return l.indexOf(text) >= 0; }).length; };
+        const sheet = document.createElement("style");
+        const real = window.getComputedStyle;
+
+        hud.id = "mainHUD";
+        sheet.textContent = "#gw-mfd { z-index: 5; }";
+        document.head.appendChild(sheet);
+        hud.appendChild(body); center.parentNode.insertBefore(hud, center);
+
+        try {
+            const tyres = widget("ks-hudtyres", "gw-tyres", 900), radar = widget("ks-hudradar", "gw-radar", 900), damage = widget("ks-huddamage", "gw-damage", 900);
+            const speedo = widget("ks-hudspeedo", "gw-speedo", 900), laptime = widget("ks-laptime", "gw-laptime", 900), mfd = widget("ks-mfd", "gw-mfd", 1000);
+            const inner = document.createElement("span"), a = app("gw-a", 900), b = app("gw-b", 900);
+            const all = [tyres, radar, damage, speedo, laptime, a, b];
+            const top = function () { const hit = document.elementFromPoint(920, 420); return hit ? hit.id : "none"; };
+
+            tyres.appendChild(inner);
+            eq(top(), "gw-b", "to begin with the apps are over the game's widgets, the later app in front");
+
+            press(tyres);
+            eq(layers(all), "4 - - - - - -"); eq(top(), "gw-tyres", "the widget pressed is in front of the apps");
+            eq(tyres.style.getPropertyValue("isolation"), "", "only its layer is written");
+            eq(radar.getAttribute("style"), BOX + "900px;", "a widget not pressed is not written on at all");
+            eq(a.style.getPropertyValue("isolation"), "isolate", "the apps keep their inner layers in, as they do when an app is pressed");
+            eq(said("a widget of the game's pressed comes to the front with the apps"), 1);
+
+            // one order with the apps
+            press(a);
+            eq(layers(all), "3 - - - - 4 -"); eq(top(), "gw-a");
+            press(radar);
+            eq(layers(all), "2 4 - - - 3 -"); eq(top(), "gw-radar");
+            eq(L.raised().join(), "gw-a", "raised() is the apps, as it was"); eq(L.raisedWidgets().join(), "gw-radar,gw-tyres");
+
+            // the layers written here are not counted as the game's: four stay free under its MFD, however low a widget stands
+            press(b); press(damage);
+            eq(layers(all), "- 2 4 - - 1 3", "the one pressed longest ago is as the game drew it again");
+            eq(tyres.getAttribute("style"), BOX + "900px;", "nothing of ours left on it");
+            press(speedo); press(laptime);
+            eq(layers(all), "- - 2 3 4 - 1"); eq(L.raisedWidgets().join(), "gw-laptime,gw-speedo,gw-damage");
+
+            // the game takes no press on a part inside a widget: nor is it raised by one
+            press(inner);
+            eq(layer(tyres), "-");
+
+            // a widget with a layer of the game's own is left alone, and that is said once
+            press(mfd); press(mfd);
+            eq(mfd.getAttribute("style"), BOX + "1000px;"); eq(said("the game's widget #gw-mfd: its root has a layer of its own: computed z-index string \"5\""), 1);
+
+            // loader.raise is for apps: a widget's key, or its id, does nothing through it
+            eq(L.raise("*gw-tyres"), false); eq(L.raise("gw-tyres"), false); eq(layer(tyres), "-");
+
+            // in the game a computed z-index is a frame behind: one just lowered still reads its old layer, and is raised all the same
+            press(tyres);
+            eq(layers(all), "4 - 1 2 3 - -");
+            press(a);
+            eq(layer(damage), "-", "lowered");
+            window.getComputedStyle = function (node) {
+                const style = real.call(window, node);
+
+                return node === damage ? { zIndex: "1", position: style.position } : style;
+            };
+            press(damage);
+            eq(layer(damage), "4", "raised again within the frame");
+            // and the layer it still reads is not taken for one of the game's, which would leave no layer free
+            eq(layers(all), "2 - 4 - 1 3 -");
+            window.getComputedStyle = real;
+
+            // switched off by the player: the widgets raised are lowered at the next press, and none is raised
+            S.set("acedrawer", "raiseGame", false);
+            eq(d.raiseGameOn(), false);
+            eq(layers(all), "- - - - - 3 -", "at once they are as the game drew them, and the apps keep their layers");
+            eq(L.raised().join(), "gw-a");
+            press(tyres);
+            eq(layer(tyres), "-", "and a press on one does nothing");
+            press(b);
+            eq(layers(all), "- - - - - 3 4");
+            eq(L.raisedWidgets().length, 0);
+            [tyres, damage, laptime].forEach(function (node) { eq(node.getAttribute("style"), BOX + "900px;", node.id); });
+            S.set("acedrawer", "raiseGame", true);
+            press(radar);
+            eq(layer(radar), "4", "and on again");
+
+            // on a HUD that leaves one layer (free roam): the one pressed last, app or widget
+            const poi = widget("ks-hud-current-poi", "gw-poi", 1100, " z-index: 2;");
+
+            press(a);
+            eq(layers(all), "- - - - - 1 -");
+            press(tyres);
+            eq(layers(all), "1 - - - - - -"); eq(poi.style.getPropertyValue("z-index"), "2");
+            // a widget with a layer of the game's own stays one of the game's layers after a press on it was refused
+            press(poi); press(a);
+            eq(layers(all), "- - - - - 1 -", "still one layer"); eq(poi.style.getPropertyValue("z-index"), "2");
+        } finally {
+            window.getComputedStyle = real;
+            S.set("acedrawer", "raiseGame", true);
+            hud.parentNode.removeChild(hud);
+            made.forEach(function (one) {
+                if (one.root.parentNode) { one.root.parentNode.removeChild(one.root); }
+
+                if (L.apps.indexOf(one.entry) >= 0) { L.apps.splice(L.apps.indexOf(one.entry), 1); }
+            });
+            document.head.removeChild(sheet);
+            // what this case raised is off the record: the widgets are gone with their HUD
+            L.raise("none-such");
+        }
+    });
+
+    t("loader: the order things were brought to the front in is kept in the game's HUD store, one for a race and one for free roam, and put back on the next page; nothing is saved before that, and a widget the game names none for is still known by where it stands", function () {
+        const L = ACEUIAppLoader.loader, P = ACEUIAppLoader.persist;
+        const real = { readHud: P.readHud, save: P.save, hudContainer: P.hudContainer, readLocal: P.readLocal };
+        // the game's stores: one set of records for each HUD, and localStorage beside them
+        const stores = { hudlayout: {}, freeroam_hudlayout: {} };
+        const local = {};
+        let container = "hudlayout";
+        let saves = 0;
+        const made = [];
+        const BOX = "position: absolute; top: 400px; width: 40px; height: 40px; left: 1200px;";
+        const hud = document.createElement("ks-hud"), body = document.createElement("div");
+        const app = function (name) {
+            const root = document.createElement("div");
+            const entry = { name: name, status: "loaded", info: { title: name }, base: "" };
+
+            root.id = name;
+            root.setAttribute("data-app", name);
+            root.style.cssText = BOX;
+            center.appendChild(root);
+            L.apps.push(entry);
+            made.push({ root: root, entry: entry });
+
+            return root;
+        };
+        const widget = function (id, names) {
+            const node = document.createElement("ks-hudtyres");
+
+            node.id = id;
+            node.style.cssText = BOX;
+            node.onmousedown = function (e) { if (names && e.target === node) { hud.targettedwidget = node; } };
+            body.appendChild(node);
+
+            return node;
+        };
+        const press = function (node) {
+            node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+            hud.targettedwidget = null;
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+        };
+        const layers = function (nodes) { return nodes.map(function (node) { return node.style.zIndex || "-"; }).join(" "); };
+        const kept = function (name) { const record = stores[name]["hud_aceloader.raise"]; return record ? record.order.join() : "nothing"; };
+        // a page loaded anew: the elements are new ones, with nothing written on them
+        const reload = function (nodes) {
+            return nodes.map(function (node) {
+                const fresh = node.cloneNode(false);
+
+                fresh.style.cssText = BOX;
+                fresh.onmousedown = node.onmousedown ? function (e) { if (e.target === fresh) { hud.targettedwidget = fresh; } } : null;
+                node.parentNode.replaceChild(fresh, node);
+                made.forEach(function (one) { if (one.root === node) { one.root = fresh; } });
+
+                return fresh;
+            });
+        };
+        const said = function (text) { return window.__log.filter(function (l) { return l.indexOf(text) >= 0; }).length; };
+
+        P.readHud = function (id) { return Object.prototype.hasOwnProperty.call(stores[container], id) ? stores[container][id] : null; };
+        P.save = function (hudId, localKey, data) { saves += 1; stores[container][hudId] = JSON.parse(JSON.stringify(data)); local[localKey] = JSON.parse(JSON.stringify(data)); return ["hud layout", "localStorage"]; };
+        P.hudContainer = function () { return container; };
+        P.readLocal = function (key) { return Object.prototype.hasOwnProperty.call(local, key) ? local[key] : real.readLocal(key); };
+        hud.id = "mainHUD";
+        hud.appendChild(body); center.parentNode.insertBefore(hud, center);
+
+        try {
+            let a = app("kp-a"), b = app("kp-b"), tyres = widget("kp-tyres", true), radar = widget("kp-radar", false);
+
+            // before the order has been put back (this page has not yet): a press is not saved, or it would write over what is kept
+            stores.hudlayout["hud_aceloader.raise"] = { order: ["kp-b"] };
+            press(a);
+            eq(a.style.zIndex, "4", "raised"); eq(saves, 0, "not saved"); eq(kept("hudlayout"), "kp-b");
+            // then the one kept comes back behind the one pressed meanwhile, and both are kept
+            eq(L.restoreRaised(), true);
+            eq(layers([a, b]), "4 3"); eq(kept("hudlayout"), "kp-a,kp-b");
+
+            // what the cases before this one left raised is none of this page's
+            stores.hudlayout = {}; delete local["aceloader.raise.hudlayout"];
+            L.restoreRaised(); saves = 0;
+
+            // a first page: nothing kept, so nothing written on anything, and nothing saved
+            eq(L.restoreRaised(), false);
+            eq(layers([a, b, tyres, radar]), "- - - -"); eq(saves, 0);
+
+            press(a); press(tyres); press(b);
+            eq(layers([a, b, tyres, radar]), "2 4 3 -");
+            eq(kept("hudlayout"), "kp-b,*kp-tyres,kp-a", "saved as it changes"); eq(kept("freeroam_hudlayout"), "nothing", "the other HUD's is its own");
+            eq(JSON.stringify(local["aceloader.raise.hudlayout"]), "{\"order\":[\"kp-b\",\"*kp-tyres\",\"kp-a\"]}", "and beside it for the reload of a pause");
+            const after = saves;
+
+            press(b);
+            eq(saves, after, "a press that changes nothing saves nothing");
+
+            // the game names no widget for this one: it is one all the same, by where it stands and that it takes presses
+            press(radar);
+            eq(layers([a, b, tyres, radar]), "1 3 2 4"); eq(kept("hudlayout"), "*kp-radar,kp-b,*kp-tyres,kp-a");
+            ok(said("the game named no widget at a press on its <ks-hudtyres#kp-radar>") === 1, "said once");
+
+            // the next page of the same HUD: new elements, and the order is back on them without a press
+            [a, b, tyres, radar] = reload([a, b, tyres, radar]);
+            eq(layers([a, b, tyres, radar]), "- - - -");
+            eq(L.restoreRaised(), true);
+            eq(layers([a, b, tyres, radar]), "1 3 2 4"); eq(L.raised().join(), "kp-b,kp-a"); eq(L.raisedWidgets().join(), "kp-radar,kp-tyres");
+            ok(said("kept: the game's widget #kp-radar, kp-b, the game's widget #kp-tyres, kp-a; in front now:") >= 1, "logged");
+
+            // free roam: its own store, empty, so everything is as the game and the apps draw it; and what is pressed there is kept there
+            container = "freeroam_hudlayout";
+            [a, b, tyres, radar] = reload([a, b, tyres, radar]);
+            eq(L.restoreRaised(), false);
+            eq(layers([a, b, tyres, radar]), "- - - -");
+            press(a);
+            eq(kept("freeroam_hudlayout"), "kp-a"); eq(kept("hudlayout"), "*kp-radar,kp-b,*kp-tyres,kp-a", "the race's is untouched");
+
+            // back in a race: an app that is gone since, and one that opts out now, drop out; the rest keep their order
+            container = "hudlayout";
+            [a, b, tyres, radar] = reload([a, b, tyres, radar]);
+            made[1].entry.info.raise = false;
+            radar.parentNode.removeChild(radar);
+            eq(L.restoreRaised(), true);
+            eq(layers([a, b, tyres]), "3 - 4"); eq(kept("hudlayout"), "*kp-tyres,kp-a", "and what is kept is what is there");
+
+            // a record that is not ours to trust: no list, or things in it that are no names
+            stores.hudlayout["hud_aceloader.raise"] = { order: "kp-a" };
+            eq(L.restoreRaised(), false); eq(layers([a, b, tyres]), "- - -");
+            stores.hudlayout["hud_aceloader.raise"] = { order: [null, 7, "", "kp-a", "none-such"] };
+            eq(L.restoreRaised(), true); eq(layers([a, b, tyres]), "4 - -");
+        } finally {
+            stores.hudlayout = {}; stores.freeroam_hudlayout = {};
+            L.restoreRaised();
+            P.readHud = real.readHud; P.save = real.save; P.hudContainer = real.hudContainer; P.readLocal = real.readLocal;
+            hud.parentNode.removeChild(hud);
+            made.forEach(function (one) {
+                if (one.root.parentNode) { one.root.parentNode.removeChild(one.root); }
+
+                if (L.apps.indexOf(one.entry) >= 0) { L.apps.splice(L.apps.indexOf(one.entry), 1); }
+            });
+        }
+    });
+
     t("panel: detach releases listeners and shows the root", function () {
         window.HUD = null; localStorage.clear();
         const p = makePanel(); p.root.style.left = "10px"; p.root.style.top = "10px";

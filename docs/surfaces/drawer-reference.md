@@ -34,6 +34,7 @@ Most apps never call it. The app handle covers the common needs: `me.show(on)`, 
 | `open()`, `close()`, `toggle()` | opens or closes the drawer |
 | `setPinned(on)`, `isPinned()` | keeps it open, and whether it is kept open |
 | `rightClickOn()` | whether the player has left right-click to open options on |
+| `raiseGameOn()` | whether the game's own apps come to the front when pressed; from loader 0.32.0 (not released yet) |
 | `resetSettings()` | puts the drawer's own options back to their defaults |
 
 ## Values
