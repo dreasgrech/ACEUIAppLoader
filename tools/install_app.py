@@ -36,7 +36,8 @@ APP_FILE = "app.json"
 # "developer": a tool rather than something a player installed for fun; the app drawer
 # keeps those behind its own switch. Must match appkit.KNOWN_KEYS (a test checks).
 # "show": where the app shows until the player says otherwise: "on", "off", "racing", "freeroam"
-KNOWN_KEYS = {"name", "version", "title", "author", "pages", "scripts", "styles", "files", "root", "developer", "show"}
+# "raise": false for an app the loader does not bring to the front when it is pressed
+KNOWN_KEYS = {"name", "version", "title", "author", "pages", "scripts", "styles", "files", "root", "developer", "show", "raise"}
 LEGACY_MANIFEST = "manifest.json"
 # Where apps have lived before, newest first: (root under the mods folder, marker prefix).
 # The loader reads none of these, so a copy left at one is invisible rather than broken --

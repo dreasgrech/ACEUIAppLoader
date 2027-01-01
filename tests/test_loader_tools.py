@@ -216,6 +216,19 @@ class LibrarySourceTests(unittest.TestCase):
         self.assertEqual(sorted(install_app.KNOWN_KEYS), sorted(appkit.KNOWN_KEYS))
         self.assertIn("developer", install_app.KNOWN_KEYS, "the app drawer's developer switch reads it")
 
+    def test_every_documented_app_json_key_is_accepted_by_the_tools(self):
+        """A key the loader reads and the page documents, and the tools refuse, is an app that
+        works in the game and cannot be installed or pass its own tests ("raise", 2027-01-01)."""
+        page = read(os.path.join(ROOT, "docs", "getting-started", "app-json.md"))
+        table = page.split("## Keys", 1)[1].split("\n## ", 1)[0]
+        documented = set(re.findall(r"^\| `([a-z]+)` \|", table, flags=re.M))
+        self.assertGreaterEqual(len(documented), 12, "the keys table was found")
+        # "apps" makes a folder a pack, which is not an app: neither tool takes one
+        self.assertEqual(sorted(documented - {"apps"}), sorted(install_app.KNOWN_KEYS))
+        js = self.files["ACEUIAppLoader.loader.js"]
+        self.assertIn('const RAISE_KEY = "raise";', js)
+        self.assertIn("raise", install_app.KNOWN_KEYS, "the loader reads it: RAISE_KEY")
+
     def test_marker_naming_matches_between_loader_and_install_tool(self):
         js = self.files["ACEUIAppLoader.loader.js"]
         self.assertIn(f'const MARKER_PREFIX = "{install_app.MARKER_PREFIX}";', js)
