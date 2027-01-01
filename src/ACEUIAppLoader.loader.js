@@ -1084,6 +1084,254 @@ ACEUIAppLoader.loader = (function () {
     };
 
     /**
+     * An app rises to the front when it is pressed (2027-01-01). App roots stand beside the
+     * game's HUD with no layer of their own, so they were drawn in the order they loaded and a
+     * press changed nothing. Moving a root in the document is not the way: a browser restarts
+     * what is inside it and loses the click. So the root is given a layer instead, and only by
+     * two inline properties, both seen to work in game on roots positioned or not:
+     *
+     * - `isolation: isolate` on every root that takes part, so that a part inside an app with a
+     *   z-index of its own stays inside it (without it that part is drawn over the app's
+     *   neighbours, raised or not);
+     * - `z-index` on the few most recently pressed: the layers from 1 up to one under the lowest
+     *   layer the game gives a widget of its HUD (its MFD is at 5, so 1 to 4 there; a widget of
+     *   the free-roam HUD is at 2, so only 1), never more than RAISE_LAYERS_MAX. An app stays
+     *   under the game's layered widgets, its dialogs and the loader's own drawer and windows,
+     *   as it always was. One pressed longer ago than there are layers goes back to load order.
+     *
+     * Nothing is written before the first press on an app, nothing while the page's apps are
+     * loading or to an app that did not load (a stylesheet may give a root a layer of its own),
+     * and nothing at all on the game's menu pages. A root is left alone, with no inline style from
+     * here, when its app.json says `"raise": false`, when it has a layer of its own (from its
+     * stylesheet, or an inline one that is not the one written here, for as long as it is
+     * there), or while its app is switched off.
+     */
+    const RAISE_KEY = "raise";
+    const RAISE_LAYERS_MAX = 4;
+    const RAISE_HUD_ID = "mainHUD";
+    const RAISE_ISOLATION = "isolate";
+    const RAISE_NO_LAYER = "auto";
+    const raiseState = { order: [], marks: Object.create(null), said: false, why: "", whys: Object.create(null), lowest: "" };
+
+    /**
+     * An inline style as text, "" where none is set. The game's engine reads an unset one as undefined
+     * and a desktop browser as "" (measured 2027-01-01 with the Capabilities Probe); what was written
+     * reads back as the text written in both.
+     */
+    const raiseInline = function (node, property) {
+        const value = node.style[property];
+
+        return value === undefined || value === null ? "" : String(value);
+    };
+
+    /** A value as the engine gave it, with its kind: what an inline style reads as differs between engines. */
+    const raiseRead = function (value) {
+        return typeof value + " " + (typeof value === "string" ? "\"" + value + "\"" : String(value));
+    };
+
+    /** Once for each reason: why a press on an app did not bring it to the front. */
+    const raiseNot = function (reason) {
+        if (raiseState.whys[reason]) { return; }
+
+        raiseState.whys[reason] = true;
+        log("[loader] an app pressed is not brought to the front: " + reason);
+    };
+
+    /** Where apps are panels a player arranges: the HUD and a page of our own, never one of the game's menu pages. */
+    const raiseHere = function () {
+        return ACEUIAppLoader.page === HUD_PAGE || (Boolean(ACEUIAppLoader.drawer) && !onMenuPage());
+    };
+
+    const layerOf = function (node) {
+        let layer = NaN;
+
+        try { layer = parseInt(window.getComputedStyle(node).zIndex, 10); } catch (e) { layer = NaN; }
+
+        return layer;
+    };
+
+    /** How many layers apps may take: up to one under the lowest the game gives a widget of its HUD (the HUD's children and theirs). */
+    const raiseLayers = function () {
+        const hud = document.getElementById(RAISE_HUD_ID);
+        let lowest = RAISE_LAYERS_MAX + 1;
+
+        raiseState.lowest = hud ? "" : "no #" + RAISE_HUD_ID + " in the page";
+
+        if (hud) {
+            Array.prototype.forEach.call(hud.children, function (child) {
+                [child].concat(Array.prototype.slice.call(child.children)).forEach(function (node) {
+                    const layer = layerOf(node);
+
+                    if (layer > 0 && layer < lowest) {
+                        lowest = layer;
+                        raiseState.lowest = "<" + String(node.tagName).toLowerCase() + (node.id ? "#" + node.id : "") + "> of the game's HUD has layer " + layer;
+                    }
+                });
+            });
+        }
+
+        return Math.min(RAISE_LAYERS_MAX, lowest - 1);
+    };
+
+    /**
+     * Take the layer written here off an app's root, if it is still the one written here; on
+     * the element it was written on, in the page or not. A layer the app has put over it since
+     * is the app's: what was written stays on record, so that it is taken off if the app puts
+     * it back (one that sets a layer for a moment and restores what it found).
+     */
+    const lower = function (name) {
+        const mark = raiseState.marks[name];
+
+        if (!mark || mark.layer === "") { return; }
+
+        if (raiseInline(mark.root, "zIndex") === mark.layer) { mark.root.style.zIndex = ""; }
+
+        if (raiseInline(mark.root, "zIndex") === "") { mark.layer = ""; }
+    };
+
+    /** The root of an app that takes part right now, or null: see the rules above. Writes nothing to an app's root that takes no part. */
+    const raiseRoot = function (name) {
+        const entry = findEntry(name);
+        const root = document.getElementById(name);
+
+        raiseState.why = "";
+
+        // loaded: its stylesheet is there, so a layer it gives its root can be seen
+        if (!entry || !entry.info || entry.status !== STATUS_LOADED || entry.info[RAISE_KEY] === false
+            || !root || root.getAttribute(APP_ATTR) !== name || !enabled(name)) {
+            // said only where neither the app nor the player chose it
+            raiseState.why = entry && entry.info && entry.info[RAISE_KEY] !== false && enabled(name)
+                ? "its status is " + entry.status + ", its root " + (root ? "is there" : "is not in the page") : "";
+
+            return null;
+        }
+
+        let mark = raiseState.marks[name];
+
+        // a root made anew: what was written on the old one is taken off it
+        if (mark && mark.root !== root) {
+            lower(name);
+            mark = null;
+        }
+
+        if (!mark) {
+            mark = { root: root, layer: "" };
+            raiseState.marks[name] = mark;
+        }
+
+        if (raiseInline(root, "zIndex") !== mark.layer) {
+            // another value is the app's own, for as long as it is there
+            if (raiseInline(root, "zIndex") !== "") {
+                raiseState.why = "its root's inline z-index reads " + raiseRead(root.style.zIndex) + ", what was written here " + raiseRead(mark.layer);
+
+                return null;
+            }
+
+            // wiped (an app that writes its root's whole style over): it keeps its place and is written again
+            mark.layer = "";
+        }
+
+        if (mark.layer === "") {
+            let computed = null;
+
+            try { computed = String(window.getComputedStyle(root).zIndex); } catch (e) { computed = null; }
+
+            // a layer from the app's stylesheet is the app's own
+            if (computed !== RAISE_NO_LAYER) {
+                raiseState.why = "its root has a layer of its own: computed z-index " + raiseRead(computed) + ", inline " + raiseRead(root.style.zIndex);
+
+                return null;
+            }
+        }
+
+        return root;
+    };
+
+    /**
+     * Bring an app to the front of the apps: true when it is there now. False, with nothing
+     * written to its root, for an app that does not take part, while the page's apps are loading,
+     * on a page where apps are not raised, or where the game leaves no layer under its own.
+     */
+    const raise = function (name) {
+        // while the page's apps are loading nothing is raised: a stylesheet that gives a root its own layer may be a
+        // frame behind its app (in the game a sheet's rules are at work a frame after its link says so)
+        if (!raiseHere() || state.timing.counting) { return false; }
+
+        const pressed = raiseRoot(name);
+
+        if (pressed === null) {
+            if (raiseState.why) { raiseNot(name + ": " + raiseState.why); }
+
+            return false;
+        }
+
+        // in front already, its layer as written: nothing to work out
+        if (raiseState.order[0] === name && raiseState.marks[name].layer !== "" && raiseInline(pressed, "zIndex") === raiseState.marks[name].layer) { return true; }
+
+        const layers = raiseLayers();
+        // read first, write after: the roots that take part, then the order
+        const taking = state.apps.map(function (entry) { return { name: entry.name, root: raiseRoot(entry.name) }; })
+            .filter(function (one) { return one.root !== null; });
+        const names = taking.map(function (one) { return one.name; });
+        const order = layers < 1 ? [] : [name].concat(raiseState.order.filter(function (other) { return other !== name; }))
+            .filter(function (other) { return names.indexOf(other) >= 0; }).slice(0, layers);
+
+        // every layer written here that is no longer in the order comes off, whichever app it is on
+        Object.keys(raiseState.marks).forEach(function (other) {
+            if (order.indexOf(other) < 0) { lower(other); }
+        });
+        raiseState.order = order;
+
+        if (layers < 1) {
+            raiseNot("no layer is free under the game's own (" + raiseState.lowest + ")");
+
+            return false;
+        }
+
+        // every root that takes part keeps its inner layers in, pressed or not: only where the app's inline style sets none
+        taking.forEach(function (one) {
+            if (raiseInline(one.root, "isolation") === "") {
+                one.root.style.isolation = RAISE_ISOLATION;
+            } else if (raiseInline(one.root, "isolation") !== RAISE_ISOLATION) {
+                raiseNot(one.name + " keeps its own inline isolation, which reads " + raiseRead(one.root.style.isolation));
+            }
+        });
+
+        order.forEach(function (other, index) {
+            const mark = raiseState.marks[other];
+            const layer = String(layers - index);
+
+            if (raiseInline(mark.root, "zIndex") !== layer) { mark.root.style.zIndex = layer; }
+
+            mark.layer = layer;
+        });
+
+        if (!raiseState.said) {
+            raiseState.said = true;
+            log("[loader] an app pressed comes to the front of the apps: layers 1 to " + layers + ", under the game's own");
+        }
+
+        return true;
+    };
+
+    /** The apps raised, the front one first. */
+    const raised = function () {
+        return raiseState.order.slice();
+    };
+
+    // capturing: an app that keeps its presses to itself still rises. The root is the element the loader made for the
+    // app, not a part inside it that carries the attribute for a purpose of the app's own
+    window.addEventListener("mousedown", function (e) {
+        let node = ACEUIAppLoader.closestWithAttribute(e.target, APP_ATTR);
+
+        while (node && node.id !== node.getAttribute(APP_ATTR)) {
+            node = ACEUIAppLoader.closestWithAttribute(node.parentNode, APP_ATTR);
+        }
+
+        if (node) { ACEUIAppLoader.safely("[loader] raising an app", function () { raise(node.id); }); }
+    }, true);
+
+    /**
      * On a menu page an app switched off is not loaded at all: nothing there could start it
      * again, and an app that changes a menu would change it anyway if its scripts ran. On the
      * HUD it is loaded and not started, so the drawer can switch it on at once.
@@ -2789,6 +3037,8 @@ ACEUIAppLoader.loader = (function () {
         pageWatch: pageWatch,
         watchPage: watchPage,
         rootsInRow: rootsInRow,
+        raise: raise,
+        raised: raised,
         togetherOn: togetherOn,
         setTogether: setTogether,
         togetherGroup: togetherGroup,

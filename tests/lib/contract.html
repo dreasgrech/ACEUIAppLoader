@@ -445,6 +445,45 @@ document.addEventListener("DOMContentLoaded", function () {
         me.show(false);
     });
 
+    t("contract: an app with \"raise\": false in its app.json, or with a layer of its own on its root, gets no inline style from the loader when it is pressed (loader releases after 0.31.0)", function () {
+        const made = [];
+        const make = function (name, info, css) {
+            const root = document.createElement("div");
+            const entry = { name: name, status: "loaded", info: Object.assign({ title: name }, info || {}), base: "" };
+
+            root.id = name; root.setAttribute(A.loader.APP_ATTR, name);
+            root.style.cssText = css;
+            center.appendChild(root);
+            A.loader.apps.push(entry);
+            made.push({ root: root, entry: entry });
+
+            return root;
+        };
+        const press = function (root) {
+            root.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 5, clientY: 5 }));
+        };
+        const BOX = "position: absolute; left: 10px; top: 10px; width: 20px; height: 20px;";
+        const out = make("keepsout", { raise: false }, BOX), own = make("ownlayer", null, BOX + " z-index: 12;"), plain = make("risesup", null, BOX);
+
+        try {
+            eq(plain.style.zIndex, "", "nothing is written before a press"); eq(plain.style.isolation, "");
+            press(plain); press(out); press(own);
+            eq(out.style.cssText.replace(/\s+/g, " ").trim(), BOX, "raise: false: the root's inline style is exactly the app's own");
+            eq(own.style.zIndex, "12", "its own layer is kept"); eq(own.style.isolation, "");
+            eq(A.loader.raised()[0], "risesup", "an app that says nothing comes to the front");
+            ok(Number(plain.style.zIndex) >= 1 && Number(plain.style.zIndex) <= 4, "on a layer from 1 to 4: " + plain.style.zIndex);
+            eq(plain.style.isolation, "isolate");
+            eq(plain.style.left, "10px", "and nothing else of its style is touched"); eq(plain.style.position, "absolute");
+            eq(A.loader.raise("keepsout"), false); eq(A.loader.raise("risesup"), true);
+        } finally {
+            made.forEach(function (one) {
+                center.removeChild(one.root);
+                A.loader.apps.splice(A.loader.apps.indexOf(one.entry), 1);
+            });
+        }
+    });
+
     t("contract: running() says whether an app is up right now, by handle or by name", function () {
         const root = document.createElement("div");
         root.id = "runner"; root.setAttribute(A.loader.APP_ATTR, "runner");

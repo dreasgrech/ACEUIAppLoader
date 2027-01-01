@@ -490,6 +490,69 @@
         eq(result(MOVE).status, "warn");
     });
 
+    t("layers: an inline style is read unset, written and cleared, and what the loader's raising goes by is said: the game's HUD two levels down, the apps raised, what is written on the roots", function () {
+        const result = function (name) { return state.results[rowIndex(name)]; };
+        const run = function () { CapabilitiesProbe.runAll(state); };
+        const INLINE = "layers: an inline style read back", RAISE = "layers: what the loader's raising goes by";
+        const logged = function (text) { return window.__log.filter(function (l) { return l.indexOf(text) >= 0; }).length; };
+        const before = document.body.children.length;
+        const real = window.ACEUIAppLoader.loader;
+
+        run();
+        eq(result(INLINE).status, "yes", result(INLINE).detail);
+        ok(result(INLINE).detail.indexOf("as a desktop browser reads them. unset: z-index string \"\", isolation string \"\", the style attribute string \"display: none;\"; "
+            + "after writing \"4\" and \"isolate\": z-index string \"4\", isolation string \"isolate\", the style attribute string \"display: none; z-index: 4; isolation: isolate;\" "
+            + "(computed: z-index string \"4\", isolation string \"isolate\"); after writing \"\": z-index string \"\", isolation string \"\", the style attribute string \"display: none;\"; "
+            + "style.removeProperty is a function") === 0, result(INLINE).detail);
+        eq(document.body.children.length, before, "the element read is taken out again");
+
+        // no HUD of the game's: nothing to go by
+        eq(result(RAISE).status, "warn"); eq(result(RAISE).detail, "no HUD of the game's here");
+
+        const hud = document.createElement("ks-hud"), widget = document.createElement("div"), mfd = document.createElement("div"), deep = document.createElement("div");
+        const a = document.createElement("div"), b = document.createElement("div");
+
+        hud.id = "mainHUD"; widget.id = "speedo"; mfd.id = "mfd"; deep.id = "deep";
+        mfd.style.cssText = "position: absolute; z-index: 5;"; deep.style.cssText = "position: absolute; z-index: 1;";
+        widget.appendChild(mfd); mfd.appendChild(deep); hud.appendChild(widget);
+        a.setAttribute("data-app", "one"); b.setAttribute("data-app", "two");
+        a.style.zIndex = "4"; a.style.isolation = "isolate";
+        [hud, a, b].forEach(function (node) { document.body.appendChild(node); });
+
+        try {
+            window.ACEUIAppLoader.loader = Object.assign({}, real, { raised: function () { return ["one"]; } });
+            run();
+            eq(result(RAISE).status, "yes", result(RAISE).detail);
+            eq(result(RAISE).detail, "the lowest layer of the game's HUD two levels down is 5, so apps have layers under it (1 part(s) with one, the first: <div#mfd> in <div#speedo> 5). "
+                + "Raised now: one. Roots with an inline z-index or isolation: one: inline z-index string \"4\", isolation string \"isolate\"");
+            ok(logged("[layers] raise: the game's HUD, two levels down: <div#mfd> in <div#speedo> 5") >= 1, "each part in a line of its own");
+            ok(logged("[layers] raise: on a root: one: inline z-index string \"4\", isolation string \"isolate\"") >= 1, "each root in a line of its own");
+
+            // a part of the HUD at 1 leaves no layer: no
+            widget.style.cssText = "position: absolute; z-index: 1;";
+            run();
+            eq(result(RAISE).status, "no", result(RAISE).detail);
+            ok(result(RAISE).detail.indexOf("is 1, so no layer is left under it (2 part(s) with one, the first: <div#speedo> 1, <div#mfd> in <div#speedo> 5)") > 0, result(RAISE).detail);
+            widget.style.cssText = "";
+
+            // nothing with a layer there
+            mfd.style.zIndex = "";
+            window.ACEUIAppLoader.loader = Object.assign({}, real, { raised: function () { return []; } });
+            a.style.zIndex = ""; a.style.isolation = "";
+            run();
+            eq(result(RAISE).status, "yes");
+            eq(result(RAISE).detail, "the game's HUD has no layer two levels down (0 part(s) with one). Raised now: none. Roots with an inline z-index or isolation: none");
+
+            // a loader from before apps were raised
+            window.ACEUIAppLoader.loader = Object.assign({}, real, { raised: undefined });
+            run();
+            eq(result(RAISE).status, "warn"); eq(result(RAISE).detail, "this loader does not raise apps");
+        } finally {
+            window.ACEUIAppLoader.loader = real;
+            [hud, a, b].forEach(function (node) { document.body.removeChild(node); });
+        }
+    });
+
     t("a count and a press still held at detach, for the next attach to start afresh from", function () {
         const P = CapabilitiesProbe.pointer;
         window.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true })); window.dispatchEvent(new MouseEvent("mouseup", { button: 2, bubbles: true }));

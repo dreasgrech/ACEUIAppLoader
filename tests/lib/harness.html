@@ -2369,6 +2369,416 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
+    t("loader: an app pressed comes to the front of the apps by a layer on its root, the last few pressed in order; nothing is written before a press, on a menu page, or on a root that opts out or has its own layer", function () {
+        const L = ACEUIAppLoader.loader;
+        const made = [];
+        const BOX = "position: absolute; left: 400px; top: 400px; width: 60px; height: 60px;";
+        const make = function (name, info, css) {
+            const root = document.createElement("div");
+            const entry = { name: name, status: "loaded", info: info === null ? null : Object.assign({ title: name }, info || {}), base: "" };
+
+            root.id = name;
+            root.setAttribute("data-app", name);
+            root.style.cssText = css === undefined ? BOX : css;
+            center.appendChild(root);
+            L.apps.push(entry);
+            made.push({ root: root, entry: entry });
+
+            return root;
+        };
+        const press = function (node, button) {
+            node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: button || 0 }));
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: button || 0, clientX: 5, clientY: 5 }));
+        };
+        const layersOf = function (roots) { return roots.map(function (root) { return root.style.zIndex || "-"; }).join(" "); };
+        const top = function () {
+            const owner = ACEUIAppLoader.closestWithAttribute(document.elementFromPoint(430, 430), "data-app");
+
+            return owner ? owner.id : "none";
+        };
+        const said = function () { return window.__log.filter(function (l) { return l.indexOf("an app pressed comes to the front of the apps") >= 0; }).length; };
+        const untouched = function (root, why) { eq(root.style.zIndex, "", why + ": no layer written"); eq(root.style.isolation, "", why + ": no isolation written"); };
+        const sheet = document.createElement("style");
+        const page = ACEUIAppLoader.page;
+
+        sheet.textContent = "#rz-sheet { z-index: 7; }";
+        document.head.appendChild(sheet);
+
+        const a = make("rz-a"), b = make("rz-b"), c = make("rz-c"), d = make("rz-d"), e = make("rz-e");
+        const plain = make("rz-plain", undefined, "");
+        // the ones that do not take part stand elsewhere, so that what is on top at the first spot is one of the five
+        const ASIDE = BOX.replace("left: 400px", "left: 600px");
+        const out = make("rz-out", { raise: false }, ASIDE), sheeted = make("rz-sheet", undefined, ASIDE), inline = make("rz-inline", undefined, ASIDE + " z-index: 50;");
+        const pending = make("rz-pending", null, ASIDE), stray = document.createElement("div"), inner = document.createElement("span");
+        const all = [a, b, c, d, e];
+
+        stray.setAttribute("data-app", "rz-stray");
+        center.appendChild(stray);
+        a.appendChild(inner);
+        inner.addEventListener("mousedown", function (ev) { ev.stopPropagation(); });
+        // a part inside an app that carries the attribute for a purpose of its own is not the app's root
+        inner.setAttribute("data-app", "tab");
+
+        const loading = make("rz-loading", undefined, ASIDE);
+
+        made[made.length - 1].entry.status = "pending";
+
+        try {
+            const before = L.raised().filter(function (name) { return name.indexOf("rz-") === 0; });
+
+            // before any press: the page is as it was
+            eq(before.length, 0);
+            [a, b, c, d, e, plain, out, sheeted].forEach(function (root) { untouched(root, root.id + " before a press"); });
+            eq(top(), "rz-e", "the last to load is on top");
+
+            // a press on a part that keeps its presses to itself: its app comes to the front, over those that loaded after it
+            press(inner);
+            eq(L.raised()[0], "rz-a"); eq(layersOf(all), "4 - - - -");
+            eq(top(), "rz-a", "drawn on top now");
+            // every root that takes part keeps its inner layers in, pressed or not; one with no position too
+            [a, b, c, d, e, plain].forEach(function (root) { eq(root.style.isolation, "isolate", root.id); });
+            eq(plain.style.zIndex, "");
+
+            const saidOnce = said();
+
+            ok(saidOnce >= 1, "said");
+
+            // the last four pressed, the latest on top; a fifth sends the oldest back to load order
+            press(b);
+            eq(layersOf(all), "3 4 - - -"); eq(top(), "rz-b");
+            press(c); press(d, 2);
+            eq(layersOf(all), "1 2 3 4 -", "the right button raises too"); eq(L.raised().join(), "rz-d,rz-c,rz-b,rz-a");
+            press(e);
+            eq(layersOf(all), "- 1 2 3 4"); eq(L.raised().join(), "rz-e,rz-d,rz-c,rz-b"); eq(a.style.isolation, "isolate", "its inner layers stay in");
+            eq(top(), "rz-e");
+            // the one already in front: nothing changes; one further back comes forward, the rest keep their order
+            press(e);
+            eq(layersOf(all), "- 1 2 3 4");
+            press(c);
+            eq(layersOf(all), "- 1 4 2 3"); eq(L.raised().join(), "rz-c,rz-e,rz-d,rz-b"); eq(top(), "rz-c");
+            // by name, for an app that wants to come forward by itself
+            eq(L.raise("rz-b"), true); eq(L.raised()[0], "rz-b"); eq(layersOf(all), "- 4 3 1 2");
+
+            // left alone, with no inline style written: "raise": false, a layer from the app's stylesheet, an inline layer of its own
+            press(out); untouched(out, "raise: false"); eq(L.raise("rz-out"), false);
+            press(sheeted); untouched(sheeted, "a layer from the stylesheet"); eq(L.raise("rz-sheet"), false);
+            press(inline); eq(inline.style.zIndex, "50", "its own layer stays"); eq(inline.style.isolation, ""); eq(L.raise("rz-inline"), false);
+            // an app still loading, an element that is no app the loader knows, a name nobody has
+            press(pending); untouched(pending, "no manifest yet");
+            press(loading); untouched(loading, "its scripts and stylesheet not there yet"); eq(L.raise("rz-loading"), false);
+            press(stray); untouched(stray, "not an app");
+            eq(L.raise("rz-nobody"), false);
+            eq(layersOf(all), "- 4 3 1 2", "none of that moved the others"); eq(L.raised().join(), "rz-b,rz-c,rz-e,rz-d");
+
+            // an app that puts a layer of its own over the one written, for a moment, and then puts back what it found:
+            // out of the order while its own is there, and the one it put back is taken off at the next press
+            e.style.zIndex = "1000";
+            press(d);
+            eq(e.style.zIndex, "1000", "the app's, untouched"); eq(L.raised().join(), "rz-d,rz-b,rz-c"); eq(layersOf(all), "- 3 2 4 1000");
+            e.style.zIndex = "2";
+            press(b);
+            eq(e.style.zIndex, "", "the layer written here and put back by the app is not left behind"); eq(layersOf(all), "- 4 2 3 -");
+            press(e); press(c); press(b);
+            eq(L.raised().join(), "rz-b,rz-c,rz-e,rz-d"); eq(layersOf(all), "- 4 3 1 2");
+
+            // a root taken off the page with its layer on, and put back after another press: nothing stale on it
+            center.removeChild(e);
+            press(d);
+            eq(e.style.zIndex, "", "taken off the element, in the page or not"); eq(L.raised().join(), "rz-d,rz-b,rz-c");
+            center.appendChild(e);
+            press(e); press(c); press(b);
+            eq(L.raised().join(), "rz-b,rz-c,rz-e,rz-d"); eq(layersOf(all), "- 4 3 1 2");
+
+            // an app that gives its root a layer of its own afterwards: out of the order, its layer kept, not written while it is there
+            c.style.zIndex = "9";
+            press(e);
+            eq(c.style.zIndex, "9"); eq(L.raised().join(), "rz-e,rz-b,rz-d"); eq(layersOf(all), "- 3 9 2 4");
+            press(c);
+            eq(c.style.zIndex, "9"); eq(L.raised().indexOf("rz-c"), -1);
+            // one that writes its root's whole style over keeps its place: its layer is written again at the next press of any app
+            d.style.cssText = BOX;
+            eq(d.style.zIndex, "", "wiped");
+            press(b);
+            eq(L.raised().join(), "rz-b,rz-e,rz-d"); eq(layersOf(all), "- 4 9 2 3");
+            eq(d.style.isolation, "isolate", "kept in again");
+            press(d);
+            eq(L.raised().join(), "rz-d,rz-b,rz-e"); eq(layersOf(all), "- 3 9 4 2");
+            // an isolation the app set itself is the app's
+            a.style.isolation = "auto";
+            press(a);
+            eq(a.style.isolation, "auto"); eq(a.style.zIndex, "4");
+
+            // the layers are those under the game's own: a HUD widget at 2 leaves one, and one at 1 leaves none
+            const hud = document.createElement("ks-hud-freeroam"), body = document.createElement("div"), poi = document.createElement("ks-hud-current-poi");
+
+            hud.id = "mainHUD"; poi.style.cssText = "position: absolute; z-index: 2;";
+            body.appendChild(poi); hud.appendChild(body); document.body.appendChild(hud);
+
+            try {
+                press(b);
+                eq(layersOf(all), "- 1 9 - -", "one layer: the app pressed, the rest in load order"); eq(L.raised().join(), "rz-b");
+                press(e);
+                eq(layersOf(all), "- - 9 - 1");
+                poi.style.zIndex = "1";
+                eq(L.raise("rz-b"), false, "no layer under the game's"); eq(layersOf(all), "- - 9 - -", "and the one given out is taken off"); eq(L.raised().length, 0);
+                // a part deeper inside a widget is the widget's own affair
+                poi.style.zIndex = "";
+
+                const deep = document.createElement("div");
+
+                deep.style.cssText = "position: absolute; z-index: 1;";
+                poi.appendChild(deep);
+                press(b);
+                eq(layersOf(all), "- 4 9 - -");
+            } finally {
+                document.body.removeChild(hud);
+            }
+
+            // a root made anew under the same name while the old one holds a layer: the old one's is taken off, the new one rises
+            press(e);
+
+            const oldE = e, newE = document.createElement("div");
+
+            ok(oldE.style.zIndex !== "", "the old root holds a layer");
+            center.removeChild(oldE);
+            newE.id = "rz-e"; newE.setAttribute("data-app", "rz-e"); newE.style.cssText = BOX;
+            center.appendChild(newE);
+            press(newE);
+            eq(oldE.style.zIndex, "", "nothing left on the old element"); eq(newE.style.zIndex, "4"); eq(L.raised()[0], "rz-e");
+            center.removeChild(newE); center.appendChild(oldE);
+            press(b);
+
+            // an element that has an app's name for its id but is not the root the loader made is not written to
+            const lookalike = document.createElement("div");
+
+            lookalike.id = "rz-lookalike"; lookalike.style.cssText = ASIDE;
+            center.appendChild(lookalike);
+            L.apps.push({ name: "rz-lookalike", status: "loaded", info: { title: "x" }, base: "" });
+            eq(L.raise("rz-lookalike"), false); untouched(lookalike, "no data-app of that name");
+            L.apps.pop(); center.removeChild(lookalike);
+
+            // an app switched off takes no part: nothing is written to it, and it leaves the order
+            const isVisible = ACEUIAppLoader.drawer.isVisible;
+            const wasRaised = L.raised();
+
+            ok(wasRaised.indexOf("rz-d") >= 0 || (press(d), true));
+            ACEUIAppLoader.drawer.isVisible = function (name) { return name !== "rz-d" && isVisible(name); };
+
+            try {
+                eq(L.raise("rz-d"), false, "switched off");
+                press(b); press(e);
+                eq(L.raised().indexOf("rz-d"), -1); eq(d.style.zIndex, "", "its layer is taken off");
+            } finally {
+                ACEUIAppLoader.drawer.isVisible = isVisible;
+            }
+
+            press(b);
+
+            // on one of the game's menu pages nothing is written
+            const menu = make("rz-menu");
+
+            // nor while the page's apps are still loading
+            L.timing.counting = true;
+            press(menu); untouched(menu, "while loading"); eq(L.raise("rz-menu"), false);
+            L.timing.counting = false;
+
+            ACEUIAppLoader.page = "menu.html";
+            press(menu); untouched(menu, "a menu page"); eq(L.raise("rz-menu"), false);
+            const onHud = layersOf(all);
+
+            press(a);
+            eq(layersOf(all), onHud, "nor is the order touched there");
+            ACEUIAppLoader.page = page;
+            press(menu);
+            eq(menu.style.zIndex, "4", "and on the HUD it is");
+            eq(said(), saidOnce, "said once a page");
+        } finally {
+            ACEUIAppLoader.page = page;
+            L.timing.counting = false;
+            made.forEach(function (one) {
+                if (one.root.parentNode) { one.root.parentNode.removeChild(one.root); }
+
+                if (L.apps.indexOf(one.entry) >= 0) { L.apps.splice(L.apps.indexOf(one.entry), 1); }
+            });
+            center.removeChild(stray);
+            document.head.removeChild(sheet);
+        }
+    });
+
+    t("loader: a press that brings no app to the front says why in the log, once for each reason; an app that opted out or is switched off says nothing", function () {
+        const L = ACEUIAppLoader.loader;
+        const made = [];
+        const make = function (name, info, css) {
+            const root = document.createElement("div");
+            const entry = { name: name, status: "loaded", info: Object.assign({ title: name }, info || {}), base: "" };
+
+            root.id = name;
+            root.setAttribute("data-app", name);
+            root.style.cssText = "position: absolute; left: 700px; top: 400px; width: 40px; height: 40px;" + (css || "");
+            center.appendChild(root);
+            L.apps.push(entry);
+            made.push({ root: root, entry: entry });
+
+            return root;
+        };
+        const press = function (node) {
+            node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+        };
+        const why = function (text) {
+            return window.__log.filter(function (l) { return l.indexOf("an app pressed is not brought to the front: ") >= 0 && l.indexOf(text) >= 0; });
+        };
+        const all = function () { return window.__log.filter(function (l) { return l.indexOf("an app pressed is not brought to the front: ") >= 0 && l.indexOf("rw-") >= 0; }).length; };
+        const sheet = document.createElement("style");
+        const isVisible = ACEUIAppLoader.drawer.isVisible;
+        const hud = document.createElement("ks-hud"), part = document.createElement("div");
+
+        sheet.textContent = "#rw-sheet { z-index: 7; }";
+        document.head.appendChild(sheet);
+
+        try {
+            const own = make("rw-own", undefined, " z-index: 50;"), sheeted = make("rw-sheet"), out = make("rw-out", { raise: false }), off = make("rw-off");
+            const failed = make("rw-failed"), fine = make("rw-fine"), second = make("rw-second");
+            const before = all();
+
+            press(own); press(own);
+            eq(why("rw-own").length, 1, "once, however often it is pressed");
+            ok(why("rw-own")[0].indexOf("rw-own: its root's inline z-index reads string \"50\", what was written here string \"\"") >= 0, why("rw-own")[0]);
+
+            press(sheeted);
+            eq(why("rw-sheet").length, 1);
+            ok(why("rw-sheet")[0].indexOf("its root has a layer of its own: computed z-index string \"7\", inline string \"\"") >= 0, why("rw-sheet")[0]);
+
+            made[4].entry.status = "failed";
+            press(failed);
+            ok(why("rw-failed").length === 1 && why("rw-failed")[0].indexOf("its status is failed, its root is there") >= 0, String(why("rw-failed")));
+
+            // chosen by the app, or by the player: nothing to say
+            press(out);
+            ACEUIAppLoader.drawer.isVisible = function (name) { return name !== "rw-off" && isVisible(name); };
+            press(off);
+            ACEUIAppLoader.drawer.isVisible = isVisible;
+            eq(why("rw-out").length + why("rw-off").length, 0, "an app that opted out and one switched off say nothing");
+
+            // one that is raised says nothing either
+            press(fine);
+            eq(fine.style.zIndex, "4"); eq(why("rw-fine").length, 0);
+            eq(all() - before, 3);
+
+            // no layer under the game's: the part of the HUD that leaves none is named
+            hud.id = "mainHUD"; part.id = "rw-part"; part.style.cssText = "position: absolute; z-index: 1;";
+            hud.appendChild(part); document.body.appendChild(hud);
+            eq(L.raise("rw-second"), false); eq(L.raise("rw-second"), false);
+            eq(second.style.zIndex, "");
+            eq(why("no layer is free under the game's own (<div#rw-part> of the game's HUD has layer 1)").length, 1, "once");
+            eq(fine.style.zIndex, "", "and what was given out is taken off");
+
+            // an app's own inline isolation is kept, and said
+            document.body.removeChild(hud);
+            fine.style.isolation = "auto";
+            press(fine);
+            eq(fine.style.isolation, "auto"); eq(fine.style.zIndex, "4");
+            eq(why("rw-fine keeps its own inline isolation, which reads string \"auto\"").length, 1);
+        } finally {
+            ACEUIAppLoader.drawer.isVisible = isVisible;
+
+            if (hud.parentNode) { hud.parentNode.removeChild(hud); }
+
+            made.forEach(function (one) {
+                if (one.root.parentNode) { one.root.parentNode.removeChild(one.root); }
+
+                if (L.apps.indexOf(one.entry) >= 0) { L.apps.splice(L.apps.indexOf(one.entry), 1); }
+            });
+            document.head.removeChild(sheet);
+        }
+    });
+
+    t("loader: apps are raised where an unset inline style reads undefined, as in the game's engine (measured 2027-01-01): pressed in turn they come to the front, are lowered again, and a layer of the app's own is still left alone", function () {
+        const L = ACEUIAppLoader.loader;
+        const made = [];
+        // the game's engine: undefined where nothing is set, the text written where something is
+        const asInGame = function (root) {
+            ["zIndex", "isolation"].forEach(function (property) {
+                const css = property === "zIndex" ? "z-index" : property;
+
+                Object.defineProperty(root.style, property, {
+                    configurable: true,
+                    get: function () { const value = root.style.getPropertyValue(css); return value === "" ? undefined : value; },
+                    set: function (value) { if (value === "") { root.style.removeProperty(css); } else { root.style.setProperty(css, value); } }
+                });
+            });
+
+            return root;
+        };
+        const make = function (name, css) {
+            const root = document.createElement("div");
+            const entry = { name: name, status: "loaded", info: { title: name }, base: "" };
+
+            root.id = name;
+            root.setAttribute("data-app", name);
+            root.style.cssText = "position: absolute; left: 800px; top: 400px; width: 40px; height: 40px;" + (css || "");
+            center.appendChild(root);
+            L.apps.push(entry);
+            made.push({ root: root, entry: entry });
+
+            return asInGame(root);
+        };
+        const press = function (node) {
+            node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+        };
+        const layer = function (root) { return root.style.getPropertyValue("z-index") || "-"; };
+        const top = function () {
+            const owner = ACEUIAppLoader.closestWithAttribute(document.elementFromPoint(820, 420), "data-app");
+
+            return owner ? owner.id : "none";
+        };
+        const why = function () { return window.__log.filter(function (l) { return l.indexOf("is not brought to the front: rg-") >= 0; }); };
+        const hud = document.createElement("ks-hud"), part = document.createElement("div");
+
+        try {
+            const a = make("rg-a"), b = make("rg-b"), c = make("rg-c"), own = make("rg-own", " z-index: 50;");
+
+            eq(a.style.zIndex, undefined, "the fake reads as the game does: unset"); eq(own.style.zIndex, "50", "and set");
+
+            press(a);
+            eq(layer(a), "4", "raised: " + why().join(" | ")); eq(top(), "rg-own", "under the one with a layer of its own");
+            eq(a.style.getPropertyValue("isolation"), "isolate"); eq(b.style.getPropertyValue("isolation"), "isolate", "every root that takes part keeps its inner layers in");
+            press(b); press(c);
+            eq([a, b, c].map(layer).join(" "), "2 3 4"); eq(L.raised().join(), "rg-c,rg-b,rg-a");
+            press(c);
+            eq([a, b, c].map(layer).join(" "), "2 3 4", "pressed again in front: nothing changes");
+
+            // the app's own layer: left alone, and said
+            press(own);
+            eq(layer(own), "50"); eq(own.style.getPropertyValue("isolation"), "", "nothing written on it");
+            ok(why().length === 1 && why()[0].indexOf("rg-own: its root's inline z-index reads string \"50\"") >= 0, why().join(" | "));
+
+            // an app that wipes its root's layer gets it again at the next press; one that sets its own keeps it
+            b.style.zIndex = "";
+            eq(b.style.zIndex, undefined);
+            press(b);
+            eq([a, b, c].map(layer).join(" "), "2 4 3");
+            a.style.zIndex = "77";
+            press(a);
+            eq(layer(a), "77", "its own now");
+
+            // no layer left under the game's: what was written comes off, and reads unset again
+            hud.id = "mainHUD"; part.style.cssText = "position: absolute; z-index: 1;";
+            hud.appendChild(part); document.body.appendChild(hud);
+            eq(L.raise("rg-c"), false);
+            eq([b, c].map(layer).join(" "), "- -"); eq(b.style.zIndex, undefined); eq(layer(a), "77");
+        } finally {
+            if (hud.parentNode) { hud.parentNode.removeChild(hud); }
+
+            made.forEach(function (one) {
+                if (one.root.parentNode) { one.root.parentNode.removeChild(one.root); }
+
+                if (L.apps.indexOf(one.entry) >= 0) { L.apps.splice(L.apps.indexOf(one.entry), 1); }
+            });
+        }
+    });
+
     t("panel: detach releases listeners and shows the root", function () {
         window.HUD = null; localStorage.clear();
         const p = makePanel(); p.root.style.left = "10px"; p.root.style.top = "10px";

@@ -1337,6 +1337,8 @@ const CapabilitiesProbe = (function () {
         return found;
     };
 
+    const LAYER_SAID_MAX = 6;
+
     const layersPageCheck = function () {
         const roots = Array.prototype.slice.call(document.querySelectorAll("[data-app]"));
         const hud = document.getElementById(GAME_HUD_ID);
@@ -1407,6 +1409,116 @@ const CapabilitiesProbe = (function () {
             detail: roots.length + " app root(s), in document order: " + apps.join("; ")
                 + ". The game's HUD parts with a z-index: " + (hud ? (parts.length ? parts.join(", ") : "none") : "no HUD of the game's here")
                 + ". Apps that overlap now: " + (pairs.length ? pairs.join("; ") + (against ? "; the earlier one on top in " + against : "") : "none")
+        };
+    };
+
+    /** A value as the engine gave it, with its kind. */
+    const readSaid = function (value) {
+        return typeof value + " " + (typeof value === "string" ? "\"" + value + "\"" : String(value));
+    };
+
+    /**
+     * What an inline style reads as: unset, after a value is written, and after it is cleared
+     * with "". The loader's raising compares these readings (2027-01-01: in the game a press
+     * raised nothing, and a desktop browser's answers were all it had been tried against).
+     */
+    const inlineReadings = function () {
+        const node = document.createElement("div");
+        const read = function () {
+            let attribute = null;
+
+            try { attribute = node.getAttribute("style"); } catch (e) { attribute = "threw"; }
+
+            return { z: node.style.zIndex, isolation: node.style.isolation, attribute: attribute };
+        };
+        const out = {};
+
+        node.style.display = "none";
+        document.body.appendChild(node);
+
+        try {
+            out.unset = read();
+            node.style.zIndex = "4";
+            node.style.isolation = "isolate";
+            out.set = read();
+            out.computed = { z: window.getComputedStyle(node).zIndex, isolation: window.getComputedStyle(node).isolation };
+            node.style.zIndex = "";
+            node.style.isolation = "";
+            out.cleared = read();
+            out.remove = typeof node.style.removeProperty;
+        } finally {
+            if (node.parentNode) { node.parentNode.removeChild(node); }
+        }
+
+        return out;
+    };
+
+    const layersInlineCheck = function () {
+        let got = null;
+
+        try { got = inlineReadings(); } catch (e) { return { status: WARN, detail: "reading threw: " + String(e && e.message ? e.message : e) }; }
+
+        const stage = function (name, one) {
+            return name + ": z-index " + readSaid(one.z) + ", isolation " + readSaid(one.isolation) + ", the style attribute " + readSaid(one.attribute);
+        };
+        const said = stage("unset", got.unset) + "; " + stage("after writing \"4\" and \"isolate\"", got.set)
+            + " (computed: z-index " + readSaid(got.computed.z) + ", isolation " + readSaid(got.computed.isolation) + "); "
+            + stage("after writing \"\"", got.cleared) + "; style.removeProperty is a " + got.remove;
+        const browser = got.unset.z === "" && got.unset.isolation === "" && got.set.z === "4" && got.set.isolation === "isolate"
+            && got.cleared.z === "" && got.cleared.isolation === "";
+
+        return { status: browser ? YES : NO, detail: (browser ? "as a desktop browser reads them. " : "not as a desktop browser reads them (\"\" unset, the value written, \"\" once cleared). ") + said };
+    };
+
+    /** What the loader's raising goes by on this page: the game's HUD two levels down, and what is written on the app roots. */
+    const layersRaiseCheck = function () {
+        const hud = document.getElementById(GAME_HUD_ID);
+        const loader = window.ACEUIAppLoader && window.ACEUIAppLoader.loader;
+        const low = [];
+        const written = [];
+        let lowest = null;
+
+        if (hud) {
+            Array.prototype.forEach.call(hud.children, function (child) {
+                [child].concat(Array.prototype.slice.call(child.children)).forEach(function (node) {
+                    let z = NaN;
+
+                    try { z = parseInt(window.getComputedStyle(node).zIndex, 10); } catch (e) { z = NaN; }
+
+                    if (z > 0) {
+                        low.push(nodeSaid(node) + (node === child ? "" : " in " + nodeSaid(child)) + " " + z);
+                        lowest = lowest === null ? z : Math.min(lowest, z);
+                    }
+                });
+            });
+        }
+
+        Array.prototype.forEach.call(document.querySelectorAll("[data-app]"), function (root) {
+            const z = root.style.zIndex;
+            const isolation = root.style.isolation;
+
+            if ((z !== "" && z !== undefined && z !== null) || (isolation !== "" && isolation !== undefined && isolation !== null)) {
+                written.push(root.getAttribute("data-app") + ": inline z-index " + readSaid(z) + ", isolation " + readSaid(isolation));
+            }
+        });
+
+        const raised = loader && typeof loader.raised === "function" ? loader.raised() : null;
+
+        // the game's log cuts a long line short: each in a line of its own as well
+        low.forEach(function (one) { log("[layers] raise: the game's HUD, two levels down: " + one); });
+        written.forEach(function (one) { log("[layers] raise: on a root: " + one); });
+
+        if (!hud) { return { status: WARN, detail: "no HUD of the game's here" }; }
+
+        if (raised === null) { return { status: WARN, detail: "this loader does not raise apps" }; }
+
+        return {
+            status: lowest === null || lowest > 1 ? YES : NO,
+            detail: (lowest === null ? "the game's HUD has no layer two levels down" : "the lowest layer of the game's HUD two levels down is " + lowest
+                + (lowest > 1 ? ", so apps have layers under it" : ", so no layer is left under it"))
+                + " (" + low.length + " part(s) with one" + (low.length ? ", the first: " + low.slice(0, LAYER_SAID_MAX).join(", ") : "") + "). Raised now: "
+                + (raised.length ? raised.join(", ") : "none") + ". Roots with an inline z-index or isolation: "
+                + (written.length ? written.slice(0, LAYER_SAID_MAX).join("; ") + (written.length > LAYER_SAID_MAX ? "; and " + (written.length - LAYER_SAID_MAX) + " more" : "") : "none")
         };
     };
 
@@ -4690,6 +4802,8 @@ const CapabilitiesProbe = (function () {
             f("layers: an app raised under the game's layered parts", layersBandCheck),
             f("layers: a root that is not positioned", layersFlexCheck),
             f("layers on this page", layersPageCheck),
+            f("layers: an inline style read back", layersInlineCheck),
+            f("layers: what the loader's raising goes by", layersRaiseCheck),
             f("moving an element", layersMoveCheck)
         ] },
         { cat: "Telemetry models (live)", checks: [
